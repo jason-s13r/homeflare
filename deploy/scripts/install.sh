@@ -54,10 +54,15 @@ podman build -f "$REPO_DIR/platform/Containerfile" -t "$PLATFORM_IMAGE" "$REPO_D
 # 3. Quadlets
 mkdir -p "$QUADLET_DIR"
 install -m 644 "$DEPLOY_DIR/quadlet/homeflare.network" \
-  "$DEPLOY_DIR/quadlet/caddy.container" \
   "$DEPLOY_DIR/quadlet/platform.container" \
   "$DEPLOY_DIR/quadlet/runtime@.container" \
   "$QUADLET_DIR/"
+http_port="$(env_get HOMEFLARE_HTTP_PORT)"; http_port="${http_port:-8880}"
+https_port="$(env_get HOMEFLARE_HTTPS_PORT)"; https_port="${https_port:-8443}"
+sed -e "s/^PublishPort=8880:80\$/PublishPort=${http_port}:80/" \
+  -e "s/^PublishPort=8443:443\$/PublishPort=${https_port}:443/" \
+  "$DEPLOY_DIR/quadlet/caddy.container" > "$QUADLET_DIR/caddy.container"
+chmod 644 "$QUADLET_DIR/caddy.container"
 if [ -n "$(env_get TUNNEL_TOKEN)" ]; then
   install -m 644 "$DEPLOY_DIR/quadlet/cloudflared.container" "$QUADLET_DIR/"
   with_tunnel=1
@@ -72,15 +77,15 @@ systemctl --user restart platform.service caddy.service
 [ "$with_tunnel" = 1 ] && systemctl --user restart cloudflared.service
 
 # 5. Checks and hints
-# Caddy is on host ports 8080/8443; other devices reach it on 80/443 through
-# a firewall redirect.
+# Caddy is on high host ports; other devices reach it on 80/443 through a
+# firewall redirect.
 if command -v firewall-cmd >/dev/null &&
-  ! firewall-cmd --query-forward-port=port=443:proto=tcp:toport=8443 >/dev/null 2>&1; then
+  ! firewall-cmd --query-forward-port=port=443:proto=tcp:toport="$https_port" >/dev/null 2>&1; then
   echo
-  echo "hint: redirect ports 80/443 to Caddy (8080/8443) for other devices on your network:"
-  echo "    sudo firewall-cmd --permanent --add-forward-port=port=80:proto=tcp:toport=8080"
-  echo "    sudo firewall-cmd --permanent --add-forward-port=port=443:proto=tcp:toport=8443"
-  echo "    sudo firewall-cmd --permanent --add-port=8080/tcp --add-port=8443/tcp"
+  echo "hint: redirect ports 80/443 to Caddy ($http_port/$https_port) for other devices on your network:"
+  echo "    sudo firewall-cmd --permanent --add-forward-port=port=80:proto=tcp:toport=$http_port"
+  echo "    sudo firewall-cmd --permanent --add-forward-port=port=443:proto=tcp:toport=$https_port"
+  echo "    sudo firewall-cmd --permanent --add-port=$http_port/tcp --add-port=$https_port/tcp"
   echo "    sudo firewall-cmd --reload"
 fi
 if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != "yes" ]; then
