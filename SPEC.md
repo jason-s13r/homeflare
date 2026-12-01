@@ -142,7 +142,14 @@ v1: `CELLD_OTEL=1` → Parquet under `telemetry/` in each app's prefix; the plat
 - Default domain per app: `<app>.<HOMEFLARE_DOMAIN>` (e.g. `hello.homeflare.1j.nz`), internal by default.
 - Wildcard cert via DNS-01 keeps app names out of CT logs.
 - LAN resolution without Tailscale: grey-cloud public wildcard `*.<HOMEFLARE_DOMAIN>` → Caddy's LAN IP (check router DNS-rebinding protection), or a local resolver override.
-- Public exposure: Cloudflare Tunnel hostname → `caddy:8000` → app (via `public.caddy`).
+- Custom domains (`edge` package): each hostname belongs to one app and has an exposure.
+  - Sources: Wrangler `routes` on deploy (whole hostnames; path and wildcard routes are warned about), the Dashboard, `PUT /homeflare/v1/domains/{hostname}`, or Cloudflare's `/accounts/{id}/workers/domains`.
+  - Internal: a Caddy site per hostname (TLS via DNS-01) in `edge/sites.caddy`; a DNS-only A/AAAA record → `HOMEFLARE_EDGE_IP`.
+  - Public: a host matcher in `edge/public.caddy` inside the `:8000` site; a proxied CNAME → `<tunnel>.cfargotunnel.com`; the tunnel's remote config (ingress) is replaced with every public hostname → `http://caddy:8000` plus a 404 catch-all.
+  - Providers: `proxy/caddy` (writes files, reloads `caddy.service` over D-Bus when they change), `dns/cloudflare` (records tagged "Managed by Homeflare"; unmanaged records are conflicts), `ingress/cloudflared` (account and tunnel IDs read from `TUNNEL_TOKEN`).
+  - Without `CF_API_TOKEN`, DNS is left to the user and each hostname carries a note. Without a tunnel, hostnames can only be internal.
+  - Status per hostname (active / error + message); the platform re-applies all routes at startup.
+- Hand-managed public hostnames: add them to the tunnel by hand and map them in `public.caddy`.
 
 ## Networking
 - Network-agnostic; Tailscale/Headscale/WireGuard/LAN are user choices.
@@ -153,7 +160,8 @@ v1: `CELLD_OTEL=1` → Parquet under `telemetry/` in each app's prefix; the plat
 2. Platform + Dashboard (in progress): Go platform (runtime/edge/store/auth), minimal Dashboard; Dashboard deploys itself through Homeflare.
    - Done: setup token → user 1 + admin token; Cloudflare-style tokens (create/list/get/delete/verify, permission groups, can't exceed creator); `/user`, `/accounts`, `/memberships`, workers scripts list; `/homeflare/v1/apps` + tarball deploys (Wrangler JSON/JSONC/TOML, `?env=`); celld conversion; starting `runtime@<app>` over the user's systemd bus; `api.<domain>` in Caddy.
    - Done (2): Worker secrets (AES-256-GCM, Cloudflare's `/workers/scripts/{name}/secrets`, changes redeploy the current build); stored builds + rollback; password login + session cookie (same-origin check for cookie writes); Dashboard (React + Kumo) served by the platform at `dash.<domain>`: setup, login, Workers list/detail (deployments, rollback, secrets), API tokens.
-   - Next: edge management for routes/custom domains; SQLite store; Dashboard as a Worker on celld.
+   - Done (3): custom domains (internal via Caddy + DNS, public via the Cloudflare Tunnel) from routes, the Dashboard's Domains tab and the API.
+   - Next: SQLite store; Dashboard as a Worker on celld.
 3. Git deploys: webhook → runner → deploy; history + rollback.
 4. First real apps: tessera, a qot.nz seasonal game.
 5. palm (Queues, secrets, version metadata; Media binding replacement).

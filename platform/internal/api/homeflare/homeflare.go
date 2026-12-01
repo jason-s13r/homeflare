@@ -30,6 +30,7 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	mux.HandleFunc("GET "+prefix+"/apps/{app}", d.Require(auth.WorkersScriptsRead, h.getApp))
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/deployments", d.Require(auth.WorkersScriptsEdit, h.upload))
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/deployments/{id}/rollback", d.Require(auth.WorkersScriptsEdit, h.rollback))
+	registerDomains(mux, d, h)
 	mux.HandleFunc(prefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "No route for that URI")
 	})
@@ -41,7 +42,12 @@ type handlers struct{ d *api.Deps }
 func (h *handlers) status(w http.ResponseWriter, r *http.Request) {
 	setUp := false
 	h.d.Store.View(func(st store.State) { setUp = len(st.Users) > 0 })
-	api.OK(w, http.StatusOK, map[string]any{"set_up": setUp, "domain": h.d.Config.Domain})
+	edgeInfo := map[string]bool{"domains": h.d.Edge != nil, "dns": false, "tunnel": false}
+	if h.d.Edge != nil {
+		edgeInfo["dns"] = h.d.Edge.DNS != nil
+		edgeInfo["tunnel"] = h.d.Edge.Ingress != nil
+	}
+	api.OK(w, http.StatusOK, map[string]any{"set_up": setUp, "domain": h.d.Config.Domain, "edge": edgeInfo})
 }
 
 type setupRequest struct {
@@ -212,6 +218,7 @@ type appView struct {
 	Current     *store.Deployment  `json:"current,omitempty"`
 	Deployments []store.Deployment `json:"deployments"`
 	Secrets     []string           `json:"secrets"`
+	Domains     []store.Hostname   `json:"domains"`
 	Runtime     *runtime.AppStatus `json:"runtime,omitempty"`
 }
 
@@ -219,7 +226,7 @@ func (h *handlers) appView(r *http.Request, a store.App) appView {
 	v := appView{
 		Name: a.Name, CreatedOn: a.CreatedOn, ModifiedOn: a.ModifiedOn,
 		URL:         "https://" + a.Name + "." + h.d.Config.Domain,
-		Deployments: a.Deployments, Secrets: []string{},
+		Deployments: a.Deployments, Secrets: []string{}, Domains: h.domains(a.Name),
 	}
 	if v.Deployments == nil {
 		v.Deployments = []store.Deployment{}

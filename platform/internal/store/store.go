@@ -16,12 +16,13 @@ import (
 )
 
 type State struct {
-	Account   Account   `json:"account"`
-	Users     []User    `json:"users"`
-	Tokens    []Token   `json:"tokens"`
-	Apps      []App     `json:"apps"`
-	Sessions  []Session `json:"sessions,omitempty"`
-	SetupHash string    `json:"setup_hash,omitempty"`
+	Account   Account    `json:"account"`
+	Users     []User     `json:"users"`
+	Tokens    []Token    `json:"tokens"`
+	Apps      []App      `json:"apps"`
+	Hostnames []Hostname `json:"hostnames,omitempty"`
+	Sessions  []Session  `json:"sessions,omitempty"`
+	SetupHash string     `json:"setup_hash,omitempty"`
 }
 
 type Account struct {
@@ -36,6 +37,36 @@ type User struct {
 	Email        string    `json:"email,omitempty"`
 	PasswordHash string    `json:"password_hash,omitempty"`
 	CreatedOn    time.Time `json:"created_on"`
+}
+
+// Hostname is a custom domain routed to an app.
+type Hostname struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name"` // e.g. worker-0001.example.com
+	App        string    `json:"app"`
+	Exposure   string    `json:"exposure"` // internal | public
+	Source     string    `json:"source"`   // route (from a Wrangler config) | manual
+	CreatedOn  time.Time `json:"created_on"`
+	ModifiedOn time.Time `json:"modified_on"`
+	// DNS record Homeflare created for this hostname, if any.
+	ZoneID      string `json:"zone_id,omitempty"`
+	ZoneName    string `json:"zone_name,omitempty"`
+	DNSRecordID string `json:"dns_record_id,omitempty"`
+	// Status of the last edge apply: active, or error with Error set.
+	// Note explains anything left for the user (e.g. DNS to add by hand).
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+	Note   string `json:"note,omitempty"`
+}
+
+// FindHostname returns a pointer into st.Hostnames, or nil.
+func (st *State) FindHostname(name string) *Hostname {
+	for i := range st.Hostnames {
+		if st.Hostnames[i].Name == name {
+			return &st.Hostnames[i]
+		}
+	}
+	return nil
 }
 
 // Session is a Dashboard login. Only the hash of the session ID is stored.

@@ -36,6 +36,12 @@ fi
 install -m 644 "$DEPLOY_DIR/caddy/Caddyfile" "$HOMEFLARE_CONFIG_DIR/Caddyfile"
 [ -f "$HOMEFLARE_CONFIG_DIR/public.caddy" ] ||
   install -m 644 "$DEPLOY_DIR/caddy/public.caddy" "$HOMEFLARE_CONFIG_DIR/public.caddy"
+# Custom domains: the platform writes these files. Caddy needs them to exist
+# before the platform's first start.
+mkdir -p "$HOMEFLARE_CONFIG_DIR/edge"
+for f in sites.caddy public.caddy; do
+  [ -f "$HOMEFLARE_CONFIG_DIR/edge/$f" ] || : > "$HOMEFLARE_CONFIG_DIR/edge/$f"
+done
 
 # 2. Images
 info "Building $RUNTIME_IMAGE"
