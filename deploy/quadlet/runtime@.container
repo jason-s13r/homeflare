@@ -22,6 +22,10 @@ Environment=CELLD_WATCH=/var/lib/celld
 # Caddy replaces X-Forwarded-Host/Proto, so request.url shows the real host and https.
 Environment=CELLD_TRUST_FORWARDED_HEADERS=1
 Volume=runtime-%i:/var/lib/celld
+# On stop, celld hands its cells to a peer and uploads what it hasn't yet,
+# taking up to CELLD_SHUTDOWN_TOTAL_MS (40s by default). Podman's default
+# 10s would SIGKILL it partway, so give it longer.
+StopTimeout=60
 # ${HOMEFLARE_BUCKET} is expanded by systemd from the [Service] EnvironmentFile.
 Exec=--bucket ${HOMEFLARE_BUCKET}/apps/%i --listen 0.0.0.0:8080 --internal-listen 0.0.0.0:8081 --advertise runtime-%i:8081
 
@@ -30,6 +34,8 @@ EnvironmentFile=%h/.config/homeflare/homeflare.env
 Restart=always
 # Wait at least one celld lease lifetime (default 10s) between restarts.
 RestartSec=15
+# Longer than StopTimeout, so systemd doesn't kill the stop either.
+TimeoutStopSec=90
 
 [Install]
 WantedBy=default.target
