@@ -19,6 +19,13 @@ const prefix = "/client/v4"
 func Register(mux *http.ServeMux, d *api.Deps) {
 	h := &handlers{d}
 	mux.HandleFunc("GET "+prefix+"/user/tokens/verify", h.verify)
+	// Cloudflare verifies account-owned tokens here. Homeflare has one account
+	// and its tokens work for it, so this answers the same as the user form.
+	mux.HandleFunc("GET "+prefix+"/accounts/{account_id}/tokens/verify", func(w http.ResponseWriter, r *http.Request) {
+		if h.scriptAccountOK(w, r) {
+			h.verify(w, r)
+		}
+	})
 	mux.HandleFunc("GET "+prefix+"/user", d.Require(auth.UserRead, h.user))
 	mux.HandleFunc("GET "+prefix+"/user/tokens/permission_groups", d.Require(auth.TokensRead, h.permissionGroups))
 	mux.HandleFunc("GET "+prefix+"/user/tokens", d.Require(auth.TokensRead, h.listTokens))
