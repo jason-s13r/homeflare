@@ -87,6 +87,7 @@ if command -v firewall-cmd >/dev/null &&
   echo "    sudo firewall-cmd --permanent --add-forward-port=port=443:proto=tcp:toport=$https_port"
   echo "    sudo firewall-cmd --permanent --add-port=$http_port/tcp --add-port=$https_port/tcp"
   echo "    sudo firewall-cmd --reload"
+  echo "    And for this machine's own connections: $SCRIPT_DIR/local-redirect.sh"
 fi
 if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != "yes" ]; then
   echo
