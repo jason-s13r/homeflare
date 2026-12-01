@@ -5,9 +5,13 @@ ARG ESBUILD_VERSION=0.28.2
 
 FROM docker.io/library/node:26-trixie-slim AS esbuild
 ARG ESBUILD_VERSION
-# esbuild's install step replaces bin/esbuild with the native, static binary.
-RUN npm install --prefix /opt/esbuild "esbuild@${ESBUILD_VERSION}" \
- && /opt/esbuild/node_modules/esbuild/bin/esbuild --version
+# Take the native, static binary from esbuild's platform package
+# (@esbuild/linux-x64 or linux-arm64). bin/esbuild is a Node launcher until
+# esbuild's install script runs, and newer npm skips that script by default.
+RUN npm install --prefix /opt/esbuild --ignore-scripts "esbuild@${ESBUILD_VERSION}" \
+ && cp /opt/esbuild/node_modules/@esbuild/linux-*/bin/esbuild /opt/esbuild/esbuild \
+ && head -c 4 /opt/esbuild/esbuild | grep -q ELF \
+ && /opt/esbuild/esbuild --version
 
 FROM ghcr.io/denoland/celld:${CELLD_VERSION}
-COPY --from=esbuild /opt/esbuild/node_modules/esbuild/bin/esbuild /usr/local/bin/esbuild
+COPY --from=esbuild /opt/esbuild/esbuild /usr/local/bin/esbuild
