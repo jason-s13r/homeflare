@@ -4,17 +4,17 @@
 # Build from the repo root (install.sh does):
 #   podman build -f platform/Containerfile -t localhost/homeflare-platform:latest .
 # Needs localhost/homeflare-runtime:latest built first.
-ARG GO_VERSION=1.24
-ARG NODE_VERSION=22
+ARG GO_VERSION=1.27
+ARG NODE_VERSION=26
 
-FROM docker.io/library/node:${NODE_VERSION}-bookworm-slim AS dashboard
+FROM docker.io/library/node:${NODE_VERSION}-trixie-slim AS dashboard
 WORKDIR /src
 COPY dashboard/package.json dashboard/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY dashboard/ ./
 RUN npm run build
 
-FROM docker.io/library/golang:${GO_VERSION}-bookworm AS platform
+FROM docker.io/library/golang:${GO_VERSION}-trixie AS platform
 WORKDIR /src
 COPY platform/go.mod platform/go.sum ./
 RUN go mod download
