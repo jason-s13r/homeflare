@@ -1,0 +1,167 @@
+package celld
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/jason-s13r/homeflare/platform/internal/wrangler"
+)
+
+// accepted are the top-level Wrangler keys celld v0.6.x accepts; any other key
+// stops `celld deploy`.
+var accepted = set(
+	"$schema", "name", "main", "no_bundle",
+	"compatibility_date", "compatibility_flags",
+	"durable_objects", "migrations",
+	"assets", "services", "triggers", "vars",
+	"d1_databases", "kv_namespaces", "queues", "workflows", "r2_buckets",
+	"worker_loaders", "containers",
+	"define", "rules",
+)
+
+// handled are keys Homeflare implements itself and removes before deploying.
+var handled = set("route", "routes", "version_metadata", "env")
+
+// ignored don't change behaviour on Homeflare; they're dropped with a warning.
+var ignored = set(
+	"account_id", "workers_dev", "preview_urls", "observability", "logpush",
+	"upload_source_maps", "minify", "keep_vars", "keep_names", "placement",
+	"limits", "tail_consumers", "build", "dev", "send_metrics", "alias",
+	"base_dir", "find_additional_modules", "preserve_file_names", "tsconfig",
+	"usage_model", "first_party_worker", "unsafe",
+)
+
+// unsupported bindings need Cloudflare's network; deploys using them fail.
+var unsupported = map[string]string{
+	"ai":                        "Workers AI",
+	"vectorize":                 "Vectorize",
+	"hyperdrive":                "Hyperdrive",
+	"browser":                   "Browser Rendering",
+	"send_email":                "Email Workers",
+	"analytics_engine_datasets": "Workers Analytics Engine",
+	"dispatch_namespaces":       "Workers for Platforms",
+	"mtls_certificates":         "mTLS certificates",
+	"images":                    "Images",
+	"media":                     "Media Transformations",
+	"pipelines":                 "Pipelines",
+	"secrets_store_secrets":     "Secrets Store",
+	"ratelimits":                "Rate Limiting",
+	"unsafe_hello_world":        "unsafe bindings",
+}
+
+// Options for Convert.
+type Options struct {
+	Name      string            // overrides the config's name (the Homeflare app name)
+	Secrets   map[string]string // merged into vars
+	VersionID string            // value for the version_metadata binding
+}
+
+// Converted is a celld-ready config plus what Homeflare must handle itself.
+type Converted struct {
+	Config   map[string]any
+	Routes   []wrangler.Route
+	Warnings []string
+}
+
+// Convert turns a Wrangler config (with any --env already applied) into one
+// celld accepts.
+func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
+	out := Converted{Config: map[string]any{}, Routes: cfg.Routes()}
+
+	var bad []string
+	for _, k := range sortedKeys(cfg.Raw) {
+		v := cfg.Raw[k]
+		switch {
+		case accepted[k]:
+			out.Config[k] = v
+		case handled[k]:
+			// applied below or by the edge
+		case ignored[k]:
+			out.Warnings = append(out.Warnings, fmt.Sprintf("%q is ignored on Homeflare", k))
+		default:
+			if product, ok := unsupported[k]; ok {
+				bad = append(bad, fmt.Sprintf("%q (%s needs Cloudflare's network)", k, product))
+			} else {
+				bad = append(bad, fmt.Sprintf("%q (not supported by the celld runtime)", k))
+			}
+		}
+	}
+	if len(bad) > 0 {
+		return Converted{}, fmt.Errorf("unsupported config: %s", strings.Join(bad, ", "))
+	}
+
+	if opt.Name != "" {
+		out.Config["name"] = opt.Name
+	}
+	if name, _ := out.Config["name"].(string); !wrangler.ValidName(name) {
+		return Converted{}, fmt.Errorf("invalid Worker name %q", name)
+	}
+
+	vars := map[string]any{}
+	if existing, ok := out.Config["vars"].(map[string]any); ok {
+		for k, v := range existing {
+			vars[k] = v
+		}
+	}
+	for k, v := range opt.Secrets {
+		if _, clash := vars[k]; clash {
+			return Converted{}, fmt.Errorf("secret %q has the same name as a var", k)
+		}
+		vars[k] = v
+	}
+
+	// version_metadata: celld vars are strings only, so the binding holds the
+	// version ID itself rather than Cloudflare's {id, tag, timestamp} object.
+	if vm, ok := cfg.Raw["version_metadata"].(map[string]any); ok {
+		binding, _ := vm["binding"].(string)
+		if binding == "" {
+			return Converted{}, fmt.Errorf("version_metadata needs a binding name")
+		}
+		if _, clash := vars[binding]; clash {
+			return Converted{}, fmt.Errorf("version_metadata binding %q clashes with a var or secret", binding)
+		}
+		vars[binding] = opt.VersionID
+		out.Warnings = append(out.Warnings, fmt.Sprintf(
+			"version_metadata %q is a string holding the version ID on Homeflare (no .id/.tag/.timestamp)", binding))
+	}
+
+	// celld only accepts string vars; other JSON values are passed as JSON text.
+	for _, k := range sortedKeys(vars) {
+		if _, ok := vars[k].(string); ok {
+			continue
+		}
+		b, err := json.Marshal(vars[k])
+		if err != nil {
+			return Converted{}, fmt.Errorf("var %q: %w", k, err)
+		}
+		vars[k] = string(b)
+		out.Warnings = append(out.Warnings, fmt.Sprintf("var %q isn't a string; it's passed as JSON text (%s)", k, b))
+	}
+
+	if len(vars) > 0 {
+		out.Config["vars"] = vars
+	}
+	if len(out.Routes) > 0 {
+		out.Warnings = append(out.Warnings, "routes are served by Homeflare's edge, not the runtime")
+	}
+	return out, nil
+}
+
+func set(keys ...string) map[string]bool {
+	m := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		m[k] = true
+	}
+	return m
+}
+
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}

@@ -1,0 +1,268 @@
+// Package cloudflare serves the Cloudflare-compatible API under /client/v4.
+// Shapes follow Cloudflare's API so Wrangler and other tools work unchanged.
+package cloudflare
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/jason-s13r/homeflare/platform/internal/api"
+	"github.com/jason-s13r/homeflare/platform/internal/auth"
+	"github.com/jason-s13r/homeflare/platform/internal/store"
+)
+
+const prefix = "/client/v4"
+
+func Register(mux *http.ServeMux, d *api.Deps) {
+	h := &handlers{d}
+	mux.HandleFunc("GET "+prefix+"/user/tokens/verify", h.verify)
+	mux.HandleFunc("GET "+prefix+"/user", d.Require(auth.UserRead, h.user))
+	mux.HandleFunc("GET "+prefix+"/user/tokens/permission_groups", d.Require(auth.TokensRead, h.permissionGroups))
+	mux.HandleFunc("GET "+prefix+"/user/tokens", d.Require(auth.TokensRead, h.listTokens))
+	mux.HandleFunc("POST "+prefix+"/user/tokens", d.Require(auth.TokensWrite, h.createToken))
+	mux.HandleFunc("GET "+prefix+"/user/tokens/{id}", d.Require(auth.TokensRead, h.getToken))
+	mux.HandleFunc("DELETE "+prefix+"/user/tokens/{id}", d.Require(auth.TokensWrite, h.deleteToken))
+	mux.HandleFunc("GET "+prefix+"/accounts", d.Require(auth.AccountRead, h.listAccounts))
+	mux.HandleFunc("GET "+prefix+"/accounts/{account_id}", d.Require(auth.AccountRead, h.getAccount))
+	mux.HandleFunc("GET "+prefix+"/memberships", d.Require(auth.AccountRead, h.memberships))
+	mux.HandleFunc("GET "+prefix+"/accounts/{account_id}/workers/scripts", d.Require(auth.WorkersScriptsRead, h.listScripts))
+	mux.HandleFunc(prefix+"/", func(w http.ResponseWriter, r *http.Request) {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "No route for that URI")
+	})
+}
+
+type handlers struct{ d *api.Deps }
+
+// verify follows Cloudflare's /user/tokens/verify, including its 401 + code
+// 1000 for invalid tokens.
+func (h *handlers) verify(w http.ResponseWriter, r *http.Request) {
+	var p auth.Principal
+	var err error
+	h.d.Store.View(func(st store.State) { p, err = auth.Verify(st, api.BearerToken(r), h.d.Now()) })
+	if err != nil {
+		api.Fail(w, http.StatusUnauthorized, api.CodeInvalidToken, "Invalid API Token")
+		return
+	}
+	res := map[string]any{"id": p.Token.ID, "status": "active"}
+	if p.Token.ExpiresOn != nil {
+		res["expires_on"] = p.Token.ExpiresOn.UTC().Format(time.RFC3339)
+	}
+	api.OK(w, http.StatusOK, res, api.Message{Code: 10000, Message: "This API Token is valid and active"})
+}
+
+func (h *handlers) user(w http.ResponseWriter, r *http.Request, p auth.Principal) {
+	api.OK(w, http.StatusOK, map[string]any{
+		"id":            p.User.ID,
+		"email":         p.User.Email,
+		"username":      p.User.Username,
+		"first_name":    nil,
+		"last_name":     nil,
+		"suspended":     false,
+		"has_pro_zones": false, "has_business_zones": false, "has_enterprise_zones": false,
+		"two_factor_authentication_enabled": false,
+		"created_on":                        p.User.CreatedOn,
+	})
+}
+
+func (h *handlers) permissionGroups(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	api.List(w, auth.PermissionGroups)
+}
+
+// tokenView is a token as the API shows it; the value is never included after creation.
+type tokenView struct {
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Status     string         `json:"status"`
+	IssuedOn   time.Time      `json:"issued_on"`
+	ModifiedOn time.Time      `json:"modified_on"`
+	ExpiresOn  *time.Time     `json:"expires_on,omitempty"`
+	LastUsedOn *time.Time     `json:"last_used_on,omitempty"`
+	Policies   []store.Policy `json:"policies"`
+	Value      string         `json:"value,omitempty"`
+}
+
+func view(t store.Token, now time.Time) tokenView {
+	return tokenView{
+		ID: t.ID, Name: t.Name, Status: auth.TokenStatus(t, now),
+		IssuedOn: t.IssuedOn, ModifiedOn: t.ModifiedOn, ExpiresOn: t.ExpiresOn,
+		LastUsedOn: t.LastUsedOn, Policies: t.Policies,
+	}
+}
+
+func (h *handlers) listTokens(w http.ResponseWriter, r *http.Request, p auth.Principal) {
+	var out []tokenView
+	h.d.Store.View(func(st store.State) {
+		for _, t := range st.Tokens {
+			if t.UserID == p.User.ID {
+				out = append(out, view(t, h.d.Now()))
+			}
+		}
+	})
+	api.List(w, out)
+}
+
+func (h *handlers) getToken(w http.ResponseWriter, r *http.Request, p auth.Principal) {
+	id := r.PathValue("id")
+	var found *tokenView
+	h.d.Store.View(func(st store.State) {
+		for _, t := range st.Tokens {
+			if t.ID == id && t.UserID == p.User.ID {
+				v := view(t, h.d.Now())
+				found = &v
+			}
+		}
+	})
+	if found == nil {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "Token not found")
+		return
+	}
+	api.OK(w, http.StatusOK, found)
+}
+
+type createTokenRequest struct {
+	Name      string         `json:"name"`
+	Policies  []store.Policy `json:"policies"`
+	ExpiresOn *time.Time     `json:"expires_on"`
+}
+
+func (h *handlers) createToken(w http.ResponseWriter, r *http.Request, p auth.Principal) {
+	var req createTokenRequest
+	if !api.DecodeJSON(w, r, &req) {
+		return
+	}
+	if req.Name == "" || len(req.Policies) == 0 {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "name and at least one policy are required")
+		return
+	}
+	for i := range req.Policies {
+		pol := &req.Policies[i]
+		if pol.Effect == "" {
+			pol.Effect = "allow"
+		}
+		if pol.Effect != "allow" && pol.Effect != "deny" {
+			api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "policy effect must be allow or deny")
+			return
+		}
+		if pol.ID == "" {
+			pol.ID = auth.NewID()
+		}
+		for j, g := range pol.PermissionGroups {
+			grp, ok := auth.FindGroup(g.ID)
+			if !ok {
+				grp, ok = auth.FindGroup(g.Name)
+			}
+			if !ok {
+				api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "unknown permission group "+g.ID+g.Name)
+				return
+			}
+			// A token can't grant more than its creator holds.
+			for _, perm := range grp.Permissions() {
+				if pol.Effect == "allow" && !p.Can(perm) {
+					api.Fail(w, http.StatusForbidden, api.CodeAuthError, "can't grant "+grp.Name+": your token lacks it")
+					return
+				}
+			}
+			pol.PermissionGroups[j] = store.PermissionRef{ID: grp.ID, Name: grp.Name}
+		}
+	}
+
+	secret := auth.NewSecret()
+	now := h.d.Now()
+	tok := store.Token{
+		ID: auth.NewID(), UserID: p.User.ID, Name: req.Name, Hash: auth.Hash(secret),
+		Status: "active", Policies: req.Policies, IssuedOn: now, ModifiedOn: now, ExpiresOn: req.ExpiresOn,
+	}
+	if err := h.d.Store.Update(func(st *store.State) error {
+		st.Tokens = append(st.Tokens, tok)
+		return nil
+	}); err != nil {
+		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, "save token: "+err.Error())
+		return
+	}
+	v := view(tok, now)
+	v.Value = secret
+	api.OK(w, http.StatusOK, v)
+}
+
+func (h *handlers) deleteToken(w http.ResponseWriter, r *http.Request, p auth.Principal) {
+	id := r.PathValue("id")
+	found := false
+	err := h.d.Store.Update(func(st *store.State) error {
+		kept := st.Tokens[:0]
+		for _, t := range st.Tokens {
+			if t.ID == id && t.UserID == p.User.ID {
+				found = true
+				continue
+			}
+			kept = append(kept, t)
+		}
+		st.Tokens = kept
+		return nil
+	})
+	if err != nil {
+		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
+		return
+	}
+	if !found {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "Token not found")
+		return
+	}
+	api.OK(w, http.StatusOK, map[string]string{"id": id})
+}
+
+func (h *handlers) account() map[string]any {
+	var a store.Account
+	h.d.Store.View(func(st store.State) { a = st.Account })
+	return map[string]any{
+		"id": a.ID, "name": a.Name, "type": "standard", "created_on": a.CreatedOn,
+		"settings": map[string]any{"enforce_twofactor": false},
+	}
+}
+
+func (h *handlers) listAccounts(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	api.List(w, []map[string]any{h.account()})
+}
+
+func (h *handlers) getAccount(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	acct := h.account()
+	if r.PathValue("account_id") != acct["id"] {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "Account not found")
+		return
+	}
+	api.OK(w, http.StatusOK, acct)
+}
+
+func (h *handlers) memberships(w http.ResponseWriter, r *http.Request, p auth.Principal) {
+	acct := h.account()
+	api.List(w, []map[string]any{{
+		"id":      p.User.ID,
+		"status":  "accepted",
+		"account": map[string]any{"id": acct["id"], "name": acct["name"]},
+		"roles":   []string{"Administrator"},
+	}})
+}
+
+func (h *handlers) listScripts(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	acct := h.account()
+	if r.PathValue("account_id") != acct["id"] {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "Account not found")
+		return
+	}
+	type script struct {
+		ID         string    `json:"id"`
+		CreatedOn  time.Time `json:"created_on"`
+		ModifiedOn time.Time `json:"modified_on"`
+		Etag       string    `json:"etag,omitempty"`
+	}
+	var out []script
+	h.d.Store.View(func(st store.State) {
+		for _, a := range st.Apps {
+			s := script{ID: a.Name, CreatedOn: a.CreatedOn, ModifiedOn: a.ModifiedOn}
+			if n := len(a.Deployments); n > 0 {
+				s.Etag = a.Deployments[n-1].ID
+			}
+			out = append(out, s)
+		}
+	})
+	api.List(w, out)
+}

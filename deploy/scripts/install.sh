@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Install Homeflare's base stack (network, Caddy, runtime template) as rootless
+# Install Homeflare (network, Caddy, platform, runtime template) as rootless
 # Podman Quadlets for the current user. Safe to re-run.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEPLOY_DIR="$(dirname "$SCRIPT_DIR")"
+REPO_DIR="$(dirname "$DEPLOY_DIR")"
 # shellcheck source=lib.sh
 . "$SCRIPT_DIR/lib.sh"
 
@@ -33,11 +34,14 @@ info "Building $RUNTIME_IMAGE"
 podman build -t "$RUNTIME_IMAGE" "$DEPLOY_DIR/runtime"
 info "Building $CADDY_IMAGE"
 podman build -t "$CADDY_IMAGE" "$DEPLOY_DIR/caddy"
+info "Building $PLATFORM_IMAGE"
+podman build -t "$PLATFORM_IMAGE" "$REPO_DIR/platform"
 
 # 3. Quadlets
 mkdir -p "$QUADLET_DIR"
 install -m 644 "$DEPLOY_DIR/quadlet/homeflare.network" \
   "$DEPLOY_DIR/quadlet/caddy.container" \
+  "$DEPLOY_DIR/quadlet/platform.container" \
   "$DEPLOY_DIR/quadlet/runtime@.container" \
   "$QUADLET_DIR/"
 if [ -n "$(env_get TUNNEL_TOKEN)" ]; then
@@ -50,7 +54,7 @@ fi
 
 # 4. Start
 systemctl --user daemon-reload
-systemctl --user restart caddy.service
+systemctl --user restart platform.service caddy.service
 [ "$with_tunnel" = 1 ] && systemctl --user restart cloudflared.service
 
 # 5. Checks and hints
@@ -67,4 +71,11 @@ if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != "yes" ]; t
 fi
 
 echo
-info "Installed. Next: $SCRIPT_DIR/check-bucket.sh, then $SCRIPT_DIR/deploy-app.sh <project-dir>"
+info "Installed. Next:"
+echo "    1. $SCRIPT_DIR/check-bucket.sh"
+echo "    2. First-time setup: get the one-time setup token with"
+echo "         journalctl --user -u platform | grep 'setup token'"
+echo "       then create your user and first API token:"
+echo "         curl -X POST https://api.$(env_get HOMEFLARE_DOMAIN)/homeflare/v1/setup \\"
+echo "           -H 'content-type: application/json' -d '{\"setup_token\":\"<token>\",\"username\":\"<you>\"}'"
+echo "    3. Deploy: see README (API upload, or $SCRIPT_DIR/deploy-app.sh <project-dir>)"

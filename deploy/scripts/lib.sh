@@ -7,6 +7,7 @@ HOMEFLARE_ENV_FILE="$HOMEFLARE_CONFIG_DIR/homeflare.env"
 QUADLET_DIR="${QUADLET_DIR:-$HOME/.config/containers/systemd}"
 RUNTIME_IMAGE="localhost/homeflare-runtime:latest"
 CADDY_IMAGE="localhost/homeflare-caddy:latest"
+PLATFORM_IMAGE="localhost/homeflare-platform:latest"
 
 die() { echo "error: $*" >&2; exit 1; }
 info() { echo "==> $*"; }

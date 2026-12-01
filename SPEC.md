@@ -39,7 +39,7 @@ homeflare/
 ├─ README.md, SPEC.md, LICENSE
 ├─ api/                          # OpenAPI: cloudflare.yaml (CF /client/v4 subset) + homeflare.yaml
 ├─ deploy/
-│  ├─ quadlet/                   # homeflare.network, caddy.container, runtime@.container, cloudflared.container
+│  ├─ quadlet/                   # homeflare.network, caddy, platform, runtime@ template, cloudflared
 │  ├─ caddy/                     # Containerfile (Caddy + Cloudflare DNS), Caddyfile, public.caddy
 │  ├─ runtime/                   # Containerfile (celld + esbuild)
 │  ├─ homeflare.env.example
@@ -134,7 +134,8 @@ v1: `CELLD_OTEL=1` → Parquet under `telemetry/` in each app's prefix; the plat
   - `routes` / custom domains stripped and applied via Caddy (+ DNS + tunnel if public).
   - TOML → JSON (celld accepts `wrangler.json`/`.jsonc` only).
   - Secrets merged into `vars` at deploy (celld has no secrets mechanism; values sit in the deployment in the bucket, inside celld's trust boundary).
-  - `version_metadata` replaced with a var carrying the version ID.
+  - celld vars are strings only: non-string vars are passed as JSON text (with a warning).
+  - `version_metadata` becomes a string var holding the deployment ID (no `.id/.tag/.timestamp`).
   - Other non-behavioural keys stripped with a warning; unsupported bindings (Workers AI, Vectorize, Hyperdrive, Browser Rendering, Email Workers) fail clearly.
 
 ## Domains & DNS
@@ -149,12 +150,19 @@ v1: `CELLD_OTEL=1` → Parquet under `telemetry/` in each app's prefix; the plat
 
 ## Milestones
 1. **Bootstrap (this PR):** Quadlet stack (network, Caddy, runtime template, optional cloudflared), check-bucket, deploy-app script, hello-worker at `hello.<domain>`.
-2. Platform + Dashboard: Go platform (runtime/edge/store/auth), minimal Dashboard; Dashboard deploys itself through Homeflare.
+2. Platform + Dashboard (in progress): Go platform (runtime/edge/store/auth), minimal Dashboard; Dashboard deploys itself through Homeflare.
+   - Done: setup token → user 1 + admin token; Cloudflare-style tokens (create/list/get/delete/verify, permission groups, can't exceed creator); `/user`, `/accounts`, `/memberships`, workers scripts list; `/homeflare/v1/apps` + tarball deploys (Wrangler JSON/JSONC/TOML, `?env=`); celld conversion; starting `runtime@<app>` over the user's systemd bus; `api.<domain>` in Caddy.
+   - Next: Dashboard; secrets; edge management for routes/custom domains; SQLite store.
 3. Git deploys: webhook → runner → deploy; history + rollback.
 4. First real apps: tessera, a qot.nz seasonal game.
 5. palm (Queues, secrets, version metadata; Media binding replacement).
 6. Wrangler compatibility: `wrangler deploy`, `secret put`, `tail`, `versions` against `/client/v4`.
 7. Containers on the isolated Podman socket.
+
+## Implementation notes
+- Store: v1 is an atomically written JSON file behind the `store` package (fine for one installation); SQLite can replace it without changing callers.
+- The platform container runs with `UserNS=keep-id` and mounts the user's systemd bus and Quadlet directory to manage `runtime@<app>` units.
+- Reserved app names: `api`, `dash`.
 
 ## Risks
 - celld → workerd merge may change or supersede celld interfaces.
