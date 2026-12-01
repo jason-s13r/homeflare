@@ -1,0 +1,206 @@
+import { useState, type FormEvent } from "react";
+import { Badge, Banner, Button, Checkbox, ClipboardText, Dialog, Empty, Input, LayerCard, Loader, Table } from "@cloudflare/kumo";
+import { KeyIcon, PlusIcon } from "@phosphor-icons/react";
+import { api, type Token } from "../api";
+import { ago, fullDate, notifyError, toasts, useLoad } from "../lib";
+import { PageHeader } from "../components/page-header";
+
+export function TokensPage() {
+  const { data, error, loading, reload } = useLoad(api.tokens);
+  return (
+    <>
+      <PageHeader
+        title="API Tokens"
+        description="Bearer tokens for Wrangler, CI and scripts. Set CLOUDFLARE_API_TOKEN to one, and CLOUDFLARE_API_BASE_URL to this Homeflare's API."
+        actions={<CreateToken onDone={reload} />}
+      />
+      {error && <Banner variant="error">{error.message}</Banner>}
+      {loading && !data && <Loader />}
+      {data && data.length === 0 && (
+        <LayerCard>
+          <LayerCard.Primary>
+            <Empty icon={<KeyIcon size={40} className="text-kumo-inactive" />} title="No API tokens" />
+          </LayerCard.Primary>
+        </LayerCard>
+      )}
+      {data && data.length > 0 && (
+        <LayerCard className="p-0">
+          <Table>
+            <Table.Header>
+              <Table.Row>
+                <Table.Head>Name</Table.Head>
+                <Table.Head>Permissions</Table.Head>
+                <Table.Head>Last used</Table.Head>
+                <Table.Head>Expires</Table.Head>
+                <Table.Head>Status</Table.Head>
+                <Table.Head />
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
+              {data.map((t) => (
+                <TokenRow key={t.id} token={t} onChange={reload} />
+              ))}
+            </Table.Body>
+          </Table>
+        </LayerCard>
+      )}
+    </>
+  );
+}
+
+function TokenRow({ token, onChange }: { token: Token; onChange: () => void }) {
+  const groups = token.policies.flatMap((p) => p.permission_groups.map((g) => g.name ?? g.id));
+  return (
+    <Table.Row>
+      <Table.Cell className="font-medium">{token.name}</Table.Cell>
+      <Table.Cell>
+        <span className="flex flex-wrap gap-1">
+          {groups.map((g) => (
+            <Badge key={g} variant="outline">
+              {g}
+            </Badge>
+          ))}
+        </span>
+      </Table.Cell>
+      <Table.Cell>
+        <span title={fullDate(token.last_used_on)}>{token.last_used_on ? ago(token.last_used_on) : "Never"}</span>
+      </Table.Cell>
+      <Table.Cell>
+        <span title={fullDate(token.expires_on)}>{token.expires_on ? new Date(token.expires_on).toLocaleDateString() : "Never"}</span>
+      </Table.Cell>
+      <Table.Cell>
+        <Badge variant={token.status === "active" ? "green" : "neutral"}>{token.status}</Badge>
+      </Table.Cell>
+      <Table.Cell className="text-right">
+        <RevokeToken token={token} onDone={onChange} />
+      </Table.Cell>
+    </Table.Row>
+  );
+}
+
+function RevokeToken({ token, onDone }: { token: Token; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const revoke = async () => {
+    setBusy(true);
+    try {
+      await api.deleteToken(token.id);
+      toasts.add({ title: "Token revoked", description: token.name, variant: "success" });
+      setOpen(false);
+      onDone();
+    } catch (e) {
+      notifyError(e, "Couldn't revoke the token");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger
+        render={(p) => (
+          <Button {...p} size="sm" variant="secondary-destructive">
+            Revoke
+          </Button>
+        )}
+      />
+      <Dialog size="sm" className="p-6">
+        <Dialog.Title className="text-lg font-semibold">Revoke “{token.name}”?</Dialog.Title>
+        <Dialog.Description className="mt-2 text-kumo-subtle">Anything using it stops working immediately.</Dialog.Description>
+        <div className="mt-6 flex justify-end gap-2">
+          <Dialog.Close render={(p) => <Button {...p}>Cancel</Button>} />
+          <Button variant="destructive" loading={busy} onClick={revoke}>
+            Revoke
+          </Button>
+        </div>
+      </Dialog>
+    </Dialog.Root>
+  );
+}
+
+function CreateToken({ onDone }: { onDone: () => void }) {
+  const groups = useLoad(api.permissionGroups);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [expires, setExpires] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState<Token>();
+
+  const reset = () => {
+    setName("");
+    setSelected([]);
+    setExpires("");
+    setCreated(undefined);
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const expiresOn = expires ? new Date(`${expires}T23:59:59`).toISOString() : undefined;
+      setCreated(await api.createToken(name, selected, expiresOn));
+      onDone();
+    } catch (err) {
+      notifyError(err, "Couldn't create the token");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (!o) reset();
+      }}
+    >
+      <Dialog.Trigger
+        render={(p) => (
+          <Button {...p} variant="primary" icon={PlusIcon}>
+            Create token
+          </Button>
+        )}
+      />
+      <Dialog size="lg" className="p-6">
+        <Dialog.Title className="text-lg font-semibold">{created ? "Token created" : "Create API token"}</Dialog.Title>
+        {created ? (
+          <div className="mt-4 flex flex-col gap-4">
+            <Banner variant="alert">Copy it now: it won't be shown again.</Banner>
+            <ClipboardText text={created.value ?? ""} size="base" />
+            <div className="flex justify-end">
+              <Dialog.Close render={(p) => <Button {...p} variant="primary">Done</Button>} />
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={submit} className="mt-4 flex flex-col gap-4">
+            <Input label="Token name" value={name} onChange={(e) => setName(e.target.value)} placeholder="CI deploys" required />
+            {groups.data ? (
+              <Checkbox.Group legend="Permissions" value={selected} onValueChange={(v) => setSelected(v as string[])}>
+                {groups.data.map((g) => (
+                  <Checkbox.Item key={g.id} value={g.id} label={g.name} />
+                ))}
+              </Checkbox.Group>
+            ) : (
+              <Loader />
+            )}
+            <Input
+              label="Expires (optional)"
+              type="date"
+              value={expires}
+              onChange={(e) => setExpires(e.target.value)}
+              description="Leave empty for a token that doesn't expire."
+            />
+            <p className="text-sm text-kumo-subtle">A token can't have more permissions than you do.</p>
+            <div className="flex justify-end gap-2">
+              <Dialog.Close render={(p) => <Button {...p}>Cancel</Button>} />
+              <Button type="submit" variant="primary" loading={busy} disabled={!name || selected.length === 0}>
+                Create token
+              </Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
+    </Dialog.Root>
+  );
+}

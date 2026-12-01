@@ -152,7 +152,8 @@ v1: `CELLD_OTEL=1` → Parquet under `telemetry/` in each app's prefix; the plat
 1. **Bootstrap (this PR):** Quadlet stack (network, Caddy, runtime template, optional cloudflared), check-bucket, deploy-app script, hello-worker at `hello.<domain>`.
 2. Platform + Dashboard (in progress): Go platform (runtime/edge/store/auth), minimal Dashboard; Dashboard deploys itself through Homeflare.
    - Done: setup token → user 1 + admin token; Cloudflare-style tokens (create/list/get/delete/verify, permission groups, can't exceed creator); `/user`, `/accounts`, `/memberships`, workers scripts list; `/homeflare/v1/apps` + tarball deploys (Wrangler JSON/JSONC/TOML, `?env=`); celld conversion; starting `runtime@<app>` over the user's systemd bus; `api.<domain>` in Caddy.
-   - Next: Dashboard; secrets; edge management for routes/custom domains; SQLite store.
+   - Done (2): Worker secrets (AES-256-GCM, Cloudflare's `/workers/scripts/{name}/secrets`, changes redeploy the current build); stored builds + rollback; password login + session cookie (same-origin check for cookie writes); Dashboard (React + Kumo) served by the platform at `dash.<domain>`: setup, login, Workers list/detail (deployments, rollback, secrets), API tokens.
+   - Next: edge management for routes/custom domains; SQLite store; Dashboard as a Worker on celld.
 3. Git deploys: webhook → runner → deploy; history + rollback.
 4. First real apps: tessera, a qot.nz seasonal game.
 5. palm (Queues, secrets, version metadata; Media binding replacement).
@@ -163,6 +164,9 @@ v1: `CELLD_OTEL=1` → Parquet under `telemetry/` in each app's prefix; the plat
 - Store: v1 is an atomically written JSON file behind the `store` package (fine for one installation); SQLite can replace it without changing callers.
 - The platform container runs with `UserNS=keep-id` and mounts the user's systemd bus and Quadlet directory to manage `runtime@<app>` units.
 - Reserved app names: `api`, `dash`.
+- Builds: every upload is stored under the platform's data dir (`builds/<app>/<build>.tar.gz`); deployments reference their build. Secret changes and rollbacks redeploy a stored build.
+- Dashboard: served by the platform for now (`dash.<domain>` → platform, same origin as the API). Moving it onto celld as a Worker stays the goal once the platform can deploy it.
+- Auth today: one or more users (password, PBKDF2-SHA256), Dashboard sessions act with full permissions; API tokens carry scoped permission groups.
 
 ## Risks
 - celld → workerd merge may change or supersede celld interfaces.

@@ -1,0 +1,57 @@
+import { useEffect, useState } from "react";
+import { Redirect, Route, Switch } from "wouter";
+import { Loader } from "@cloudflare/kumo";
+import { api, ApiError, type User } from "./api";
+import { Shell } from "./components/shell";
+import { SetupPage } from "./pages/setup";
+import { LoginPage } from "./pages/login";
+import { WorkersPage } from "./pages/workers";
+import { WorkerPage } from "./pages/worker";
+import { TokensPage } from "./pages/tokens";
+
+type Gate = { kind: "loading" } | { kind: "setup" } | { kind: "login" } | { kind: "in"; user: User; domain: string };
+
+export function App() {
+  const [gate, setGate] = useState<Gate>({ kind: "loading" });
+
+  const check = async () => {
+    try {
+      const status = await api.status();
+      if (!status.set_up) return setGate({ kind: "setup" });
+      const s = await api.session();
+      setGate({ kind: "in", user: s.user, domain: status.domain });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 403) return setGate({ kind: "login" });
+      setGate({ kind: "login" });
+    }
+  };
+  useEffect(() => {
+    check();
+  }, []);
+
+  switch (gate.kind) {
+    case "loading":
+      return (
+        <div className="flex h-full items-center justify-center bg-kumo-canvas">
+          <Loader size={24} />
+        </div>
+      );
+    case "setup":
+      return <SetupPage onDone={check} />;
+    case "login":
+      return <LoginPage onDone={check} />;
+    case "in":
+      return (
+        <Shell user={gate.user} domain={gate.domain} onLogout={() => setGate({ kind: "login" })}>
+          <Switch>
+            <Route path="/workers" component={WorkersPage} />
+            <Route path="/workers/:name">{(p) => <WorkerPage name={p.name} />}</Route>
+            <Route path="/tokens" component={TokensPage} />
+            <Route>
+              <Redirect to="/workers" />
+            </Route>
+          </Switch>
+        </Shell>
+      );
+  }
+}

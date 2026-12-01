@@ -1,0 +1,64 @@
+import type { ReactNode } from "react";
+import { useLocation } from "wouter";
+import { Button, Sidebar } from "@cloudflare/kumo";
+import { CodeIcon, KeyIcon, SignOutIcon } from "@phosphor-icons/react";
+import { api, type User } from "../api";
+import { notifyError } from "../lib";
+import { Logo } from "./logo";
+
+export function Shell(props: { user: User; domain: string; onLogout: () => void; children: ReactNode }) {
+  const [location, navigate] = useLocation();
+  const is = (prefix: string) => location === prefix || location.startsWith(prefix + "/");
+
+  const logout = async () => {
+    try {
+      await api.logout();
+      props.onLogout();
+    } catch (e) {
+      notifyError(e, "Couldn't sign out");
+    }
+  };
+
+  return (
+    <Sidebar.Provider defaultOpen className="h-full min-h-0">
+      <Sidebar>
+        <Sidebar.Header>
+          <div className="flex items-center gap-2 px-2 py-1">
+            <Logo size={22} />
+            <span className="truncate font-semibold text-kumo-default">Homeflare</span>
+          </div>
+        </Sidebar.Header>
+        <Sidebar.Content>
+          <Sidebar.Group>
+            <Sidebar.GroupLabel>Compute</Sidebar.GroupLabel>
+            <Sidebar.Menu>
+              <Sidebar.MenuButton icon={CodeIcon} active={is("/workers")} onClick={() => navigate("/workers")}>
+                Workers
+              </Sidebar.MenuButton>
+            </Sidebar.Menu>
+          </Sidebar.Group>
+          <Sidebar.Group>
+            <Sidebar.GroupLabel>Manage account</Sidebar.GroupLabel>
+            <Sidebar.Menu>
+              <Sidebar.MenuButton icon={KeyIcon} active={is("/tokens")} onClick={() => navigate("/tokens")}>
+                API Tokens
+              </Sidebar.MenuButton>
+            </Sidebar.Menu>
+          </Sidebar.Group>
+        </Sidebar.Content>
+        <Sidebar.Footer>
+          <div className="flex items-center justify-between gap-2 px-2 py-1">
+            <div className="min-w-0">
+              <div className="truncate text-sm text-kumo-default">{props.user.username}</div>
+              <div className="truncate text-xs text-kumo-subtle">{props.domain}</div>
+            </div>
+            <Button variant="ghost" size="sm" shape="square" icon={SignOutIcon} aria-label="Sign out" onClick={logout} />
+          </div>
+        </Sidebar.Footer>
+      </Sidebar>
+      <main className="min-h-0 flex-1 overflow-y-auto bg-kumo-canvas">
+        <div className="mx-auto max-w-6xl px-6 py-8">{props.children}</div>
+      </main>
+    </Sidebar.Provider>
+  );
+}

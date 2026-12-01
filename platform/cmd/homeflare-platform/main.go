@@ -75,7 +75,7 @@ func run(log *slog.Logger) error {
 	cloudflare.Register(mux, deps)
 	homeflare.Register(mux, deps)
 	if cfg.DashboardDir != "" {
-		mux.Handle("GET /", dashboard(cfg.DashboardDir))
+		mux.Handle("/", dashboard(cfg.DashboardDir))
 		log.Info("serving dashboard", "dir", cfg.DashboardDir)
 	}
 
@@ -131,6 +131,10 @@ func bootstrap(st *store.Store, cfg config.Config, log *slog.Logger) error {
 func dashboard(dir string) http.Handler {
 	files := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		clean := filepath.Clean("/" + r.URL.Path)
 		if fi, err := os.Stat(filepath.Join(dir, clean)); err != nil || fi.IsDir() {
 			w.Header().Set("Cache-Control", "no-cache")

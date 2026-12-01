@@ -1,0 +1,93 @@
+import { useState } from "react";
+import { Badge, Banner, Breadcrumbs, Button, LayerCard, Loader, Tabs } from "@cloudflare/kumo";
+import { ArrowSquareOutIcon } from "@phosphor-icons/react";
+import { api, type App } from "../api";
+import { useLoad } from "../lib";
+import { PageHeader } from "../components/page-header";
+import { RuntimeBadge } from "../components/runtime-badge";
+import { DeploymentsTab } from "./worker-deployments";
+import { SecretsTab } from "./worker-secrets";
+
+export function WorkerPage({ name }: { name: string }) {
+  const { data: app, error, loading, reload } = useLoad(() => api.app(name), [name]);
+  const [tab, setTab] = useState("deployments");
+
+  return (
+    <>
+      <PageHeader
+        above={
+          <Breadcrumbs>
+            <Breadcrumbs.Link href="/workers">Workers</Breadcrumbs.Link>
+            <Breadcrumbs.Separator />
+            <Breadcrumbs.Current>{name}</Breadcrumbs.Current>
+          </Breadcrumbs>
+        }
+        title={
+          <span className="flex items-center gap-3">
+            {name}
+            {app && <RuntimeBadge runtime={app.runtime} />}
+          </span>
+        }
+        description={app && <Overview app={app} />}
+        actions={
+          app?.current && (
+            <Button icon={ArrowSquareOutIcon} onClick={() => window.open(app.url, "_blank", "noreferrer")}>
+              Visit
+            </Button>
+          )
+        }
+      />
+      {error && <Banner variant="error">{error.message}</Banner>}
+      {loading && !app && <Loader />}
+      {app && (
+        <>
+          <Tabs
+            variant="underline"
+            value={tab}
+            onValueChange={(v) => setTab(String(v))}
+            tabs={[
+              { value: "deployments", label: "Deployments" },
+              { value: "settings", label: "Variables and Secrets" },
+            ]}
+          />
+          <div className="mt-6">
+            {tab === "deployments" ? (
+              <DeploymentsTab app={app} onChange={reload} />
+            ) : (
+              <SecretsTab app={app} onChange={reload} />
+            )}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function Overview({ app }: { app: App }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <a href={app.url} target="_blank" rel="noreferrer" className="text-kumo-link hover:underline">
+        {app.url.replace(/^https:\/\//, "")}
+      </a>
+      {app.current?.env && <Badge variant="outline">env: {app.current.env}</Badge>}
+      <span className="text-sm text-kumo-subtle">
+        {app.deployments.length} deployment{app.deployments.length === 1 ? "" : "s"}
+      </span>
+    </span>
+  );
+}
+
+export function Section(props: { title: string; description?: string; actions?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <LayerCard className="mb-6">
+      <LayerCard.Secondary className="flex items-center justify-between gap-4">
+        <div>
+          <div className="font-medium">{props.title}</div>
+          {props.description && <div className="text-sm text-kumo-subtle">{props.description}</div>}
+        </div>
+        {props.actions}
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="p-0">{props.children}</LayerCard.Primary>
+    </LayerCard>
+  );
+}

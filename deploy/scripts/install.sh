@@ -24,6 +24,14 @@ fi
 chmod 600 "$HOMEFLARE_ENV_FILE"
 require_env_file
 
+# Encryption key for Worker secrets: generated once, kept in the env file.
+if [ -z "$(env_get HOMEFLARE_SECRET_KEY)" ]; then
+  key="$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
+  sed -i '/^HOMEFLARE_SECRET_KEY=/d' "$HOMEFLARE_ENV_FILE"
+  printf 'HOMEFLARE_SECRET_KEY=%s\n' "$key" >> "$HOMEFLARE_ENV_FILE"
+  info "Generated HOMEFLARE_SECRET_KEY (back it up: without it, stored secrets can't be decrypted)"
+fi
+
 # The Caddyfile is managed by Homeflare; public.caddy is yours and is kept.
 install -m 644 "$DEPLOY_DIR/caddy/Caddyfile" "$HOMEFLARE_CONFIG_DIR/Caddyfile"
 [ -f "$HOMEFLARE_CONFIG_DIR/public.caddy" ] ||
@@ -35,7 +43,7 @@ podman build -t "$RUNTIME_IMAGE" "$DEPLOY_DIR/runtime"
 info "Building $CADDY_IMAGE"
 podman build -t "$CADDY_IMAGE" "$DEPLOY_DIR/caddy"
 info "Building $PLATFORM_IMAGE"
-podman build -t "$PLATFORM_IMAGE" "$REPO_DIR/platform"
+podman build -f "$REPO_DIR/platform/Containerfile" -t "$PLATFORM_IMAGE" "$REPO_DIR"
 
 # 3. Quadlets
 mkdir -p "$QUADLET_DIR"
@@ -73,9 +81,6 @@ fi
 echo
 info "Installed. Next:"
 echo "    1. $SCRIPT_DIR/check-bucket.sh"
-echo "    2. First-time setup: get the one-time setup token with"
+echo "    2. Open https://dash.$(env_get HOMEFLARE_DOMAIN) and create your user with the setup token from:"
 echo "         journalctl --user -u platform | grep 'setup token'"
-echo "       then create your user and first API token:"
-echo "         curl -X POST https://api.$(env_get HOMEFLARE_DOMAIN)/homeflare/v1/setup \\"
-echo "           -H 'content-type: application/json' -d '{\"setup_token\":\"<token>\",\"username\":\"<you>\"}'"
 echo "    3. Deploy: see README (API upload, or $SCRIPT_DIR/deploy-app.sh <project-dir>)"

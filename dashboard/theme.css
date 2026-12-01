@@ -1,0 +1,26 @@
+@source "./node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+@import "@cloudflare/kumo/styles";
+@import "tailwindcss";
+
+/* Homeflare brand: celld-style greens in place of Kumo's blue. */
+:root {
+  color-scheme: light dark;
+  --color-kumo-brand: light-dark(#356d45, #3f8a55);
+  --color-kumo-brand-hover: light-dark(#2b5a39, #356d45);
+  --hf-accent: light-dark(#2f7d45, #68c17a);
+  --text-color-kumo-link: var(--hf-accent);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+}
+
+.hf-accent {
+  color: var(--hf-accent);
+}
