@@ -1,0 +1,10 @@
+# Caddy with the Cloudflare DNS module, for ACME DNS-01 wildcard certificates.
+ARG CADDY_VERSION=2.10.2
+
+FROM docker.io/library/caddy:${CADDY_VERSION}-builder AS build
+RUN xcaddy build --with github.com/caddy-dns/cloudflare
+
+FROM docker.io/library/caddy:${CADDY_VERSION}
+COPY --from=build /usr/bin/caddy /usr/bin/caddy
+COPY Caddyfile /etc/caddy/Caddyfile
+COPY public.caddy /etc/caddy/public.caddy

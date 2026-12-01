@@ -1,0 +1,7 @@
+# Public hostnames served through the Cloudflare Tunnel.
+# Format: <public hostname> <app name>
+# After editing: systemctl --user reload caddy (or restart).
+map {host} {public_app} {
+	# worker-0001.1j.nz  hello
+	default ""
+}

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "hello",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "vars": { "GREETING": "Hello from Homeflare" }
+}

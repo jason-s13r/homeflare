@@ -1,0 +1,4 @@
+# Shared network for Caddy and every runtime@<app> container.
+# Containers reach each other by name (e.g. runtime-hello:8080).
+[Network]
+NetworkName=homeflare

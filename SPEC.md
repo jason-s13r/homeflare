@@ -1,0 +1,171 @@
+# Homeflare — Spec (v1)
+
+## What it is
+Homeflare runs [celld](https://celld.dev) behind a Cloudflare-compatible API and dashboard, so Wrangler-based projects deploy, route and run on your own hardware with the same ease as Cloudflare.
+
+- Audience: personal use first, plausible as FOSS later.
+- Scope v1: everything celld supports — Workers, Durable Objects, KV, Queues, D1, R2, Workflows, Cron Triggers, static assets, Dynamic Workers, and Containers (experimental in celld). Scope grows as celld's does.
+- Positioning: self-hosted replacement platform + dashboard. Hybrid with real Cloudflare possible later, not a v1 goal.
+- One installation = one home = one account. A second home is a second installation.
+
+## Principles
+- Start with the simplest approach that works; use celld's own mechanisms where they exist.
+- Keep each integration point configurable so it can be swapped, extended or proxied later: runtime, fleet bucket, telemetry sink, ingress, DNS, reverse proxy, git source, build runner, identity.
+- Homeflare stays out of celld's critical path (no proxying the fleet bucket by default).
+- celld is isolated behind the runtime provider (`providers/runtime/celld/`). celld is being merged into workerd (announced Oct 2026), so its CLI, flags and bucket layout may change. Pin the celld version.
+- Everything ships together as one project; no npm publishing. Container images may go to GHCR later.
+
+## Key constraint: one celld fleet per app
+celld runs **one application per fleet**. A fleet is the set of celld nodes sharing one bucket prefix. So Homeflare runs one celld fleet per Worker app:
+
+- Each app's state lives under `<HOMEFLARE_BUCKET>/apps/<app>/` (celld's `--bucket NAME/PREFIX`).
+- Each node runs one celld container per app (`runtime-<app>`), started from the Quadlet template `runtime@.container`.
+- Caddy routes `<app>.<HOMEFLARE_DOMAIN>` to `runtime-<app>:8080`; new apps need no proxy change.
+- Deploys hot-swap: running nodes adopt a new version at their next pointer poll.
+- Multi-node later: every node runs `runtime-<app>` for every app, and each node's internal listener must be reachable by the other nodes (needs per-app host ports or an overlay; designed when the second node arrives).
+
+Verified locally with celld v0.6.3: two apps in one bucket under different prefixes, each served by its own celld, routed by hostname through Caddy.
+
+## Tech choices
+- Platform (control plane): Go. Fits alongside Caddy, cloudflared and Podman; single static binary. Talks to celld through its CLI and bucket (the stable boundary). celld itself is Rust; its internal crates aren't reused because of the workerd merge. Deno ruled out (runtime development ends ~Oct 2027).
+- Dashboard: React + Vite + [Kumo](https://github.com/cloudflare/kumo) (`@cloudflare/kumo`, MIT), Cloudflare's own dashboard design system.
+- API contract: OpenAPI specs in `api/`; Go and TypeScript types generated from them.
+- Containers: rootless Podman 5+ with Quadlet; Compose export for Docker later.
+- Branding: Homeflare's own name and logo; no Cloudflare logo/wordmark. Palette (from celld.dev, dark theme): accent `#68c17a`, deep green `#356d45` (white text), background `#131312`, foreground `#efede8`. Light theme TBD.
+
+## Repo layout
+```
+homeflare/
+├─ README.md, SPEC.md, LICENSE
+├─ api/                          # OpenAPI: cloudflare.yaml (CF /client/v4 subset) + homeflare.yaml
+├─ deploy/
+│  ├─ quadlet/                   # homeflare.network, caddy.container, runtime@.container, cloudflared.container
+│  ├─ caddy/                     # Containerfile (Caddy + Cloudflare DNS), Caddyfile, public.caddy
+│  ├─ runtime/                   # Containerfile (celld + esbuild)
+│  ├─ homeflare.env.example
+│  └─ scripts/                   # install, check-bucket, deploy-app
+├─ platform/                     # Go module (milestone 2+)
+│  ├─ cmd/homeflare-platform/
+│  └─ internal/
+│     ├─ config/  auth/  store/  builds/  edge/  deploy/  telemetry/
+│     ├─ api/cloudflare/         # /client/v4 Cloudflare-compatible routes
+│     ├─ api/homeflare/          # /homeflare/... extra routes (nodes, builds, telemetry, settings, login)
+│     ├─ wrangler/               # parse wrangler.json/jsonc/toml → Homeflare's Worker model
+│     └─ providers/
+│        ├─ runtime/  runtime.go + celld/   # incl. celld config conversion
+│        ├─ dns/      cloudflare/
+│        ├─ ingress/  cloudflared/
+│        ├─ proxy/    caddy/
+│        ├─ bucket/   s3/
+│        ├─ identity/ local/ (oidc later)
+│        └─ git/      generic/ (github, forgejo later)
+├─ dashboard/                    # React + Kumo + Vite (milestone 2+)
+├─ examples/hello-worker/
+└─ test/e2e/
+```
+- No Homeflare CLI for now; the API is the interface.
+- `homeflared` is reserved for a possible future Homeflare tunnel endpoint.
+
+## Components
+| Piece | Role |
+|---|---|
+| `homeflare` network | Shared Podman network; containers reach each other by name |
+| caddy | TLS (wildcard cert via ACME DNS-01 on Cloudflare), `<app>.<domain>` → `runtime-<app>`, `:8000` for tunnel traffic (public hostname → app map) |
+| runtime@\<app\> | One celld node per app (fleet prefix `apps/<app>`), restarted by systemd without a limit |
+| cloudflared | Optional public ingress; only hostnames listed in `public.caddy` are served |
+| platform (M2+) | Control plane: API, deploys, runtime/edge management, builds, telemetry, state |
+| dashboard (M2+) | Web UI; a client of the platform API |
+
+Containers for Worker code (celld Containers) use a separate rootless Podman socket owned by a dedicated user, isolated from the socket that controls Homeflare.
+
+### Platform manages runtimes (M2+)
+- On deploy: `celld deploy` into `apps/<app>`; for a new app, create and start `runtime@<app>`.
+- On delete: stop/remove the runtime, its routes and DNS; optionally delete `apps/<app>/`.
+- Status, logs, restarts, celld upgrades across apps.
+- Mechanism: the user's systemd bus (`/run/user/<uid>/bus`) to start/stop Quadlet units (preferred: apps survive platform restarts, start at boot, journald logs), or the Podman socket. Either socket is root-equivalent for that user's containers, which is why the platform is the privileged component.
+- Multiple nodes need something local on each node to run `runtime@<app>`: the platform on every node, or a small node agent.
+
+## External requirement: fleet bucket
+- S3-compatible endpoint + credentials in `homeflare.env` (MinIO fork, R2, S3, Tigris…).
+- Must support conditional create/overwrite, read-after-write, ranged reads. `check-bucket.sh` runs `celld diagnose`, which tests this. B2, Hetzner, DO Spaces and Garage fail.
+- The bucket holds everything: deployments, cell state (DO/D1/KV/Queues/Workflows), R2 binding data (`r2/<bucket_name>/`), container images, telemetry, leases, peer secret. Bucket credentials = full control.
+
+## Auth
+- The platform API closely matches Cloudflare's: one **account** (the installation), **users** (single user initially), **memberships**, and user-owned **API tokens**.
+- `/client/v4/...`: Cloudflare-compatible. Auth = `Authorization: Bearer <token>` (what Wrangler's `CLOUDFLARE_API_TOKEN` uses) or a Dashboard session. Includes `/user`, `/user/tokens`, `/user/tokens/verify`, `/user/tokens/permission_groups`, `/accounts`, `/memberships`. Errors use Cloudflare's envelope and codes.
+- `/homeflare/...`: extra routes for the Dashboard/admin (nodes, builds, telemetry, settings) and login.
+- Tokens: many per user, scoped with a subset of Cloudflare permission group names, optional expiry, shown once, stored hashed, revocable.
+- Login: Homeflare's own endpoint (not part of the public API). Any user known to Homeflare can log into the Dashboard. Passkey or password + second factor; OIDC later.
+- Not supported: Global API Key. `wrangler login` (OAuth) maybe later; use `CLOUDFLARE_API_TOKEN` meanwhile.
+- Bootstrap: one-time setup token in the platform logs creates user 1; a reset command in the platform container covers lockout.
+- Internal sockets (celld operator listener, Caddy admin API, Podman/systemd) stay on localhost/private sockets; the platform is the only gatekeeper.
+
+## Feature list
+1. Dashboard manages runtimes: deploys, nodes/health (`diagnose`, `/state`), DO instances (`cell list`), queues (info/peek/pause/resume/redrive), D1 (`d1 execute`), KV (get/list), R2 (list/get).
+2. Dashboard manages domains, TLS and DNS.
+3. Deploy from git: generic webhook (token URL) or polling → Homeflare build runner; or the host's own CI runs `wrangler deploy` against Homeflare.
+4. Deployment and build history; versions + rollback.
+5. Containers (celld, experimental) on the isolated Podman socket; optional gVisor/kata.
+6. Cloudflare-compatible API usable by Wrangler (deploy, secrets, tail, versions first).
+7. Vars and secrets per Worker/environment.
+8. Observability: logs, tail, traces, request analytics.
+9. Nodes view.
+10. Exposure per hostname: internal (default) or public.
+11. Auth as above.
+12. Fleet bucket backups.
+13. Later: GitHub/Forgejo integrations (PR comments, checks, repo picker), branch/commit preview URLs.
+
+## Observability
+| Cloudflare feature | Source |
+|---|---|
+| HTTP analytics | Caddy access logs |
+| Worker logs, `console.log`, exceptions, tail | celld OTel logs |
+| Traces | celld OTel spans (requests, cell events incl. DO alarms, outbound fetch, cell starts) |
+| Worker metrics | Derived from spans (celld records no metrics yet) |
+| Cron / Queue / Workflows history | Not named in celld telemetry — investigate |
+| Cert status | Caddy |
+| Tunnel health | cloudflared metrics |
+
+v1: `CELLD_OTEL=1` → Parquet under `telemetry/` in each app's prefix; the platform queries it (DuckDB over S3); lower `CELLD_OTEL_FLUSH_MS` for near-live tail. OTLP to the platform later. Schema is `v0-unstable`.
+
+## Wrangler handling
+- `platform/internal/wrangler/` parses any Wrangler config (JSON, JSONC, TOML) into Homeflare's Worker model.
+- `providers/runtime/celld/` converts that model into a config celld accepts:
+  - `routes` / custom domains stripped and applied via Caddy (+ DNS + tunnel if public).
+  - TOML → JSON (celld accepts `wrangler.json`/`.jsonc` only).
+  - Secrets merged into `vars` at deploy (celld has no secrets mechanism; values sit in the deployment in the bucket, inside celld's trust boundary).
+  - `version_metadata` replaced with a var carrying the version ID.
+  - Other non-behavioural keys stripped with a warning; unsupported bindings (Workers AI, Vectorize, Hyperdrive, Browser Rendering, Email Workers) fail clearly.
+
+## Domains & DNS
+- Default domain per app: `<app>.<HOMEFLARE_DOMAIN>` (e.g. `hello.homeflare.1j.nz`), internal by default.
+- Wildcard cert via DNS-01 keeps app names out of CT logs.
+- LAN resolution without Tailscale: grey-cloud public wildcard `*.<HOMEFLARE_DOMAIN>` → Caddy's LAN IP (check router DNS-rebinding protection), or a local resolver override.
+- Public exposure: Cloudflare Tunnel hostname → `caddy:8000` → app (via `public.caddy`).
+
+## Networking
+- Network-agnostic; Tailscale/Headscale/WireGuard/LAN are user choices.
+- celld peer traffic is unencrypted: keep internal listeners on a trusted network or overlay.
+
+## Milestones
+1. **Bootstrap (this PR):** Quadlet stack (network, Caddy, runtime template, optional cloudflared), check-bucket, deploy-app script, hello-worker at `hello.<domain>`.
+2. Platform + Dashboard: Go platform (runtime/edge/store/auth), minimal Dashboard; Dashboard deploys itself through Homeflare.
+3. Git deploys: webhook → runner → deploy; history + rollback.
+4. First real apps: tessera, a qot.nz seasonal game.
+5. palm (Queues, secrets, version metadata; Media binding replacement).
+6. Wrangler compatibility: `wrangler deploy`, `secret put`, `tail`, `versions` against `/client/v4`.
+7. Containers on the isolated Podman socket.
+
+## Risks
+- celld → workerd merge may change or supersede celld interfaces.
+- celld is beta (v0.6.x); Containers are experimental.
+- One celld process per app per node: memory overhead grows with app count.
+
+## Open questions
+- Fleet bucket default (MinIO fork vs R2) and backup approach.
+- Multi-node port/advertise scheme for per-app runtimes.
+- Platform on every node vs a node agent.
+- How much of the Cloudflare API surface Wrangler needs for milestone 6.
+- Media binding replacement for palm.
+- How cron, Queues and Workflows executions show up in celld telemetry.
+- Logo and light-theme palette.
