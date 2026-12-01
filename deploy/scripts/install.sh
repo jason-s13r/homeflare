@@ -72,12 +72,16 @@ systemctl --user restart platform.service caddy.service
 [ "$with_tunnel" = 1 ] && systemctl --user restart cloudflared.service
 
 # 5. Checks and hints
-port_start="$(sysctl -n net.ipv4.ip_unprivileged_port_start 2>/dev/null || echo 1024)"
-if [ "$port_start" -gt 80 ]; then
+# Caddy is on host ports 8080/8443; other devices reach it on 80/443 through
+# a firewall redirect.
+if command -v firewall-cmd >/dev/null &&
+  ! firewall-cmd --query-forward-port=port=443:proto=tcp:toport=8443 >/dev/null 2>&1; then
   echo
-  echo "warning: rootless Podman can't bind ports 80/443 (ip_unprivileged_port_start=$port_start)."
-  echo "    Fix: echo 'net.ipv4.ip_unprivileged_port_start=80' | sudo tee /etc/sysctl.d/90-homeflare.conf && sudo sysctl --system"
-  echo "    Then: systemctl --user restart caddy"
+  echo "hint: redirect ports 80/443 to Caddy (8080/8443) for other devices on your network:"
+  echo "    sudo firewall-cmd --permanent --add-forward-port=port=80:proto=tcp:toport=8080"
+  echo "    sudo firewall-cmd --permanent --add-forward-port=port=443:proto=tcp:toport=8443"
+  echo "    sudo firewall-cmd --permanent --add-port=8080/tcp --add-port=8443/tcp"
+  echo "    sudo firewall-cmd --reload"
 fi
 if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != "yes" ]; then
   echo
