@@ -476,6 +476,20 @@ func (e *env) sites() string {
 	return string(b)
 }
 
+func TestAccountTokenVerify(t *testing.T) {
+	e := newEnv(t)
+	tok := e.setupAdmin()
+	if r := e.do("GET", "/client/v4/accounts/"+e.accountID(tok)+"/tokens/verify", tok, nil, ""); !r.Success {
+		t.Fatalf("verify: %+v", r.Errors)
+	}
+	if r := e.do("GET", "/client/v4/accounts/nope/tokens/verify", tok, nil, ""); r.Status != 404 {
+		t.Fatalf("wrong account: %d", r.Status)
+	}
+	if r := e.do("GET", "/client/v4/accounts/"+e.accountID(tok)+"/tokens/verify", "bad", nil, ""); r.Status != 401 {
+		t.Fatalf("bad token: %d", r.Status)
+	}
+}
+
 func TestDomainsFromRoutesAndManual(t *testing.T) {
 	e := newEnv(t)
 	tok := e.setupAdmin()
