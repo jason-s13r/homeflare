@@ -44,7 +44,9 @@ export function App() {
       return (
         <Shell user={gate.user} domain={gate.domain} onLogout={() => setGate({ kind: "login" })}>
           <Switch>
-            <Route path="/workers" component={WorkersPage} />
+            <Route path="/workers">
+              <WorkersPage domain={gate.domain} />
+            </Route>
             <Route path="/workers/:name">{(p) => <WorkerPage name={p.name} />}</Route>
             <Route path="/tokens" component={TokensPage} />
             <Route>
