@@ -28,6 +28,11 @@ api.{$HOMEFLARE_DOMAIN} {
 	reverse_proxy platform:8787
 }
 
+# Dashboard (same platform, so the session cookie and API share an origin).
+dash.{$HOMEFLARE_DOMAIN} {
+	reverse_proxy platform:8787
+}
+
 # Default Worker domain (the workers.dev equivalent):
 #   <app>.<HOMEFLARE_DOMAIN>  ->  runtime-<app>:8080
 # One wildcard certificate via DNS-01, so app names stay out of CT logs.

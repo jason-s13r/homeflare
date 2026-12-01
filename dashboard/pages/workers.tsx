@@ -1,0 +1,87 @@
+import { Link } from "wouter";
+import { Badge, Banner, Empty, LayerCard, Loader, Table } from "@cloudflare/kumo";
+import { CodeIcon } from "@phosphor-icons/react";
+import { api, type App } from "../api";
+import { ago, fullDate, short, useLoad } from "../lib";
+import { PageHeader } from "../components/page-header";
+import { RuntimeBadge } from "../components/runtime-badge";
+
+const deployCommand = `tar -czf - -C my-worker . | curl -X POST --data-binary @- \\
+  -H "Authorization: Bearer $HOMEFLARE_TOKEN" -H 'content-type: application/gzip' \\
+  https://api.<domain>/homeflare/v1/apps/my-worker/deployments`;
+
+export function WorkersPage() {
+  const { data, error, loading } = useLoad(api.apps);
+  const apps = (data ?? []).filter((a) => a.current);
+
+  return (
+    <>
+      <PageHeader title="Workers" description="Apps running on this Homeflare. Each one is its own celld fleet." />
+      {error && <Banner variant="error">{error.message}</Banner>}
+      {loading && !data && <Loader />}
+      {data && apps.length === 0 && (
+        <LayerCard>
+          <LayerCard.Primary>
+            <Empty
+              icon={<CodeIcon size={40} className="text-kumo-inactive" />}
+              title="No Workers yet"
+              description="Deploy a Wrangler project by uploading it to the platform API."
+              commandLine={deployCommand}
+            />
+          </LayerCard.Primary>
+        </LayerCard>
+      )}
+      {apps.length > 0 && (
+        <LayerCard className="p-0">
+          <Table>
+            <Table.Header>
+              <Table.Row>
+                <Table.Head>Name</Table.Head>
+                <Table.Head>Status</Table.Head>
+                <Table.Head>Current version</Table.Head>
+                <Table.Head>Last deployed</Table.Head>
+                <Table.Head>URL</Table.Head>
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
+              {apps.map((a) => (
+                <WorkerRow key={a.name} app={a} />
+              ))}
+            </Table.Body>
+          </Table>
+        </LayerCard>
+      )}
+    </>
+  );
+}
+
+function WorkerRow({ app }: { app: App }) {
+  return (
+    <Table.Row>
+      <Table.Cell>
+        <Link href={`/workers/${app.name}`} className="font-medium text-kumo-link hover:underline">
+          {app.name}
+        </Link>
+        {app.current?.env && (
+          <Badge variant="outline" className="ml-2">
+            {app.current.env}
+          </Badge>
+        )}
+      </Table.Cell>
+      <Table.Cell>
+        <RuntimeBadge runtime={app.runtime} />
+      </Table.Cell>
+      <Table.Cell>
+        <code className="font-mono text-sm text-kumo-subtle">{short(app.current?.id)}</code>
+      </Table.Cell>
+      <Table.Cell>
+        <span title={fullDate(app.current?.created_on)}>{ago(app.current?.created_on)}</span>
+      </Table.Cell>
+      <Table.Cell>
+        <a href={app.url} target="_blank" rel="noreferrer" className="text-kumo-link hover:underline">
+          {app.url.replace(/^https:\/\//, "")}
+        </a>
+      </Table.Cell>
+    </Table.Row>
+  );
+}

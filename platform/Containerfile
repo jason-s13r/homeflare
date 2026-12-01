@@ -1,19 +1,32 @@
-# Homeflare platform: the control plane binary on top of the runtime image,
-# which supplies celld and esbuild for `celld deploy`.
-# Build the runtime image first (install.sh does): localhost/homeflare-runtime:latest
+# Homeflare platform: the control plane binary plus the built Dashboard, on
+# top of the runtime image (celld + esbuild for `celld deploy`).
+#
+# Build from the repo root (install.sh does):
+#   podman build -f platform/Containerfile -t localhost/homeflare-platform:latest .
+# Needs localhost/homeflare-runtime:latest built first.
 ARG GO_VERSION=1.24
+ARG NODE_VERSION=22
 
-FROM docker.io/library/golang:${GO_VERSION}-bookworm AS build
+FROM docker.io/library/node:${NODE_VERSION}-bookworm-slim AS dashboard
 WORKDIR /src
-COPY go.mod go.sum ./
+COPY dashboard/package.json dashboard/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY dashboard/ ./
+RUN npm run build
+
+FROM docker.io/library/golang:${GO_VERSION}-bookworm AS platform
+WORKDIR /src
+COPY platform/go.mod platform/go.sum ./
 RUN go mod download
-COPY . .
+COPY platform/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/homeflare-platform ./cmd/homeflare-platform
 
 FROM localhost/homeflare-runtime:latest
-COPY --from=build /out/homeflare-platform /usr/local/bin/homeflare-platform
+COPY --from=platform /out/homeflare-platform /usr/local/bin/homeflare-platform
+COPY --from=dashboard /src/dist /usr/share/homeflare/dashboard
 ENV HOMEFLARE_DATA_DIR=/var/lib/homeflare \
     HOMEFLARE_QUADLET_DIR=/quadlet \
-    HOMEFLARE_CELLD=/usr/local/bin/celld
+    HOMEFLARE_CELLD=/usr/local/bin/celld \
+    HOMEFLARE_DASHBOARD_DIR=/usr/share/homeflare/dashboard
 EXPOSE 8787
 ENTRYPOINT ["/usr/local/bin/homeflare-platform"]
