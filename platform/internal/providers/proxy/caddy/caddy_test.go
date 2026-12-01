@@ -20,7 +20,7 @@ func TestApplyWritesSnippetsAndReloadsOnChange(t *testing.T) {
 	c := &Caddy{Dir: dir, Reloader: r}
 	routes := []proxy.Route{
 		{Host: "tessera.example.com", Upstream: "runtime-tessera:8080"},
-		{Host: "worker-0001.example.com", Upstream: "runtime-hello:8080", Public: true},
+		{Host: "worker-0001.example.com", Upstream: "homeflare-runtime-hello:8080", Public: true},
 	}
 	if err := c.Apply(context.Background(), routes); err != nil {
 		t.Fatal(err)

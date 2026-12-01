@@ -1,0 +1,24 @@
+# Homeflare's own services: Caddy, the platform and (optionally) cloudflared.
+# They share the pod's network namespace, so they reach each other on
+# localhost (Caddy -> platform at localhost:8787, cloudflared -> Caddy at
+# localhost:8000). The pod joins the homeflare network to reach the apps.
+#
+# The homeflare-runtime@<app> containers stay outside the pod: each celld listens on
+# the same ports (8080/8081), which would clash in one network namespace, and
+# apps keep running while the pod restarts.
+[Unit]
+Description=Homeflare (edge, platform, tunnel)
+Wants=network-online.target
+After=network-online.target
+
+[Pod]
+PodName=homeflare
+Network=homeflare.network
+# High host ports, so rootless Podman needs no system change. The firewall
+# redirects 80 and 443 to them for other devices (see README). install.sh
+# sets them from HOMEFLARE_HTTP_PORT / HOMEFLARE_HTTPS_PORT.
+PublishPort=8880:80
+PublishPort=8443:443
+
+[Install]
+WantedBy=default.target

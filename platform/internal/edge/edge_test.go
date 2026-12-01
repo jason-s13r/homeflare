@@ -81,7 +81,7 @@ func TestInternalThenPublicThenDelete(t *testing.T) {
 	if r := onlyRecord(t, d); r.Type != "A" || r.Content != "192.168.1.10" || r.Proxied {
 		t.Fatalf("internal record: %+v", r)
 	}
-	if len(p.routes) != 1 || p.routes[0].Upstream != "runtime-tessera:8080" || p.routes[0].Public {
+	if len(p.routes) != 1 || p.routes[0].Upstream != "homeflare-runtime-tessera:8080" || p.routes[0].Public {
 		t.Fatalf("routes: %+v", p.routes)
 	}
 

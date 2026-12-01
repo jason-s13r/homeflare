@@ -4,7 +4,9 @@
 # shellcheck disable=SC2034  # used by the scripts that source this file
 HOMEFLARE_CONFIG_DIR="${HOMEFLARE_CONFIG_DIR:-$HOME/.config/homeflare}"
 HOMEFLARE_ENV_FILE="$HOMEFLARE_CONFIG_DIR/homeflare.env"
-QUADLET_DIR="${QUADLET_DIR:-$HOME/.config/containers/systemd}"
+# Homeflare's units live in their own folder; Quadlet reads subfolders too.
+QUADLET_BASE="${QUADLET_BASE:-$HOME/.config/containers/systemd}"
+QUADLET_DIR="${QUADLET_DIR:-$QUADLET_BASE/homeflare}"
 RUNTIME_IMAGE="localhost/homeflare-runtime:latest"
 CADDY_IMAGE="localhost/homeflare-caddy:latest"
 PLATFORM_IMAGE="localhost/homeflare-platform:latest"
@@ -29,5 +31,5 @@ require_env_file() {
 
 # App names follow Worker naming: 1-63 lowercase letters, digits or inner hyphens.
 valid_app_name() {
-  [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]
+  [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,43}[a-z0-9])?$ ]]  # fits homeflare-runtime-<app> in a DNS label
 }

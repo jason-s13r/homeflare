@@ -6,13 +6,9 @@ After=network-online.target
 
 [Container]
 Image=localhost/homeflare-caddy:latest
-ContainerName=caddy
-Network=homeflare.network
-# High host ports, so rootless Podman needs no system change. The firewall
-# redirects 80 and 443 to them for other devices (see README). install.sh
-# sets them from HOMEFLARE_HTTP_PORT / HOMEFLARE_HTTPS_PORT.
-PublishPort=8880:80
-PublishPort=8443:443
+ContainerName=homeflare-caddy
+# Ports are published by the pod.
+Pod=homeflare.pod
 EnvironmentFile=%h/.config/homeflare/homeflare.env
 Volume=%h/.config/homeflare/Caddyfile:/etc/caddy/Caddyfile:ro,Z
 Volume=%h/.config/homeflare/public.caddy:/etc/caddy/public.caddy:ro,Z
@@ -24,7 +20,7 @@ Volume=homeflare-caddy-config:/config
 [Service]
 Restart=always
 # The platform reloads this unit after changing the custom domain files.
-ExecReload=/usr/bin/podman exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+ExecReload=/usr/bin/podman exec homeflare-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 
 [Install]
 WantedBy=default.target

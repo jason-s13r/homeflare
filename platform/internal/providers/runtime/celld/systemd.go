@@ -9,29 +9,31 @@ import (
 	"strings"
 
 	"github.com/coreos/go-systemd/v22/dbus"
+
+	"github.com/jason-s13r/homeflare/platform/internal/providers/systemdbus"
 )
 
-// SystemdUnits manages runtime@<app> Quadlet instances through the user's
+// SystemdUnits manages homeflare-runtime@<app> Quadlet instances through the user's
 // systemd (the platform container mounts the user bus and Quadlet directory).
 type SystemdUnits struct {
-	// QuadletDir is the user's Quadlet directory holding runtime@.container.
+	// QuadletDir is the user's Quadlet directory holding homeflare-runtime@.container.
 	QuadletDir string
 }
 
-func unitName(app string) string { return "runtime@" + app + ".service" }
+func unitName(app string) string { return "homeflare-runtime@" + app + ".service" }
 
-// Ensure links runtime@<app>.container to the template (so it starts at
+// Ensure links homeflare-runtime@<app>.container to the template (so it starts at
 // boot), reloads systemd if the link is new, and starts the unit if needed.
 func (u SystemdUnits) Ensure(ctx context.Context, app string) error {
-	conn, err := dbus.NewUserConnectionContext(ctx)
+	conn, err := systemdbus.Connect(ctx)
 	if err != nil {
 		return fmt.Errorf("connect to user systemd: %w", err)
 	}
 	defer conn.Close()
 
-	link := filepath.Join(u.QuadletDir, "runtime@"+app+".container")
+	link := filepath.Join(u.QuadletDir, "homeflare-runtime@"+app+".container")
 	if _, err := os.Lstat(link); errors.Is(err, os.ErrNotExist) {
-		if err := os.Symlink("runtime@.container", link); err != nil {
+		if err := os.Symlink("homeflare-runtime@.container", link); err != nil {
 			return fmt.Errorf("create %s: %w", link, err)
 		}
 		if err := conn.ReloadContext(ctx); err != nil {
@@ -64,7 +66,7 @@ func (u SystemdUnits) Ensure(ctx context.Context, app string) error {
 }
 
 func (u SystemdUnits) State(ctx context.Context, app string) (string, error) {
-	conn, err := dbus.NewUserConnectionContext(ctx)
+	conn, err := systemdbus.Connect(ctx)
 	if err != nil {
 		return "", fmt.Errorf("connect to user systemd: %w", err)
 	}
