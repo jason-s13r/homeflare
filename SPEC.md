@@ -72,7 +72,7 @@ homeflare/
 | `homeflare` network | Shared Podman network; containers reach each other by name |
 | caddy | TLS (wildcard cert via ACME DNS-01 on Cloudflare), `<app>.<domain>` → `runtime-<app>`, `:8000` for tunnel traffic (public hostname → app map) |
 | runtime@\<app\> | One celld node per app (fleet prefix `apps/<app>`), restarted by systemd without a limit |
-| cloudflared | Optional public ingress; only hostnames listed in `public.caddy` are served |
+| cloudflared | Optional public ingress; serves the public custom domains (and any hostnames mapped by hand in `public.caddy`) |
 | platform (M2+) | Control plane: API, deploys, runtime/edge management, builds, telemetry, state |
 | dashboard (M2+) | Web UI; a client of the platform API |
 
@@ -131,7 +131,7 @@ v1: `CELLD_OTEL=1` → Parquet under `telemetry/` in each app's prefix; the plat
 ## Wrangler handling
 - `platform/internal/wrangler/` parses any Wrangler config (JSON, JSONC, TOML) into Homeflare's Worker model.
 - `providers/runtime/celld/` converts that model into a config celld accepts:
-  - `routes` / custom domains stripped and applied via Caddy (+ DNS + tunnel if public).
+  - `routes` / custom domains stripped and handed to the `edge` package (Caddy, plus DNS and the tunnel if public).
   - TOML → JSON (celld accepts `wrangler.json`/`.jsonc` only).
   - Secrets merged into `vars` at deploy (celld has no secrets mechanism; values sit in the deployment in the bucket, inside celld's trust boundary).
   - celld vars are strings only: non-string vars are passed as JSON text (with a warning).
