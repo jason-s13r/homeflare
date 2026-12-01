@@ -1,0 +1,19 @@
+# Homeflare platform: the control plane binary on top of the runtime image,
+# which supplies celld and esbuild for `celld deploy`.
+# Build the runtime image first (install.sh does): localhost/homeflare-runtime:latest
+ARG GO_VERSION=1.24
+
+FROM docker.io/library/golang:${GO_VERSION}-bookworm AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/homeflare-platform ./cmd/homeflare-platform
+
+FROM localhost/homeflare-runtime:latest
+COPY --from=build /out/homeflare-platform /usr/local/bin/homeflare-platform
+ENV HOMEFLARE_DATA_DIR=/var/lib/homeflare \
+    HOMEFLARE_QUADLET_DIR=/quadlet \
+    HOMEFLARE_CELLD=/usr/local/bin/celld
+EXPOSE 8787
+ENTRYPOINT ["/usr/local/bin/homeflare-platform"]

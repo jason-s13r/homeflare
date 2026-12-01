@@ -1,0 +1,168 @@
+// Package api holds what the HTTP route packages share: Cloudflare's response
+// envelope, bearer-token authentication and permission checks.
+package api
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jason-s13r/homeflare/platform/internal/auth"
+	"github.com/jason-s13r/homeflare/platform/internal/config"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
+	"github.com/jason-s13r/homeflare/platform/internal/store"
+)
+
+// Deps are the platform services route handlers use.
+type Deps struct {
+	Config  config.Config
+	Store   *store.Store
+	Runtime runtime.Runtime
+	Log     *slog.Logger
+	Now     func() time.Time
+}
+
+// Cloudflare error codes used by Homeflare.
+const (
+	CodeAuthError       = 10000 // Authentication error
+	CodeInvalidToken    = 1000  // Invalid API Token (tokens/verify)
+	CodeInvalidRequest  = 1001
+	CodeNotFound        = 7003
+	CodeScriptNotFound  = 10007
+	CodeConflict        = 1002
+	CodeInternal        = 10013
+	CodeUnsupported     = 10021
+	CodeMethodForbidden = 10405
+)
+
+type Message struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type ResultInfo struct {
+	Page       int `json:"page"`
+	PerPage    int `json:"per_page"`
+	Count      int `json:"count"`
+	TotalCount int `json:"total_count"`
+	TotalPages int `json:"total_pages"`
+}
+
+type envelope struct {
+	Success    bool        `json:"success"`
+	Errors     []Message   `json:"errors"`
+	Messages   []Message   `json:"messages"`
+	Result     any         `json:"result"`
+	ResultInfo *ResultInfo `json:"result_info,omitempty"`
+}
+
+// OK writes a successful Cloudflare envelope.
+func OK(w http.ResponseWriter, status int, result any, messages ...Message) {
+	write(w, status, envelope{Success: true, Errors: []Message{}, Messages: orEmpty(messages), Result: result})
+}
+
+// List writes a successful envelope with single-page result_info.
+func List[T any](w http.ResponseWriter, items []T) {
+	if items == nil {
+		items = []T{}
+	}
+	n := len(items)
+	write(w, http.StatusOK, envelope{
+		Success: true, Errors: []Message{}, Messages: []Message{}, Result: items,
+		ResultInfo: &ResultInfo{Page: 1, PerPage: max(n, 20), Count: n, TotalCount: n, TotalPages: 1},
+	})
+}
+
+// Fail writes a Cloudflare error envelope.
+func Fail(w http.ResponseWriter, status, code int, message string) {
+	write(w, status, envelope{Success: false, Errors: []Message{{Code: code, Message: message}}, Messages: []Message{}, Result: nil})
+}
+
+func write(w http.ResponseWriter, status int, body envelope) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func orEmpty(m []Message) []Message {
+	if m == nil {
+		return []Message{}
+	}
+	return m
+}
+
+// Handler is an authenticated route handler.
+type Handler func(w http.ResponseWriter, r *http.Request, p auth.Principal)
+
+// BearerToken extracts the token from "Authorization: Bearer <token>".
+func BearerToken(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
+		return strings.TrimSpace(h[7:])
+	}
+	return ""
+}
+
+// Authenticate verifies the bearer token. It writes the error response and
+// returns false if the token is missing or invalid.
+func (d *Deps) Authenticate(w http.ResponseWriter, r *http.Request) (auth.Principal, bool) {
+	if r.Header.Get("X-Auth-Key") != "" {
+		Fail(w, http.StatusBadRequest, CodeAuthError, "Global API Key authentication isn't supported; use an API token")
+		return auth.Principal{}, false
+	}
+	var p auth.Principal
+	var err error
+	d.Store.View(func(st store.State) { p, err = auth.Verify(st, BearerToken(r), d.Now()) })
+	if err != nil {
+		Fail(w, http.StatusForbidden, CodeAuthError, "Authentication error")
+		return auth.Principal{}, false
+	}
+	d.touch(p.Token)
+	return p, true
+}
+
+// Require wraps h with authentication and a permission check.
+func (d *Deps) Require(perm auth.Permission, h Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := d.Authenticate(w, r)
+		if !ok {
+			return
+		}
+		if !p.Can(perm) {
+			Fail(w, http.StatusForbidden, CodeAuthError, "Authentication error: token lacks permission "+string(perm))
+			return
+		}
+		h(w, r, p)
+	}
+}
+
+// touch records last use, at most every five minutes per token.
+func (d *Deps) touch(t store.Token) {
+	now := d.Now()
+	if t.LastUsedOn != nil && now.Sub(*t.LastUsedOn) < 5*time.Minute {
+		return
+	}
+	err := d.Store.Update(func(st *store.State) error {
+		for i := range st.Tokens {
+			if st.Tokens[i].ID == t.ID {
+				st.Tokens[i].LastUsedOn = &now
+			}
+		}
+		return nil
+	})
+	if err != nil && d.Log != nil {
+		d.Log.Warn("record token use", "err", err)
+	}
+}
+
+// DecodeJSON reads a JSON body, writing a 400 on failure.
+func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err := dec.Decode(v); err != nil {
+		Fail(w, http.StatusBadRequest, CodeInvalidRequest, "Invalid request body: "+err.Error())
+		return false
+	}
+	return true
+}
