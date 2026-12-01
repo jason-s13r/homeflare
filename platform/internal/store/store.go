@@ -16,13 +16,15 @@ import (
 )
 
 type State struct {
-	Account   Account    `json:"account"`
-	Users     []User     `json:"users"`
-	Tokens    []Token    `json:"tokens"`
-	Apps      []App      `json:"apps"`
-	Hostnames []Hostname `json:"hostnames,omitempty"`
-	Sessions  []Session  `json:"sessions,omitempty"`
-	SetupHash string     `json:"setup_hash,omitempty"`
+	Account   Account      `json:"account"`
+	Users     []User       `json:"users"`
+	Tokens    []Token      `json:"tokens"`
+	Apps      []App        `json:"apps"`
+	Hostnames []Hostname   `json:"hostnames,omitempty"`
+	D1        []D1Database `json:"d1_databases,omitempty"`
+	R2        []R2Bucket   `json:"r2_buckets,omitempty"`
+	Sessions  []Session    `json:"sessions,omitempty"`
+	SetupHash string       `json:"setup_hash,omitempty"`
 }
 
 type Account struct {
@@ -108,6 +110,74 @@ type App struct {
 	ModifiedOn  time.Time         `json:"modified_on"`
 	Deployments []Deployment      `json:"deployments"`
 	Secrets     map[string]Secret `json:"secrets,omitempty"`
+
+	// Set by script uploads (wrangler deploy). Bindings are the last upload's
+	// bindings as Cloudflare's API describes them, with ids resolved, so
+	// "inherit" bindings and Wrangler's settings lookups work.
+	Bindings []map[string]any `json:"bindings,omitempty"`
+	// Vars are the app's plain_text/json bindings, kept for keep_vars.
+	Vars map[string]Var `json:"vars,omitempty"`
+	// Migrations are the Durable Object migrations applied so far, in
+	// Wrangler's config form ({"tag": ..., "new_sqlite_classes": [...]}).
+	Migrations []map[string]any `json:"migrations,omitempty"`
+	// Assets is the last upload's static assets: path -> content hash.
+	Assets       map[string]string `json:"assets,omitempty"`
+	AssetsConfig map[string]any    `json:"assets_config,omitempty"`
+	// Crons set through the schedules API (`wrangler deploy` triggers). When
+	// set, they replace the crons in the build's config.
+	Crons *[]string `json:"crons,omitempty"`
+}
+
+// MigrationTag is the tag of the last applied Durable Object migration.
+func (a App) MigrationTag() string {
+	if n := len(a.Migrations); n > 0 {
+		if t, ok := a.Migrations[n-1]["tag"].(string); ok {
+			return t
+		}
+	}
+	return ""
+}
+
+// Var is a Worker variable: plain_text (Text) or json (JSON).
+type Var struct {
+	Type string          `json:"type"`
+	Text string          `json:"text,omitempty"`
+	JSON json.RawMessage `json:"json,omitempty"`
+}
+
+// D1Database is a D1 database. On celld its data lives in the fleet of the
+// one app that binds it (App, set on that app's first deploy).
+type D1Database struct {
+	UUID      string    `json:"uuid"`
+	Name      string    `json:"name"`
+	App       string    `json:"app,omitempty"`
+	CreatedOn time.Time `json:"created_on"`
+}
+
+// R2Bucket is an R2 bucket name. On celld its objects live in the fleet of
+// the app that binds it.
+type R2Bucket struct {
+	Name      string    `json:"name"`
+	App       string    `json:"app,omitempty"`
+	CreatedOn time.Time `json:"created_on"`
+}
+
+func (s *State) FindD1(idOrName string) *D1Database {
+	for i := range s.D1 {
+		if s.D1[i].UUID == idOrName || s.D1[i].Name == idOrName {
+			return &s.D1[i]
+		}
+	}
+	return nil
+}
+
+func (s *State) FindR2(name string) *R2Bucket {
+	for i := range s.R2 {
+		if s.R2[i].Name == name {
+			return &s.R2[i]
+		}
+	}
+	return nil
 }
 
 // Secret is an encrypted Worker secret (AES-GCM, see package secrets).

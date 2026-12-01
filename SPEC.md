@@ -158,15 +158,16 @@ v1: `CELLD_OTEL=1` → Parquet under `telemetry/` in each app's prefix; the plat
 
 ## Milestones
 1. **Bootstrap (this PR):** Quadlet stack (network, Caddy, runtime template, optional cloudflared), check-bucket, deploy-app script, hello-worker at `hello.<domain>`.
-2. Platform + Dashboard (in progress): Go platform (runtime/edge/store/auth), minimal Dashboard; Dashboard deploys itself through Homeflare.
+2. Platform + Dashboard (in progress): Go platform (runtime/edge/store/auth), Dashboard served by the platform.
    - Done: setup token → user 1 + admin token; Cloudflare-style tokens (create/list/get/delete/verify, permission groups, can't exceed creator); `/user`, `/accounts`, `/memberships`, workers scripts list; `/homeflare/v1/apps` + tarball deploys (Wrangler JSON/JSONC/TOML, `?env=`); celld conversion; starting `homeflare-runtime@<app>` over the user's systemd bus; `api.<domain>` in Caddy.
    - Done (2): Worker secrets (AES-256-GCM, Cloudflare's `/workers/scripts/{name}/secrets`, changes redeploy the current build); stored builds + rollback; password login + session cookie (same-origin check for cookie writes); Dashboard (React + Kumo) served by the platform at `dash.<domain>`: setup, login, Workers list/detail (deployments, rollback, secrets), API tokens.
    - Done (3): custom domains (internal via Caddy + DNS, public via the Cloudflare Tunnel) from routes, the Dashboard's Domains tab and the API.
-   - Next: SQLite store; Dashboard as a Worker on celld.
+   - Done (4): `wrangler deploy` — script uploads (`PUT /workers/scripts/{name}`, `POST .../versions` + `.../deployments`) become a generated Wrangler project stored as a build; static assets via Cloudflare's upload-session flow (content-addressed blobs, HS256 session JWTs); bindings incl. `inherit`, `keep_vars`, Durable Object migrations (accumulated per app and merged per upload), cron schedules; D1 registry + `/d1/database` API with `query` through `celld d1 execute` on the owning Worker's fleet; R2 bucket registry + `/r2/buckets` API; services/settings/subdomain/workers endpoints Wrangler reads. Tested end to end with Tessera's own deploy (Wrangler 4.148).
+   - Next: SQLite store; Wrangler routes/custom domains on deploy; D1 params and imports; KV namespace API.
 3. Git deploys: webhook → runner → deploy; history + rollback.
 4. First real apps: tessera, a qot.nz seasonal game.
 5. palm (Queues, secrets, version metadata; Media binding replacement).
-6. Wrangler compatibility: `wrangler deploy`, `secret put`, `tail`, `versions` against `/client/v4`.
+6. Wrangler compatibility: `deploy`, `secret`, `versions`, D1 and R2 are done (milestone 2, part 4); `tail` comes with observability.
 7. Containers on the isolated Podman socket.
 
 ## Implementation notes
@@ -175,7 +176,9 @@ v1: `CELLD_OTEL=1` → Parquet under `telemetry/` in each app's prefix; the plat
 - The platform container mounts the user's systemd bus and Homeflare's Quadlet directory to manage `homeflare-runtime@<app>` units. Containers in a pod share its user namespace, so it runs as root in the default rootless mapping (the host user, as the bus sees it) and sends the host uid (`HOMEFLARE_HOST_UID=%U`) in its D-Bus EXTERNAL login.
 - Reserved app names: `api`, `dash`.
 - Builds: every upload is stored under the platform's data dir (`builds/<app>/<build>.tar.gz`); deployments reference their build. Secret changes and rollbacks redeploy a stored build.
-- Dashboard: served by the platform for now (`dash.<domain>` → platform, same origin as the API). Moving it onto celld as a Worker stays the goal once the platform can deploy it.
+- Dashboard: served by the platform (`dash.<domain>` → platform, same origin as the API). It stays there rather than moving onto celld: the control panel shouldn't depend on the runtime it manages.
+- D1/R2 on celld: a database's or bucket's data lives in the fleet of the Worker that binds it, so each belongs to one Worker. The registry records the owner; `d1/query` runs `celld d1 execute` against the owner's current build (retrying while its runtime starts).
+- celld gap seen with Tessera: WebCrypto `importKey("raw", ...)` for EC public keys isn't supported (JWK/SPKI are).
 - Auth today: one or more users (password, PBKDF2-SHA256), Dashboard sessions act with full permissions; API tokens carry scoped permission groups.
 
 ## Risks

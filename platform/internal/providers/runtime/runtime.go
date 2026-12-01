@@ -15,6 +15,7 @@ type DeployRequest struct {
 	Env        string            // optional Wrangler environment
 	Secrets    map[string]string // merged into the Worker's environment
 	VersionID  string            // Homeflare's deployment ID, exposed to version_metadata
+	Crons      *[]string         // replaces the config's cron triggers when set
 }
 
 // DeployResult describes a successful deployment.
@@ -37,4 +38,7 @@ type Runtime interface {
 	// Ensure makes sure the app's runtime is installed and running on this node.
 	Ensure(ctx context.Context, app string) error
 	Status(ctx context.Context, app string) (AppStatus, error)
+	// D1Execute runs SQL against a D1 database the deployed project (req)
+	// declares, and returns the result rows of every statement in order.
+	D1Execute(ctx context.Context, req DeployRequest, database, sql string) ([]map[string]any, error)
 }

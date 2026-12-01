@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
 	"github.com/jason-s13r/homeflare/platform/internal/wrangler"
@@ -37,37 +38,48 @@ var _ runtime.Runtime = (*Runtime)(nil)
 
 var versionLine = regexp.MustCompile(`Current Version ID:\s*([0-9a-f]+)`)
 
-// Deploy converts the project's Wrangler config and runs `celld deploy` on a
-// copy of the project with the converted wrangler.json.
-func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtime.DeployResult, error) {
+// prepare copies the project into a temporary directory with the Wrangler
+// config converted for celld. The caller removes the directory.
+func (r *Runtime) prepare(req runtime.DeployRequest) (string, Converted, error) {
 	cfg, err := wrangler.Load(req.ProjectDir)
 	if err != nil {
-		return runtime.DeployResult{}, err
+		return "", Converted{}, err
 	}
 	cfg, err = cfg.ForEnv(req.Env)
 	if err != nil {
-		return runtime.DeployResult{}, err
+		return "", Converted{}, err
 	}
-	conv, err := Convert(cfg, Options{Name: req.App, Secrets: req.Secrets, VersionID: req.VersionID})
+	conv, err := Convert(cfg, Options{Name: req.App, Secrets: req.Secrets, VersionID: req.VersionID, Crons: req.Crons})
 	if err != nil {
-		return runtime.DeployResult{}, err
+		return "", Converted{}, err
 	}
-
 	work, err := os.MkdirTemp("", "homeflare-deploy-*")
+	if err != nil {
+		return "", Converted{}, err
+	}
+	if err := copyProject(req.ProjectDir, work); err != nil {
+		os.RemoveAll(work)
+		return "", Converted{}, fmt.Errorf("copy project: %w", err)
+	}
+	b, err := json.MarshalIndent(conv.Config, "", "  ")
+	if err == nil {
+		err = os.WriteFile(filepath.Join(work, "wrangler.json"), b, 0o600)
+	}
+	if err != nil {
+		os.RemoveAll(work)
+		return "", Converted{}, err
+	}
+	return work, conv, nil
+}
+
+// Deploy converts the project's Wrangler config and runs `celld deploy` on a
+// copy of the project with the converted wrangler.json.
+func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtime.DeployResult, error) {
+	work, conv, err := r.prepare(req)
 	if err != nil {
 		return runtime.DeployResult{}, err
 	}
 	defer os.RemoveAll(work)
-	if err := copyProject(req.ProjectDir, work); err != nil {
-		return runtime.DeployResult{}, fmt.Errorf("copy project: %w", err)
-	}
-	b, err := json.MarshalIndent(conv.Config, "", "  ")
-	if err != nil {
-		return runtime.DeployResult{}, err
-	}
-	if err := os.WriteFile(filepath.Join(work, "wrangler.json"), b, 0o600); err != nil {
-		return runtime.DeployResult{}, err
-	}
 
 	cmd := exec.CommandContext(ctx, r.Bin, "deploy", work, "--bucket", r.BucketFor(req.App))
 	var out bytes.Buffer
@@ -81,6 +93,69 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		return runtime.DeployResult{}, fmt.Errorf("celld deploy: no version ID in output\n%s", tail(out.String(), 20))
 	}
 	return runtime.DeployResult{RuntimeVersion: m[1], Routes: conv.Routes, Warnings: conv.Warnings}, nil
+}
+
+// D1Execute runs `celld d1 execute` against the app's fleet. celld sends the
+// SQL to a running node, so the app's runtime has to be up.
+func (r *Runtime) D1Execute(ctx context.Context, req runtime.DeployRequest, database, sql string) ([]map[string]any, error) {
+	work, _, err := r.prepare(req)
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(work)
+	sql = strings.TrimSpace(sql)
+	if !strings.HasSuffix(sql, ";") {
+		sql += ";" // celld runs only terminated statements; D1 accepts either
+	}
+	// Right after a first deploy the app's runtime may still be starting
+	// (e.g. `wrangler deploy && wrangler d1 migrations apply --remote`), so
+	// wait for a node rather than failing at once.
+	var stdout, stderr bytes.Buffer
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		stdout.Reset()
+		stderr.Reset()
+		cmd := exec.CommandContext(ctx, r.Bin, "d1", "execute", database, "--command", sql, "--json", work, "--bucket", r.BucketFor(req.App))
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		if err == nil {
+			break
+		}
+		msg := d1Error(stderr.String(), err)
+		if !strings.Contains(msg, "no node leases") || time.Now().After(deadline) {
+			return nil, fmt.Errorf("%s", msg)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+	rows := []map[string]any{}
+	dec := json.NewDecoder(&stdout)
+	for dec.More() {
+		var row map[string]any
+		if err := dec.Decode(&row); err != nil {
+			return nil, fmt.Errorf("celld d1 execute: unexpected output: %w", err)
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
+// d1Error picks celld's "Error: ..." line out of its stderr (which also has a
+// backtrace).
+func d1Error(stderr string, err error) string {
+	for _, line := range strings.Split(stderr, "\n") {
+		if msg, ok := strings.CutPrefix(strings.TrimSpace(line), "Error: "); ok {
+			return msg
+		}
+	}
+	if s := strings.TrimSpace(tail(stderr, 5)); s != "" {
+		return s
+	}
+	return err.Error()
 }
 
 func (r *Runtime) Ensure(ctx context.Context, app string) error {

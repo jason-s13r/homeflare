@@ -4,9 +4,9 @@ The Cloudflare-style PaaS for the lazy homelab. 😄
 
 Self-hosted Cloudflare Workers, on your own machines.
 
-Homeflare runs Wrangler projects with [celld](https://celld.dev) — Workers, Durable Objects, KV, Queues, D1, R2, Workflows, Cron Triggers and static assets — behind Caddy with real TLS, and (soon) a Cloudflare-compatible API and dashboard. See [SPEC.md](SPEC.md) for the full design.
+Homeflare runs Wrangler projects with [celld](https://celld.dev) — Workers, Durable Objects, KV, Queues, D1, R2, Workflows, Cron Triggers and static assets — behind Caddy with real TLS, with a Cloudflare-compatible API that `wrangler deploy` works against, and a dashboard. See [SPEC.md](SPEC.md) for the full design.
 
-> **Status: milestone 3.** Rootless Podman Quadlets, a Caddy edge, one celld runtime per app, the platform (Cloudflare-style API tokens, the account endpoints Wrangler checks, deploys, secrets, rollback, custom domains) and a Dashboard at `dash.<domain>`. `wrangler deploy` comes next.
+> **Status: milestone 4.** Rootless Podman Quadlets, a Caddy edge, one celld runtime per app, and the platform: `wrangler deploy` (with D1, R2, Durable Objects and static assets), Cloudflare-style API tokens, secrets, rollback, custom domains, and a Dashboard at `dash.<domain>`.
 
 ## How it works
 
@@ -88,7 +88,44 @@ The Dashboard signs in with a session cookie and uses the same API as everything
 
 ## Deploy an app
 
-Through the platform API (recommended) — upload the project as a tarball:
+### With Wrangler
+
+Point Wrangler at Homeflare and deploy as you would to Cloudflare. A small shell function keeps the token out of your shell config and leaves plain `wrangler` talking to Cloudflare:
+
+```sh
+# ~/.bashrc
+hf() {
+  CLOUDFLARE_API_BASE_URL=https://api.homeflare.example.com/client/v4 \
+  CLOUDFLARE_API_TOKEN="$(cat ~/.config/homeflare/wrangler-token)" \
+  CLOUDFLARE_ACCOUNT_ID=<homeflare account id> \
+  "$@"
+}
+```
+
+```sh
+hf wrangler deploy
+hf wrangler d1 migrations apply my-db --remote
+hf pnpm run deploy        # scripts that call wrangler get the same variables
+```
+
+The account ID is Homeflare's own: `GET /client/v4/accounts` (or the Dashboard's API Tokens page) shows it.
+
+What works:
+- `wrangler deploy`: the bundle, bindings, Durable Object migrations, static assets (with `run_worker_first`, `not_found_handling` and `html_handling`), `keep_vars`, cron triggers, and automatic creation of D1 databases and R2 buckets. The default domain is printed in place of a workers.dev URL.
+- `wrangler versions upload|list|view|deploy` (one version at 100%), `wrangler deployments list`, `wrangler rollback`.
+- `wrangler secret put|list|delete`.
+- `wrangler d1 create|list|info|delete`, `d1 execute --remote --command`, `d1 migrations apply|list --remote`.
+- `wrangler r2 bucket create|list|info|delete`.
+
+After a deploy or secret change, the app's runtime switches to the new version on its next poll of the bucket, within about half a minute.
+
+Bindings: Durable Objects, D1, R2, KV, Queues (producers), Workflows, vars, secrets, static assets and version metadata. Anything else (Workers AI, service bindings, Hyperdrive, …) is rejected by name.
+
+Wrangler deploys are stored as builds like any other upload, so they show up in the Dashboard and can be rolled back.
+
+### By uploading the project
+
+Upload the project as a tarball, and the platform deploys it with its own Wrangler config:
 
 ```sh
 tar -czf - -C examples/hello-worker . | curl -X POST --data-binary @- \
@@ -97,13 +134,13 @@ tar -czf - -C examples/hello-worker . | curl -X POST --data-binary @- \
 # add ?env=staging to deploy a Wrangler environment
 ```
 
-The platform reads `wrangler.jsonc`, `wrangler.json` or `wrangler.toml`, adapts it for celld (takes `routes` for custom domains; strips `account_id`, `observability` and similar with warnings; rejects bindings that need Cloudflare's network such as Workers AI), deploys it, and starts `homeflare-runtime@hello` if needed. The app is then at `https://hello.homeflare.example.com`.
+The platform reads `wrangler.jsonc`, `wrangler.json` or `wrangler.toml`, adapts it for celld (takes `routes` for custom domains; strips `account_id`, `observability` and similar with warnings; rejects bindings that need Cloudflare's network such as Workers AI), deploys it, and starts `homeflare-runtime@hello` if needed. The app is then at `https://hello.homeflare.example.com`. The project has to bundle on its own: a monorepo package that imports workspace packages is easier to deploy with Wrangler.
 
-Every upload is kept as a build, so any deployment can be rolled back to (Dashboard, or `POST /homeflare/v1/apps/<app>/deployments/<id>/rollback`).
+Every deployment keeps its build, so any of them can be rolled back to (Dashboard, `wrangler rollback`, or `POST /homeflare/v1/apps/<app>/deployments/<id>/rollback`).
 
 ### Secrets
 
-Secrets use Cloudflare's endpoints, so the shape matches `wrangler secret put`:
+`wrangler secret put` works, and so does Cloudflare's endpoint directly:
 
 ```sh
 curl -X PUT -H "Authorization: Bearer $HOMEFLARE_TOKEN" -H 'content-type: application/json' \
@@ -114,24 +151,16 @@ curl -X PUT -H "Authorization: Bearer $HOMEFLARE_TOKEN" -H 'content-type: applic
 They're encrypted at rest with `HOMEFLARE_SECRET_KEY` (generated by `install.sh`; back it up). Changing a secret redeploys the app's current build so it takes effect, as on Cloudflare. Secrets set before the first deploy are applied when it happens.
 
 ### Differences from Cloudflare worth knowing
+- **D1 and R2 data lives with one Worker.** celld keeps a Worker's D1 databases and R2 objects in that Worker's fleet, so a database or bucket belongs to the first Worker that binds it, and another Worker can't bind it too. `d1 execute --remote` and `d1 migrations apply --remote` run through that Worker's runtime, so it has to be deployed first (right after a first deploy, Homeflare waits up to 90 seconds for the runtime to start).
+- D1 over the API: no query parameters (`params`) and no `--file` imports yet.
+- Routes from `wrangler deploy` aren't applied; add custom domains in the Dashboard. (Uploaded projects do take `routes` from their config.)
 - celld vars are strings only: non-string `vars` are passed as JSON text.
 - A `version_metadata` binding is a string holding the deployment ID.
 - celld puts secrets into the deployment as plain values inside the fleet bucket (its trust boundary: bucket credentials already control everything).
 - Routes map whole hostnames to an app. Path routes (`example.com/api/*`) and wildcard routes are reported as warnings and not served.
+- celld's WebCrypto can't import raw EC public keys (`importKey("raw", …)` for ECDSA/ECDH P-256); import them as JWK or SPKI instead.
 
 Without the platform, `./deploy/scripts/deploy-app.sh <project-dir>` deploys directly with celld (JSON configs with only celld-supported keys).
-
-### Wrangler and other tools
-
-The API answers the account and token endpoints Wrangler checks:
-
-```sh
-export CLOUDFLARE_API_BASE_URL=https://api.homeflare.example.com/client/v4
-export CLOUDFLARE_API_TOKEN=<token>
-curl -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" $CLOUDFLARE_API_BASE_URL/user/tokens/verify
-```
-
-`wrangler deploy` itself isn't supported yet (script upload is a later milestone).
 
 ## Custom domains
 

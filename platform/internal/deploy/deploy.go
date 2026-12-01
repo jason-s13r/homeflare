@@ -174,9 +174,15 @@ func (s *Service) run(ctx context.Context, app, build, env, source string) (Resu
 	if err != nil {
 		return Result{}, err
 	}
+	var crons *[]string
+	s.Store.View(func(st store.State) {
+		if a := st.FindApp(app); a != nil {
+			crons = a.Crons
+		}
+	})
 	id := auth.NewID()
 	out, err := s.Runtime.Deploy(ctx, runtime.DeployRequest{
-		App: app, ProjectDir: dir, Env: env, VersionID: id, Secrets: secretValues,
+		App: app, ProjectDir: dir, Env: env, VersionID: id, Secrets: secretValues, Crons: crons,
 	})
 	if err != nil {
 		return Result{}, UserError{err}
@@ -211,6 +217,91 @@ func (s *Service) run(ctx context.Context, app, build, env, source string) (Resu
 		res.Warnings = append(res.Warnings, s.Edge.FromRoutes(ctx, app, out.Routes)...)
 	}
 	return res, nil
+}
+
+// UploadDir stores a prepared project directory as a new build and deploys
+// it. after runs in the same state update once the deployment is recorded.
+func (s *Service) UploadDir(ctx context.Context, app, dir, source string, after func(*store.State, *store.App)) (Result, error) {
+	if err := ValidApp(app); err != nil {
+		return Result{}, UserError{err}
+	}
+	unlock := s.lock(app)
+	defer unlock()
+	build := auth.NewID()
+	path := s.buildPath(app, build)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return Result{}, err
+	}
+	if err := writeTarGz(dir, path); err != nil {
+		os.Remove(path)
+		return Result{}, err
+	}
+	res, err := s.run(ctx, app, build, "", source)
+	if err != nil {
+		os.Remove(path)
+		return res, err
+	}
+	if after != nil {
+		err = s.Store.Update(func(st *store.State) error {
+			if a := st.FindApp(app); a != nil {
+				after(st, a)
+				res.App = *a
+			}
+			return nil
+		})
+	}
+	return res, err
+}
+
+// SetCrons replaces the app's cron triggers and redeploys its current build.
+func (s *Service) SetCrons(ctx context.Context, app string, crons []string) error {
+	err := s.Store.Update(func(st *store.State) error {
+		a := st.FindApp(app)
+		if a == nil {
+			return fmt.Errorf("app %w", ErrNotFound)
+		}
+		a.Crons = &crons
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	_, err = s.Redeploy(ctx, app, "", "schedules")
+	return err
+}
+
+// D1Execute runs SQL against a D1 database declared by the app's current
+// deployment.
+func (s *Service) D1Execute(ctx context.Context, app, database, sql string) ([]map[string]any, error) {
+	var dep store.Deployment
+	found := false
+	s.Store.View(func(st store.State) {
+		if a := st.FindApp(app); a != nil {
+			dep, found = a.Current()
+		}
+	})
+	if !found {
+		return nil, UserError{fmt.Errorf("the Worker %q that uses this database isn't deployed", app)}
+	}
+	dir, err := os.MkdirTemp("", "homeflare-d1-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	f, err := os.Open(s.buildPath(app, dep.Build))
+	if err != nil {
+		return nil, err
+	}
+	err = extractTarGz(f, dir)
+	f.Close()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.Runtime.D1Execute(ctx, runtime.DeployRequest{App: app, ProjectDir: dir, Env: dep.Env, VersionID: dep.ID}, database, sql)
+	if err != nil {
+		return nil, UserError{err}
+	}
+	return rows, nil
 }
 
 func (s *Service) decryptSecrets(app string) (map[string]string, error) {
@@ -330,6 +421,45 @@ func validSecretName(n string) bool {
 
 func sortSecrets(s []SecretInfo) {
 	sort.Slice(s, func(i, j int) bool { return s[i].Name < s[j].Name })
+}
+
+// writeTarGz packs the regular files under dir into a gzipped tarball.
+func writeTarGz(dir, path string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	err = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: filepath.ToSlash(rel), Mode: 0o644, Size: info.Size(), Typeflag: tar.TypeReg, ModTime: info.ModTime()}); err != nil {
+			return err
+		}
+		src, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(tw, src)
+		src.Close()
+		return err
+	})
+	for _, c := range []io.Closer{tw, gz, f} {
+		if cerr := c.Close(); err == nil {
+			err = cerr
+		}
+	}
+	return err
 }
 
 // extractTarGz unpacks regular files and directories into dir, rejecting

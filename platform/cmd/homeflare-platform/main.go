@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -28,6 +29,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/celld"
 	"github.com/jason-s13r/homeflare/platform/internal/secrets"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
+	"github.com/jason-s13r/homeflare/platform/internal/workers"
 )
 
 func main() {
@@ -85,6 +87,12 @@ func run(log *slog.Logger) error {
 		deps.Edge = edgeSvc
 		deps.Deploy.Edge = edgeSvc
 		edgeSvc.Apply(ctx)
+	}
+
+	assetKey := sha256.Sum256([]byte("homeflare-assets:" + cfg.SecretKey))
+	deps.Workers = &workers.Builder{
+		Assets: &workers.Assets{Dir: filepath.Join(cfg.DataDir, "assets"), Key: assetKey[:], Now: time.Now},
+		Now:    time.Now,
 	}
 
 	mux := http.NewServeMux()

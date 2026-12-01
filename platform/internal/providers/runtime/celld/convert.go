@@ -56,6 +56,7 @@ type Options struct {
 	Name      string            // overrides the config's name (the Homeflare app name)
 	Secrets   map[string]string // merged into vars
 	VersionID string            // value for the version_metadata binding
+	Crons     *[]string         // replaces triggers.crons when set
 }
 
 // Converted is a celld-ready config plus what Homeflare must handle itself.
@@ -97,6 +98,16 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 	}
 	if name, _ := out.Config["name"].(string); !wrangler.ValidName(name) {
 		return Converted{}, fmt.Errorf("invalid Worker name %q", name)
+	}
+
+	if opt.Crons != nil {
+		triggers, _ := out.Config["triggers"].(map[string]any)
+		merged := map[string]any{}
+		for k, v := range triggers {
+			merged[k] = v
+		}
+		merged["crons"] = *opt.Crons
+		out.Config["triggers"] = merged
 	}
 
 	vars := map[string]any{}

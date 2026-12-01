@@ -6,12 +6,14 @@ import { ago, fullDate, short, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { RuntimeBadge } from "../components/runtime-badge";
 
-const deployCommand = (domain: string) => `tar -czf - -C my-worker . | curl -X POST --data-binary @- \\
-  -H "Authorization: Bearer $HOMEFLARE_TOKEN" -H 'content-type: application/gzip' \\
-  https://api.${domain}/homeflare/v1/apps/my-worker/deployments`;
+const deployCommand = (domain: string, accountId: string) => `export CLOUDFLARE_API_BASE_URL=https://api.${domain}/client/v4
+export CLOUDFLARE_API_TOKEN=<an API token>
+export CLOUDFLARE_ACCOUNT_ID=${accountId}
+npx wrangler deploy`;
 
 export function WorkersPage({ domain }: { domain: string }) {
   const { data, error, loading } = useLoad(api.apps);
+  const account = useLoad(api.account);
   const apps = (data ?? []).filter((a) => a.current);
 
   return (
@@ -25,10 +27,10 @@ export function WorkersPage({ domain }: { domain: string }) {
             <Empty
               icon={<CodeIcon size={40} className="text-kumo-inactive" />}
               title="No Workers yet"
-              description="Deploy a Wrangler project by uploading it to the platform API, with an API token in HOMEFLARE_TOKEN."
+              description="Deploy a Wrangler project with Wrangler, pointed at this Homeflare. Create a token under API Tokens."
               contents={
                 <div className="mt-2 w-full max-w-3xl text-left">
-                  <CodeBlock lang="bash" code={deployCommand(domain)} />
+                  <CodeBlock lang="bash" code={deployCommand(domain, account.data?.id ?? "<account id>")} />
                 </div>
               }
             />
