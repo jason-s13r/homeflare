@@ -1,0 +1,23 @@
+# Optional: public ingress through a Cloudflare Tunnel.
+# Only installed when TUNNEL_TOKEN is set in homeflare.env.
+#
+# In the Cloudflare dashboard, add a public hostname per exposed app, e.g.
+#   worker-0001.1j.nz  ->  http://caddy:8000
+# Caddy's :8000 site maps public hostnames to apps (see Caddyfile).
+[Unit]
+Description=Homeflare public ingress (cloudflared)
+Wants=network-online.target
+After=network-online.target caddy.service
+
+[Container]
+Image=docker.io/cloudflare/cloudflared:latest
+ContainerName=cloudflared
+Network=homeflare.network
+EnvironmentFile=%h/.config/homeflare/homeflare.env
+Exec=tunnel --no-autoupdate run
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

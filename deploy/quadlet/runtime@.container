@@ -1,0 +1,35 @@
+# One celld fleet per Worker app ("a fleet runs one application").
+#
+# Instances are created by deploy-app.sh as symlinks:
+#   ~/.config/containers/systemd/runtime@<app>.container -> runtime@.container
+# then started with: systemctl --user start runtime@<app>
+#
+# Each app's state lives under <HOMEFLARE_BUCKET>/apps/<app>/ in the fleet bucket.
+
+[Unit]
+Description=Homeflare runtime for %i
+Wants=network-online.target
+After=network-online.target
+# celld must be restarted without an attempt limit.
+StartLimitIntervalSec=0
+
+[Container]
+Image=localhost/homeflare-runtime:latest
+ContainerName=runtime-%i
+Network=homeflare.network
+EnvironmentFile=%h/.config/homeflare/homeflare.env
+Environment=CELLD_WATCH=/var/lib/celld
+# Caddy replaces X-Forwarded-Host/Proto, so request.url shows the real host and https.
+Environment=CELLD_TRUST_FORWARDED_HEADERS=1
+Volume=runtime-%i:/var/lib/celld
+# ${HOMEFLARE_BUCKET} is expanded by systemd from the [Service] EnvironmentFile.
+Exec=--bucket ${HOMEFLARE_BUCKET}/apps/%i --listen 0.0.0.0:8080 --internal-listen 0.0.0.0:8081 --advertise runtime-%i:8081
+
+[Service]
+EnvironmentFile=%h/.config/homeflare/homeflare.env
+Restart=always
+# Wait at least one celld lease lifetime (default 10s) between restarts.
+RestartSec=15
+
+[Install]
+WantedBy=default.target

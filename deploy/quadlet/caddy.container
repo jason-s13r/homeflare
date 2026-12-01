@@ -1,0 +1,24 @@
+# Edge proxy: TLS via ACME DNS-01 (Cloudflare) and routing to runtime containers.
+[Unit]
+Description=Homeflare edge (Caddy)
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=localhost/homeflare-caddy:latest
+ContainerName=caddy
+Network=homeflare.network
+# Rootless Podman needs net.ipv4.ip_unprivileged_port_start<=80 for these (see README).
+PublishPort=80:80
+PublishPort=443:443
+EnvironmentFile=%h/.config/homeflare/homeflare.env
+Volume=%h/.config/homeflare/Caddyfile:/etc/caddy/Caddyfile:ro,Z
+Volume=%h/.config/homeflare/public.caddy:/etc/caddy/public.caddy:ro,Z
+Volume=homeflare-caddy-data:/data
+Volume=homeflare-caddy-config:/config
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target
