@@ -21,6 +21,10 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
 	"github.com/jason-s13r/homeflare/platform/internal/config"
 	"github.com/jason-s13r/homeflare/platform/internal/deploy"
+	"github.com/jason-s13r/homeflare/platform/internal/edge"
+	dnscf "github.com/jason-s13r/homeflare/platform/internal/providers/dns/cloudflare"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/ingress/cloudflared"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/proxy/caddy"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/celld"
 	"github.com/jason-s13r/homeflare/platform/internal/secrets"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
@@ -70,6 +74,19 @@ func run(log *slog.Logger) error {
 		},
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	edgeSvc, err := newEdge(cfg, st, units != nil, log)
+	if err != nil {
+		return err
+	}
+	if edgeSvc != nil {
+		deps.Edge = edgeSvc
+		deps.Deploy.Edge = edgeSvc
+		edgeSvc.Apply(ctx)
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	cloudflare.Register(mux, deps)
@@ -86,8 +103,6 @@ func run(log *slog.Logger) error {
 		// Deploys bundle and upload code, so writes get a generous timeout.
 		WriteTimeout: 10 * time.Minute,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -99,6 +114,39 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	return nil
+}
+
+// newEdge sets up custom domains when HOMEFLARE_EDGE_DIR is set. DNS records
+// need CF_API_TOKEN; public hostnames also need TUNNEL_TOKEN.
+func newEdge(cfg config.Config, st *store.Store, systemd bool, log *slog.Logger) (*edge.Service, error) {
+	if cfg.EdgeDir == "" {
+		log.Warn("HOMEFLARE_EDGE_DIR not set: custom domains are off")
+		return nil, nil
+	}
+	px := &caddy.Caddy{Dir: cfg.EdgeDir}
+	if systemd {
+		px.Reloader = caddy.SystemdReloader{}
+	}
+	svc := &edge.Service{
+		Store: st, Proxy: px, Domain: cfg.Domain, EdgeIP: cfg.EdgeIP, Log: log, Now: time.Now,
+	}
+	if cfg.CFAPIToken != "" {
+		svc.DNS = &dnscf.Client{Token: cfg.CFAPIToken, BaseURL: cfg.CloudflareAPI}
+	}
+	if cfg.TunnelToken != "" {
+		if cfg.CFAPIToken == "" {
+			log.Warn("TUNNEL_TOKEN is set without CF_API_TOKEN: public hostnames need the API token to manage the tunnel's routes")
+		} else {
+			t, err := cloudflared.FromToken(cfg.TunnelToken, cfg.CFAPIToken)
+			if err != nil {
+				return nil, err
+			}
+			t.BaseURL = cfg.CloudflareAPI
+			svc.Ingress = t
+		}
+	}
+	log.Info("custom domains on", "dir", cfg.EdgeDir, "dns", svc.DNS != nil, "tunnel", svc.Ingress != nil)
+	return svc, nil
 }
 
 // bootstrap creates the account on first start and, until the first user

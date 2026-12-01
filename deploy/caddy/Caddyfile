@@ -1,5 +1,6 @@
-# Homeflare edge (milestone 1, hand-managed).
-# Later milestones have the platform manage routes through Caddy's admin API.
+# Homeflare edge.
+# This file is hand-managed. The platform writes custom domains to
+# /etc/caddy/edge/*.caddy and reloads Caddy when they change.
 
 {
 	email {$ACME_EMAIL}
@@ -40,9 +41,14 @@ dash.{$HOMEFLARE_DOMAIN} {
 	import route_app
 }
 
+# Custom domains served on the LAN (internal exposure), one site each.
+import /etc/caddy/edge/sites.caddy
+
 # Public ingress from cloudflared (plain HTTP inside the homeflare network).
-# public.caddy maps each public hostname to an app name.
+# edge/public.caddy holds the platform's public custom domains; public.caddy
+# is a hand-managed map from hostname to app name.
 :8000 {
+	import /etc/caddy/edge/public.caddy
 	import /etc/caddy/public.caddy
 	@public expression `{public_app} != ""`
 	handle @public {

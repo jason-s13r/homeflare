@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,6 +21,8 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
 	"github.com/jason-s13r/homeflare/platform/internal/config"
 	"github.com/jason-s13r/homeflare/platform/internal/deploy"
+	"github.com/jason-s13r/homeflare/platform/internal/edge"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/proxy/caddy"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
 	"github.com/jason-s13r/homeflare/platform/internal/secrets"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
@@ -53,6 +56,7 @@ type env struct {
 	st    *store.Store
 	rt    *fakeRuntime
 	setup string
+	edge  string // generated Caddy snippets
 }
 
 func newEnv(t *testing.T) *env {
@@ -80,12 +84,15 @@ func newEnv(t *testing.T) *env {
 		Store:  st, Runtime: rt, Now: time.Now, Log: log,
 		Deploy: &deploy.Service{Store: st, Runtime: rt, Cipher: cipher, Log: log, Now: time.Now, BuildDir: t.TempDir()},
 	}
+	edgeDir := t.TempDir()
+	d.Edge = &edge.Service{Store: st, Proxy: &caddy.Caddy{Dir: edgeDir}, Domain: "homeflare.test", Log: log, Now: time.Now}
+	d.Deploy.Edge = d.Edge
 	mux := http.NewServeMux()
 	cloudflare.Register(mux, d)
 	Register(mux, d)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return &env{t: t, srv: srv, st: st, rt: rt, setup: setup}
+	return &env{t: t, srv: srv, st: st, rt: rt, setup: setup, edge: edgeDir}
 }
 
 type resp struct {
@@ -461,5 +468,100 @@ func TestLoginSessionAndCSRF(t *testing.T) {
 	}
 	if c := withCookie("GET", "/homeflare/v1/session", "", nil); c != 403 {
 		t.Fatalf("session after logout: %d", c)
+	}
+}
+
+func (e *env) sites() string {
+	b, _ := os.ReadFile(filepath.Join(e.edge, "sites.caddy"))
+	return string(b)
+}
+
+func TestDomainsFromRoutesAndManual(t *testing.T) {
+	e := newEnv(t)
+	tok := e.setupAdmin()
+	body := tarGz(t, map[string]string{
+		"wrangler.jsonc": `{"name": "hello", "main": "index.js", "routes": [{"pattern": "hello.example.com", "custom_domain": true}, "example.com/api/*"]}`,
+		"index.js":       `export default { fetch() { return new Response("hi") } }`,
+	})
+	r := e.do("POST", "/homeflare/v1/apps/hello/deployments", tok, body, "application/gzip")
+	if !r.Success {
+		t.Fatalf("deploy: %+v", r.Errors)
+	}
+	if !strings.Contains(string(r.Result), "example.com/api/*") {
+		t.Fatalf("expected a warning about the path route: %s", r.Result)
+	}
+	if !strings.Contains(e.sites(), "hello.example.com {") || !strings.Contains(e.sites(), "reverse_proxy runtime-hello:8080") {
+		t.Fatalf("sites.caddy:\n%s", e.sites())
+	}
+
+	// Manual domain via Homeflare's API.
+	if r := e.json("PUT", "/homeflare/v1/domains/Extra.Example.com", tok, map[string]string{"app": "hello", "exposure": "internal"}); !r.Success {
+		t.Fatalf("put: %+v", r.Errors)
+	}
+	if r := e.json("PUT", "/homeflare/v1/domains/pub.example.com", tok, map[string]string{"app": "hello", "exposure": "public"}); r.Status != 400 {
+		t.Fatalf("public without a tunnel: %d", r.Status)
+	}
+	if r := e.json("PUT", "/homeflare/v1/domains/dash.homeflare.test", tok, map[string]string{"app": "hello"}); r.Status != 400 {
+		t.Fatalf("reserved host: %d", r.Status)
+	}
+	var list []store.Hostname
+	_ = json.Unmarshal(e.do("GET", "/homeflare/v1/apps/hello/domains", tok, nil, "").Result, &list)
+	if len(list) != 2 {
+		t.Fatalf("domains: %+v", list)
+	}
+	var app struct{ Domains []store.Hostname }
+	_ = json.Unmarshal(e.do("GET", "/homeflare/v1/apps/hello", tok, nil, "").Result, &app)
+	if len(app.Domains) != 2 {
+		t.Fatalf("app view domains: %+v", app.Domains)
+	}
+
+	// Another app can't take a hostname that's in use.
+	if r := e.do("POST", "/homeflare/v1/apps/other/deployments", tok, helloProject(t), "application/gzip"); !r.Success {
+		t.Fatalf("deploy other: %+v", r.Errors)
+	}
+	if r := e.json("PUT", "/homeflare/v1/domains/extra.example.com", tok, map[string]string{"app": "other"}); r.Status != 409 {
+		t.Fatalf("in use: %d %+v", r.Status, r.Errors)
+	}
+
+	if r := e.do("DELETE", "/homeflare/v1/domains/extra.example.com", tok, nil, ""); !r.Success {
+		t.Fatalf("delete: %+v", r.Errors)
+	}
+	if strings.Contains(e.sites(), "extra.example.com") {
+		t.Fatalf("still routed:\n%s", e.sites())
+	}
+	if r := e.do("DELETE", "/homeflare/v1/domains/extra.example.com", tok, nil, ""); r.Status != 404 {
+		t.Fatalf("delete again: %d", r.Status)
+	}
+}
+
+func TestWorkersDomainsCloudflareAPI(t *testing.T) {
+	e := newEnv(t)
+	tok := e.setupAdmin()
+	if r := e.do("POST", "/homeflare/v1/apps/hello/deployments", tok, helloProject(t), "application/gzip"); !r.Success {
+		t.Fatalf("deploy: %+v", r.Errors)
+	}
+	base := "/client/v4/accounts/" + e.accountID(tok) + "/workers/domains"
+	r := e.json("PUT", base, tok, map[string]string{"hostname": "hello.example.com", "service": "hello", "environment": "production"})
+	if !r.Success {
+		t.Fatalf("attach: %+v", r.Errors)
+	}
+	var d struct {
+		ID, Hostname, Service string
+	}
+	_ = json.Unmarshal(r.Result, &d)
+	if d.ID == "" || d.Hostname != "hello.example.com" || d.Service != "hello" {
+		t.Fatalf("attach result: %s", r.Result)
+	}
+	if r := e.do("GET", base+"?service=hello", tok, nil, ""); !strings.Contains(string(r.Result), d.ID) {
+		t.Fatalf("list: %s", r.Result)
+	}
+	if r := e.do("GET", base+"/"+d.ID, tok, nil, ""); !r.Success {
+		t.Fatalf("get: %+v", r.Errors)
+	}
+	if r := e.do("DELETE", base+"/"+d.ID, tok, nil, ""); !r.Success {
+		t.Fatalf("detach: %+v", r.Errors)
+	}
+	if r := e.do("GET", base+"/"+d.ID, tok, nil, ""); r.Status != 404 {
+		t.Fatalf("get after detach: %d", r.Status)
 	}
 }

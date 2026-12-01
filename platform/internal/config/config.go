@@ -26,6 +26,13 @@ type Config struct {
 	SecretKey string
 	// DashboardDir holds the built Dashboard, served for non-API paths.
 	DashboardDir string
+
+	// Edge (custom domains).
+	EdgeDir       string // where generated Caddy snippets go (shared with Caddy)
+	EdgeIP        string // LAN address internal hostnames resolve to (Caddy's host)
+	CFAPIToken    string // Cloudflare API token: DNS edit (+ Tunnel edit for public hostnames)
+	TunnelToken   string // Cloudflare Tunnel token; enables public hostnames
+	CloudflareAPI string // Cloudflare API base URL (tests override it)
 }
 
 func Load() (Config, error) {
@@ -38,6 +45,12 @@ func Load() (Config, error) {
 		AccountName:  getenv("HOMEFLARE_ACCOUNT_NAME", "Homeflare"),
 		SecretKey:    os.Getenv("HOMEFLARE_SECRET_KEY"),
 		DashboardDir: os.Getenv("HOMEFLARE_DASHBOARD_DIR"),
+
+		EdgeDir:       os.Getenv("HOMEFLARE_EDGE_DIR"),
+		EdgeIP:        os.Getenv("HOMEFLARE_EDGE_IP"),
+		CFAPIToken:    os.Getenv("CF_API_TOKEN"),
+		TunnelToken:   os.Getenv("TUNNEL_TOKEN"),
+		CloudflareAPI: getenv("HOMEFLARE_CLOUDFLARE_API", "https://api.cloudflare.com/client/v4"),
 	}
 	if c.Domain == "" {
 		return c, fmt.Errorf("HOMEFLARE_DOMAIN is required")

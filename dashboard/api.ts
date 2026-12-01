@@ -54,6 +54,29 @@ export type Deployment = {
   warnings?: string[];
 };
 
+export type Exposure = "internal" | "public";
+
+export type Domain = {
+  id: string;
+  name: string;
+  app: string;
+  exposure: Exposure;
+  source: "route" | "manual";
+  created_on: string;
+  modified_on: string;
+  zone_name?: string;
+  dns_record_id?: string;
+  status: string;
+  error?: string;
+  note?: string;
+};
+
+export type Status = {
+  set_up: boolean;
+  domain: string;
+  edge: { domains: boolean; dns: boolean; tunnel: boolean };
+};
+
 export type App = {
   name: string;
   created_on: string;
@@ -62,6 +85,7 @@ export type App = {
   current?: Deployment;
   deployments: Deployment[];
   secrets: string[];
+  domains: Domain[];
   runtime?: { app: string; active: boolean; state: string };
 };
 
@@ -84,7 +108,7 @@ export type Account = { id: string; name: string };
 // --- Calls ---
 
 export const api = {
-  status: () => get<{ set_up: boolean; domain: string }>("/homeflare/v1/status"),
+  status: () => get<Status>("/homeflare/v1/status"),
   session: () => get<{ user: User; via: string }>("/homeflare/v1/session"),
   setup: (body: { setup_token: string; username: string; email?: string; password: string }) =>
     request<{ user: User; token: { id: string; name: string; value: string } }>("POST", "/homeflare/v1/setup", body).then(
@@ -114,6 +138,10 @@ export const api = {
       "DELETE",
       `/client/v4/accounts/${accountId}/workers/scripts/${encodeURIComponent(app)}/secrets/${encodeURIComponent(name)}`,
     ),
+
+  putDomain: (hostname: string, app: string, exposure?: Exposure) =>
+    request<Domain>("PUT", `/homeflare/v1/domains/${encodeURIComponent(hostname)}`, { app, exposure }),
+  deleteDomain: (hostname: string) => request<{ hostname: string }>("DELETE", `/homeflare/v1/domains/${encodeURIComponent(hostname)}`),
 
   tokens: () => get<Token[]>("/client/v4/user/tokens"),
   permissionGroups: () => get<PermissionGroup[]>("/client/v4/user/tokens/permission_groups"),

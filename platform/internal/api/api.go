@@ -12,6 +12,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
 	"github.com/jason-s13r/homeflare/platform/internal/config"
 	"github.com/jason-s13r/homeflare/platform/internal/deploy"
+	"github.com/jason-s13r/homeflare/platform/internal/edge"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 )
@@ -22,6 +23,7 @@ type Deps struct {
 	Store   *store.Store
 	Runtime runtime.Runtime
 	Deploy  *deploy.Service
+	Edge    *edge.Service
 	Log     *slog.Logger
 	Now     func() time.Time
 }

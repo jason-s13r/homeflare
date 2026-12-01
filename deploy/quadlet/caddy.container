@@ -14,11 +14,15 @@ PublishPort=443:443
 EnvironmentFile=%h/.config/homeflare/homeflare.env
 Volume=%h/.config/homeflare/Caddyfile:/etc/caddy/Caddyfile:ro,Z
 Volume=%h/.config/homeflare/public.caddy:/etc/caddy/public.caddy:ro,Z
+# Custom domains, written by the platform.
+Volume=%h/.config/homeflare/edge:/etc/caddy/edge:ro,z
 Volume=homeflare-caddy-data:/data
 Volume=homeflare-caddy-config:/config
 
 [Service]
 Restart=always
+# The platform reloads this unit after changing the custom domain files.
+ExecReload=/usr/bin/podman exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 
 [Install]
 WantedBy=default.target

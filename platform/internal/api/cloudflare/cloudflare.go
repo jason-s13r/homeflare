@@ -10,6 +10,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/api"
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
 	"github.com/jason-s13r/homeflare/platform/internal/deploy"
+	"github.com/jason-s13r/homeflare/platform/internal/edge"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 )
 
@@ -33,6 +34,11 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	mux.HandleFunc("PUT "+secrets, d.Require(auth.WorkersScriptsEdit, h.putSecret))
 	mux.HandleFunc("GET "+secrets+"/{secret_name}", d.Require(auth.WorkersScriptsRead, h.getSecret))
 	mux.HandleFunc("DELETE "+secrets+"/{secret_name}", d.Require(auth.WorkersScriptsEdit, h.deleteSecret))
+	domains := prefix + "/accounts/{account_id}/workers/domains"
+	mux.HandleFunc("GET "+domains, d.Require(auth.WorkersScriptsRead, h.listDomains))
+	mux.HandleFunc("PUT "+domains, d.Require(auth.WorkersScriptsEdit, h.attachDomain))
+	mux.HandleFunc("GET "+domains+"/{domain_id}", d.Require(auth.WorkersScriptsRead, h.getDomain))
+	mux.HandleFunc("DELETE "+domains+"/{domain_id}", d.Require(auth.WorkersScriptsEdit, h.detachDomain))
 	mux.HandleFunc(prefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "No route for that URI")
 	})
@@ -370,4 +376,125 @@ func orEmptySecrets(s []deploy.SecretInfo) []deploy.SecretInfo {
 		return []deploy.SecretInfo{}
 	}
 	return s
+}
+
+// Workers custom domains, matching Cloudflare's /workers/domains API (what
+// Wrangler uses for custom_domain routes). Exposure is Homeflare-specific:
+// domains attached here keep their current exposure, or start internal.
+
+type workerDomain struct {
+	ID          string `json:"id"`
+	ZoneID      string `json:"zone_id"`
+	ZoneName    string `json:"zone_name"`
+	Hostname    string `json:"hostname"`
+	Service     string `json:"service"`
+	Environment string `json:"environment"`
+	CertID      string `json:"cert_id"`
+	// Homeflare additions.
+	Exposure string `json:"homeflare_exposure"`
+	Status   string `json:"homeflare_status"`
+}
+
+func domainView(h store.Hostname) workerDomain {
+	return workerDomain{
+		ID: h.ID, ZoneID: h.ZoneID, ZoneName: h.ZoneName, Hostname: h.Name, Service: h.App,
+		Environment: "production", Exposure: h.Exposure, Status: h.Status,
+	}
+}
+
+func (h *handlers) edgeReady(w http.ResponseWriter, r *http.Request) bool {
+	if !h.scriptAccountOK(w, r) {
+		return false
+	}
+	if h.d.Edge == nil {
+		api.Fail(w, http.StatusNotImplemented, api.CodeUnsupported, "custom domains aren't configured on this platform")
+		return false
+	}
+	return true
+}
+
+func (h *handlers) listDomains(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	if !h.edgeReady(w, r) {
+		return
+	}
+	q := r.URL.Query()
+	out := []workerDomain{}
+	for _, d := range h.d.Edge.List(q.Get("service")) {
+		if q.Get("hostname") == "" || q.Get("hostname") == d.Name {
+			out = append(out, domainView(d))
+		}
+	}
+	api.List(w, out)
+}
+
+func (h *handlers) findDomain(id string) (store.Hostname, bool) {
+	for _, d := range h.d.Edge.List("") {
+		if d.ID == id {
+			return d, true
+		}
+	}
+	return store.Hostname{}, false
+}
+
+func (h *handlers) getDomain(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	if !h.edgeReady(w, r) {
+		return
+	}
+	d, ok := h.findDomain(r.PathValue("domain_id"))
+	if !ok {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "Domain not found")
+		return
+	}
+	api.OK(w, http.StatusOK, domainView(d))
+}
+
+type attachDomainRequest struct {
+	Hostname    string `json:"hostname"`
+	Service     string `json:"service"`
+	Environment string `json:"environment"`
+	ZoneID      string `json:"zone_id"`
+	ZoneName    string `json:"zone_name"`
+}
+
+func (h *handlers) attachDomain(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	if !h.edgeReady(w, r) {
+		return
+	}
+	var req attachDomainRequest
+	if !api.DecodeJSON(w, r, &req) {
+		return
+	}
+	d, err := h.d.Edge.Put(r.Context(), req.Hostname, req.Service, "", "manual")
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, edge.ErrInUse) {
+			status = http.StatusConflict
+		}
+		api.Fail(w, status, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	var msgs []api.Message
+	if d.Status == "error" {
+		msgs = append(msgs, api.Message{Code: 10103, Message: d.Error})
+	}
+	if d.Note != "" {
+		msgs = append(msgs, api.Message{Code: 10104, Message: d.Note})
+	}
+	api.OK(w, http.StatusOK, domainView(d), msgs...)
+}
+
+func (h *handlers) detachDomain(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	if !h.edgeReady(w, r) {
+		return
+	}
+	d, ok := h.findDomain(r.PathValue("domain_id"))
+	if !ok {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "Domain not found")
+		return
+	}
+	if err := h.d.Edge.Delete(r.Context(), d.Name); err != nil {
+		api.Fail(w, http.StatusBadGateway, api.CodeInternal, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, nil)
 }

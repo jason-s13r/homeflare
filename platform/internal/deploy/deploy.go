@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
+	"github.com/jason-s13r/homeflare/platform/internal/edge"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
 	"github.com/jason-s13r/homeflare/platform/internal/secrets"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
@@ -47,7 +48,8 @@ type Service struct {
 	Store    *store.Store
 	Runtime  runtime.Runtime
 	Cipher   *secrets.Cipher
-	BuildDir string // stored uploads: <BuildDir>/<app>/<build>.tar.gz
+	BuildDir string        // stored uploads: <BuildDir>/<app>/<build>.tar.gz
+	Edge     *edge.Service // optional: adds custom domains from routes
 	Log      *slog.Logger
 	Now      func() time.Time
 
@@ -204,6 +206,9 @@ func (s *Service) run(ctx context.Context, app, build, env, source string) (Resu
 	if err := s.Runtime.Ensure(ctx, app); err != nil {
 		s.Log.Error("start runtime", "app", app, "err", err)
 		res.StartErr = err
+	}
+	if s.Edge != nil && len(out.Routes) > 0 {
+		res.Warnings = append(res.Warnings, s.Edge.FromRoutes(ctx, app, out.Routes)...)
 	}
 	return res, nil
 }

@@ -1,0 +1,179 @@
+package edge
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jason-s13r/homeflare/platform/internal/providers/dns"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/proxy"
+	"github.com/jason-s13r/homeflare/platform/internal/store"
+	"github.com/jason-s13r/homeflare/platform/internal/wrangler"
+)
+
+type fakeProxy struct {
+	routes []proxy.Route
+	err    error
+}
+
+func (f *fakeProxy) Apply(_ context.Context, r []proxy.Route) error { f.routes = r; return f.err }
+
+type fakeDNS struct {
+	records map[string]dns.Record
+	n       int
+}
+
+func (f *fakeDNS) Upsert(_ context.Context, rec dns.Record, prev *dns.Ref) (dns.Ref, error) {
+	if prev != nil {
+		delete(f.records, prev.ID)
+	}
+	f.n++
+	id := rec.Name + "#" + string(rune('0'+f.n))
+	f.records[id] = rec
+	return dns.Ref{ZoneID: "z", ZoneName: "example.com", ID: id}, nil
+}
+func (f *fakeDNS) Delete(_ context.Context, ref dns.Ref) error { delete(f.records, ref.ID); return nil }
+
+type fakeIngress struct{ hosts []string }
+
+func (f *fakeIngress) Target() (string, string, bool) { return "CNAME", "tun.cfargotunnel.com", true }
+func (f *fakeIngress) SetHostnames(_ context.Context, h []string) error {
+	f.hosts = h
+	return nil
+}
+
+func newService(t *testing.T) (*Service, *fakeProxy, *fakeDNS, *fakeIngress) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, d, in := &fakeProxy{}, &fakeDNS{records: map[string]dns.Record{}}, &fakeIngress{}
+	return &Service{
+		Store: st, Proxy: p, DNS: d, Ingress: in, Domain: "homeflare.example.com", EdgeIP: "192.168.1.10",
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: time.Now,
+	}, p, d, in
+}
+
+func onlyRecord(t *testing.T, d *fakeDNS) dns.Record {
+	t.Helper()
+	if len(d.records) != 1 {
+		t.Fatalf("records = %+v", d.records)
+	}
+	for _, r := range d.records {
+		return r
+	}
+	return dns.Record{}
+}
+
+func TestInternalThenPublicThenDelete(t *testing.T) {
+	s, p, d, in := newService(t)
+	ctx := context.Background()
+
+	h, err := s.Put(ctx, "Tessera.Example.com.", "tessera", "", "manual")
+	if err != nil || h.Name != "tessera.example.com" || h.Exposure != Internal || h.Status != "active" {
+		t.Fatalf("put: %+v %v", h, err)
+	}
+	if r := onlyRecord(t, d); r.Type != "A" || r.Content != "192.168.1.10" || r.Proxied {
+		t.Fatalf("internal record: %+v", r)
+	}
+	if len(p.routes) != 1 || p.routes[0].Upstream != "runtime-tessera:8080" || p.routes[0].Public {
+		t.Fatalf("routes: %+v", p.routes)
+	}
+
+	h, err = s.Put(ctx, "tessera.example.com", "tessera", Public, "manual")
+	if err != nil || h.Exposure != Public {
+		t.Fatalf("public: %+v %v", h, err)
+	}
+	if r := onlyRecord(t, d); r.Type != "CNAME" || r.Content != "tun.cfargotunnel.com" || !r.Proxied {
+		t.Fatalf("public record: %+v", r)
+	}
+	if !p.routes[0].Public || len(in.hosts) != 1 || in.hosts[0] != "tessera.example.com" {
+		t.Fatalf("public routes: %+v %+v", p.routes, in.hosts)
+	}
+
+	if err := s.Delete(ctx, "tessera.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.records) != 0 || len(p.routes) != 0 || len(in.hosts) != 0 {
+		t.Fatalf("after delete: %+v %+v %+v", d.records, p.routes, in.hosts)
+	}
+	if err := s.Delete(ctx, "tessera.example.com"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("delete missing: %v", err)
+	}
+}
+
+func TestValidation(t *testing.T) {
+	s, _, _, _ := newService(t)
+	ctx := context.Background()
+	for _, name := range []string{"", "localhost", "a b.com", "dash.homeflare.example.com", "homeflare.example.com", "*.example.com"} {
+		if _, err := s.Put(ctx, name, "x", "", "manual"); !errors.Is(err, ErrInvalid) {
+			t.Errorf("Put(%q) err = %v", name, err)
+		}
+	}
+	if _, err := s.Put(ctx, "a.example.com", "x", "sideways", "manual"); err == nil {
+		t.Error("bad exposure accepted")
+	}
+	if _, err := s.Put(ctx, "a.example.com", "one", "", "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Put(ctx, "a.example.com", "two", "", "manual"); !errors.Is(err, ErrInUse) {
+		t.Errorf("reuse err = %v", err)
+	}
+}
+
+func TestWithoutDNSOrTunnel(t *testing.T) {
+	s, _, _, _ := newService(t)
+	s.DNS, s.Ingress = nil, nil
+	h, err := s.Put(context.Background(), "a.example.com", "x", "", "manual")
+	if err != nil || h.Status != "active" || !strings.Contains(h.Note, "DNS isn't managed") {
+		t.Fatalf("%+v %v", h, err)
+	}
+	if _, err := s.Put(context.Background(), "a.example.com", "x", Public, "manual"); !errors.Is(err, ErrNoTunnel) {
+		t.Fatalf("public without tunnel: %v", err)
+	}
+}
+
+func TestProxyFailureMarksAndRecovers(t *testing.T) {
+	s, p, _, _ := newService(t)
+	p.err = errors.New("reload failed")
+	h, _ := s.Put(context.Background(), "a.example.com", "x", "", "manual")
+	if h.Status != "error" || !strings.Contains(h.Error, "reload failed") {
+		t.Fatalf("%+v", h)
+	}
+	p.err = nil
+	s.Apply(context.Background())
+	if got := s.List("x"); got[0].Status != "active" {
+		t.Fatalf("not recovered: %+v", got[0])
+	}
+}
+
+func TestFromRoutes(t *testing.T) {
+	s, p, _, _ := newService(t)
+	warnings := s.FromRoutes(context.Background(), "palm", []wrangler.Route{
+		{Pattern: "1j.example.com", CustomDomain: true},
+		{Pattern: "palm.example.com/*", ZoneName: "example.com"},
+		{Pattern: "api.example.com/v1/*"},
+		{Pattern: "*.example.com/*"},
+	})
+	if len(p.routes) != 2 {
+		t.Fatalf("routes: %+v", p.routes)
+	}
+	if len(warnings) != 2 || !strings.Contains(warnings[0], "path routes") || !strings.Contains(warnings[1], "wildcard") {
+		t.Fatalf("warnings: %q", warnings)
+	}
+	// Re-deploying keeps the exposure someone set by hand.
+	if _, err := s.Put(context.Background(), "1j.example.com", "palm", Public, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	s.FromRoutes(context.Background(), "palm", []wrangler.Route{{Pattern: "1j.example.com", CustomDomain: true}})
+	for _, h := range s.List("palm") {
+		if h.Name == "1j.example.com" && (h.Exposure != Public || h.Source != "manual") {
+			t.Fatalf("redeploy changed it: %+v", h)
+		}
+	}
+}

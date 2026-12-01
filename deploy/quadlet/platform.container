@@ -18,6 +18,9 @@ UserNS=keep-id
 Volume=homeflare-platform:/var/lib/homeflare:U
 Volume=%h/.config/containers/systemd:/quadlet
 Volume=%t/bus:/run/user-bus
+# Custom domains: generated Caddy snippets, shared with the caddy container.
+Volume=%h/.config/homeflare/edge:/edge:z
+Environment=HOMEFLARE_EDGE_DIR=/edge
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user-bus
 # SELinux would otherwise block the bus socket (e.g. on Fedora/Bazzite).
 SecurityLabelDisable=true
