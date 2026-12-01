@@ -49,7 +49,7 @@ sudo firewall-cmd --permanent --add-port=8880/tcp --add-port=8443/tcp
 sudo firewall-cmd --reload
 ```
 
-The redirect applies to traffic from other devices. On the Homeflare machine itself, use `https://<name>:8443`. Allowing rootless Podman to bind low ports (`net.ipv4.ip_unprivileged_port_start=80`) also works, but it lets any program on the machine take ports 80–1023.
+The redirect applies to traffic from other devices. For the Homeflare machine itself (including Workers calling other Homeflare URLs), run `./deploy/scripts/local-redirect.sh` once: it adds an nftables rule, as a system service, that sends the machine's own connections to `HOMEFLARE_EDGE_IP` on 80/443 to Caddy. `--remove` undoes it. Allowing rootless Podman to bind low ports (`net.ipv4.ip_unprivileged_port_start=80`) also works, but it lets any program on the machine take ports 80–1023.
 
 To start Homeflare at boot without logging in: `loginctl enable-linger $USER`.
 
