@@ -1,0 +1,377 @@
+// Package deploy runs deployments: it stores each uploaded build, applies the
+// app's secrets, hands the project to the runtime, records the result and
+// makes sure the app's runtime is running. Secret changes and rollbacks are
+// redeploys of a stored build.
+package deploy
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jason-s13r/homeflare/platform/internal/auth"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
+	"github.com/jason-s13r/homeflare/platform/internal/secrets"
+	"github.com/jason-s13r/homeflare/platform/internal/store"
+	"github.com/jason-s13r/homeflare/platform/internal/wrangler"
+)
+
+// MaxUpload caps a project upload (compressed).
+const MaxUpload = 200 << 20
+
+// Reserved app names: hostnames the platform itself uses.
+var Reserved = map[string]bool{"api": true, "dash": true}
+
+var (
+	ErrInvalidName = errors.New("invalid or reserved app name")
+	ErrNotFound    = errors.New("not found")
+)
+
+// UserError wraps a failure caused by the project or request rather than the platform.
+type UserError struct{ Err error }
+
+func (e UserError) Error() string { return e.Err.Error() }
+func (e UserError) Unwrap() error { return e.Err }
+
+type Service struct {
+	Store    *store.Store
+	Runtime  runtime.Runtime
+	Cipher   *secrets.Cipher
+	BuildDir string // stored uploads: <BuildDir>/<app>/<build>.tar.gz
+	Log      *slog.Logger
+	Now      func() time.Time
+
+	mu    sync.Mutex
+	locks map[string]*sync.Mutex
+}
+
+// Result is a recorded deployment plus what the runtime reported.
+type Result struct {
+	Deployment store.Deployment
+	App        store.App
+	Routes     []wrangler.Route
+	Warnings   []string
+	// StartErr is set if the deployment succeeded but starting the runtime didn't.
+	StartErr error
+}
+
+// lock serialises deployments per app.
+func (s *Service) lock(app string) func() {
+	s.mu.Lock()
+	if s.locks == nil {
+		s.locks = map[string]*sync.Mutex{}
+	}
+	l, ok := s.locks[app]
+	if !ok {
+		l = &sync.Mutex{}
+		s.locks[app] = l
+	}
+	s.mu.Unlock()
+	l.Lock()
+	return l.Unlock
+}
+
+func ValidApp(app string) error {
+	if !wrangler.ValidName(app) || Reserved[app] {
+		return fmt.Errorf("%w: %q", ErrInvalidName, app)
+	}
+	return nil
+}
+
+// Upload stores a gzipped project tarball as a new build and deploys it.
+func (s *Service) Upload(ctx context.Context, app, env string, body io.Reader) (Result, error) {
+	if err := ValidApp(app); err != nil {
+		return Result{}, UserError{err}
+	}
+	unlock := s.lock(app)
+	defer unlock()
+
+	build := auth.NewID()
+	path := s.buildPath(app, build)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return Result{}, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return Result{}, err
+	}
+	_, err = io.Copy(f, io.LimitReader(body, MaxUpload+1))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(path)
+		return Result{}, UserError{fmt.Errorf("upload: %w", err)}
+	}
+	if fi, _ := os.Stat(path); fi != nil && fi.Size() > MaxUpload {
+		os.Remove(path)
+		return Result{}, UserError{fmt.Errorf("upload is larger than %d MB", MaxUpload>>20)}
+	}
+	res, err := s.run(ctx, app, build, env, "upload")
+	if err != nil {
+		os.Remove(path) // a build that never deployed isn't kept
+	}
+	return res, err
+}
+
+// Redeploy deploys the build behind an existing deployment again, with the
+// app's current secrets. An empty from means the current deployment.
+func (s *Service) Redeploy(ctx context.Context, app, from, source string) (Result, error) {
+	unlock := s.lock(app)
+	defer unlock()
+	var dep store.Deployment
+	found := false
+	s.Store.View(func(st store.State) {
+		a := st.FindApp(app)
+		if a == nil {
+			return
+		}
+		if from == "" {
+			dep, found = a.Current()
+			return
+		}
+		for _, d := range a.Deployments {
+			if d.ID == from {
+				dep, found = d, true
+			}
+		}
+	})
+	if !found {
+		return Result{}, fmt.Errorf("deployment %w", ErrNotFound)
+	}
+	return s.run(ctx, app, dep.Build, dep.Env, source)
+}
+
+func (s *Service) run(ctx context.Context, app, build, env, source string) (Result, error) {
+	dir, err := os.MkdirTemp("", "homeflare-build-*")
+	if err != nil {
+		return Result{}, err
+	}
+	defer os.RemoveAll(dir)
+	f, err := os.Open(s.buildPath(app, build))
+	if err != nil {
+		return Result{}, fmt.Errorf("build %s: %w", build, err)
+	}
+	err = extractTarGz(f, dir)
+	f.Close()
+	if err != nil {
+		return Result{}, UserError{fmt.Errorf("upload: %w", err)}
+	}
+
+	secretValues, err := s.decryptSecrets(app)
+	if err != nil {
+		return Result{}, err
+	}
+	id := auth.NewID()
+	out, err := s.Runtime.Deploy(ctx, runtime.DeployRequest{
+		App: app, ProjectDir: dir, Env: env, VersionID: id, Secrets: secretValues,
+	})
+	if err != nil {
+		return Result{}, UserError{err}
+	}
+
+	now := s.Now()
+	dep := store.Deployment{
+		ID: id, Build: build, RuntimeVersion: out.RuntimeVersion, CreatedOn: now,
+		Env: env, Source: source, Warnings: out.Warnings,
+	}
+	var saved store.App
+	err = s.Store.Update(func(st *store.State) error {
+		a := st.FindApp(app)
+		if a == nil {
+			st.Apps = append(st.Apps, store.App{Name: app, CreatedOn: now})
+			a = &st.Apps[len(st.Apps)-1]
+		}
+		a.ModifiedOn = now
+		a.Deployments = append(a.Deployments, dep)
+		saved = *a
+		return nil
+	})
+	if err != nil {
+		return Result{}, fmt.Errorf("record deployment: %w", err)
+	}
+	res := Result{Deployment: dep, App: saved, Routes: out.Routes, Warnings: out.Warnings}
+	if err := s.Runtime.Ensure(ctx, app); err != nil {
+		s.Log.Error("start runtime", "app", app, "err", err)
+		res.StartErr = err
+	}
+	return res, nil
+}
+
+func (s *Service) decryptSecrets(app string) (map[string]string, error) {
+	var sealed map[string]store.Secret
+	s.Store.View(func(st store.State) {
+		if a := st.FindApp(app); a != nil {
+			sealed = a.Secrets
+		}
+	})
+	out := make(map[string]string, len(sealed))
+	for name, sec := range sealed {
+		v, err := s.Cipher.Open(app, name, sec.Ciphertext)
+		if err != nil {
+			return nil, fmt.Errorf("secret %q: %w", name, err)
+		}
+		out[name] = v
+	}
+	return out, nil
+}
+
+// SecretInfo is a secret as the API shows it (never the value).
+type SecretInfo struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+func (s *Service) ListSecrets(app string) ([]SecretInfo, bool) {
+	var out []SecretInfo
+	exists := false
+	s.Store.View(func(st store.State) {
+		a := st.FindApp(app)
+		if a == nil {
+			return
+		}
+		exists = true
+		for name := range a.Secrets {
+			out = append(out, SecretInfo{Name: name, Type: "secret_text"})
+		}
+	})
+	sortSecrets(out)
+	return out, exists
+}
+
+// PutSecret stores a secret and, if the app is deployed, redeploys it so the
+// value takes effect (Cloudflare applies secrets immediately too).
+func (s *Service) PutSecret(ctx context.Context, app, name, value string) (*Result, error) {
+	if err := ValidApp(app); err != nil {
+		return nil, UserError{err}
+	}
+	if !validSecretName(name) {
+		return nil, UserError{fmt.Errorf("invalid secret name %q", name)}
+	}
+	sealed := s.Cipher.Seal(app, name, value)
+	return s.changeSecrets(ctx, app, func(a *store.App) error {
+		if a.Secrets == nil {
+			a.Secrets = map[string]store.Secret{}
+		}
+		a.Secrets[name] = store.Secret{Ciphertext: sealed, ModifiedOn: s.Now()}
+		return nil
+	})
+}
+
+func (s *Service) DeleteSecret(ctx context.Context, app, name string) (*Result, error) {
+	return s.changeSecrets(ctx, app, func(a *store.App) error {
+		if _, ok := a.Secrets[name]; !ok {
+			return fmt.Errorf("secret %w", ErrNotFound)
+		}
+		delete(a.Secrets, name)
+		return nil
+	})
+}
+
+func (s *Service) changeSecrets(ctx context.Context, app string, change func(*store.App) error) (*Result, error) {
+	deployed := false
+	err := s.Store.Update(func(st *store.State) error {
+		a := st.FindApp(app)
+		if a == nil {
+			// Like `wrangler secret put` before the first deploy: keep it for later.
+			st.Apps = append(st.Apps, store.App{Name: app, CreatedOn: s.Now(), ModifiedOn: s.Now()})
+			a = &st.Apps[len(st.Apps)-1]
+		}
+		if err := change(a); err != nil {
+			return err
+		}
+		_, deployed = a.Current()
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !deployed {
+		return nil, nil
+	}
+	res, err := s.Redeploy(ctx, app, "", "secrets")
+	if err != nil {
+		return nil, fmt.Errorf("secret saved, but redeploying failed: %w", err)
+	}
+	return &res, nil
+}
+
+func (s *Service) buildPath(app, build string) string {
+	return filepath.Join(s.BuildDir, app, build+".tar.gz")
+}
+
+func validSecretName(n string) bool {
+	if n == "" || len(n) > 256 {
+		return false
+	}
+	for i, r := range n {
+		ok := r == '_' || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (i > 0 && r >= '0' && r <= '9')
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func sortSecrets(s []SecretInfo) {
+	sort.Slice(s, func(i, j int) bool { return s[i].Name < s[j].Name })
+}
+
+// extractTarGz unpacks regular files and directories into dir, rejecting
+// absolute paths and ".." escapes, and skipping links and devices.
+func extractTarGz(r io.Reader, dir string) error {
+	gz, err := gzip.NewReader(r)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		name := filepath.Clean(hdr.Name)
+		if name == "." {
+			continue
+		}
+		if filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("unsafe path %q", hdr.Name)
+		}
+		target := filepath.Join(dir, name)
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg:
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return err
+			}
+			f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+			if err != nil {
+				return err
+			}
+			_, err = io.Copy(f, tr)
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+			if err != nil {
+				return err
+			}
+		}
+	}
+}

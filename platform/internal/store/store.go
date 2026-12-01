@@ -16,12 +16,12 @@ import (
 )
 
 type State struct {
-	Account   Account           `json:"account"`
-	Users     []User            `json:"users"`
-	Tokens    []Token           `json:"tokens"`
-	Apps      []App             `json:"apps"`
-	SetupHash string            `json:"setup_hash,omitempty"`
-	Secrets   map[string][]byte `json:"secrets,omitempty"` // reserved for encrypted Worker secrets
+	Account   Account   `json:"account"`
+	Users     []User    `json:"users"`
+	Tokens    []Token   `json:"tokens"`
+	Apps      []App     `json:"apps"`
+	Sessions  []Session `json:"sessions,omitempty"`
+	SetupHash string    `json:"setup_hash,omitempty"`
 }
 
 type Account struct {
@@ -31,10 +31,19 @@ type Account struct {
 }
 
 type User struct {
-	ID        string    `json:"id"`
-	Username  string    `json:"username"`
-	Email     string    `json:"email,omitempty"`
+	ID           string    `json:"id"`
+	Username     string    `json:"username"`
+	Email        string    `json:"email,omitempty"`
+	PasswordHash string    `json:"password_hash,omitempty"`
+	CreatedOn    time.Time `json:"created_on"`
+}
+
+// Session is a Dashboard login. Only the hash of the session ID is stored.
+type Session struct {
+	Hash      string    `json:"hash"`
+	UserID    string    `json:"user_id"`
 	CreatedOn time.Time `json:"created_on"`
+	ExpiresOn time.Time `json:"expires_on"`
 }
 
 type Token struct {
@@ -63,18 +72,44 @@ type PermissionRef struct {
 }
 
 type App struct {
-	Name        string       `json:"name"`
-	CreatedOn   time.Time    `json:"created_on"`
-	ModifiedOn  time.Time    `json:"modified_on"`
-	Deployments []Deployment `json:"deployments"`
+	Name        string            `json:"name"`
+	CreatedOn   time.Time         `json:"created_on"`
+	ModifiedOn  time.Time         `json:"modified_on"`
+	Deployments []Deployment      `json:"deployments"`
+	Secrets     map[string]Secret `json:"secrets,omitempty"`
+}
+
+// Secret is an encrypted Worker secret (AES-GCM, see package secrets).
+type Secret struct {
+	Ciphertext []byte    `json:"ciphertext"`
+	ModifiedOn time.Time `json:"modified_on"`
+}
+
+// Current is the active deployment, if any.
+func (a App) Current() (Deployment, bool) {
+	if n := len(a.Deployments); n > 0 {
+		return a.Deployments[n-1], true
+	}
+	return Deployment{}, false
+}
+
+// FindApp returns a pointer into st.Apps, or nil.
+func (st *State) FindApp(name string) *App {
+	for i := range st.Apps {
+		if st.Apps[i].Name == name {
+			return &st.Apps[i]
+		}
+	}
+	return nil
 }
 
 type Deployment struct {
 	ID             string    `json:"id"`              // Homeflare deployment ID (also exposed via version_metadata)
+	Build          string    `json:"build"`           // stored project upload this deployment ran from
 	RuntimeVersion string    `json:"runtime_version"` // the runtime's own version ID
 	CreatedOn      time.Time `json:"created_on"`
 	Env            string    `json:"env,omitempty"`
-	Source         string    `json:"source,omitempty"` // e.g. "api", "git:<sha>"
+	Source         string    `json:"source,omitempty"` // "upload", "secrets", "rollback", later "git:<sha>"
 	Warnings       []string  `json:"warnings,omitempty"`
 }
 

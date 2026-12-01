@@ -1,21 +1,17 @@
 // Package homeflare serves Homeflare's own routes under /homeflare/v1: setup,
-// apps and deployments, and later nodes, builds and telemetry. They use the
-// same tokens and envelope as the Cloudflare-compatible API.
+// Dashboard login, apps, deployments and rollback. They use the same tokens,
+// sessions and envelope as the Cloudflare-compatible API.
 package homeflare
 
 import (
-	"archive/tar"
-	"compress/gzip"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strings"
+	"sort"
+	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/api"
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
+	"github.com/jason-s13r/homeflare/platform/internal/deploy"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 	"github.com/jason-s13r/homeflare/platform/internal/wrangler"
@@ -23,18 +19,17 @@ import (
 
 const prefix = "/homeflare/v1"
 
-// Reserved app names: hostnames the platform itself uses.
-var reserved = map[string]bool{"api": true, "dash": true}
-
-// MaxUpload caps a project upload (compressed).
-const MaxUpload = 200 << 20
-
 func Register(mux *http.ServeMux, d *api.Deps) {
 	h := &handlers{d}
+	mux.HandleFunc("GET "+prefix+"/status", h.status)
 	mux.HandleFunc("POST "+prefix+"/setup", h.setup)
+	mux.HandleFunc("POST "+prefix+"/login", h.login)
+	mux.HandleFunc("POST "+prefix+"/logout", h.logout)
+	mux.HandleFunc("GET "+prefix+"/session", d.Require(auth.UserRead, h.session))
 	mux.HandleFunc("GET "+prefix+"/apps", d.Require(auth.WorkersScriptsRead, h.listApps))
 	mux.HandleFunc("GET "+prefix+"/apps/{app}", d.Require(auth.WorkersScriptsRead, h.getApp))
-	mux.HandleFunc("POST "+prefix+"/apps/{app}/deployments", d.Require(auth.WorkersScriptsEdit, h.deploy))
+	mux.HandleFunc("POST "+prefix+"/apps/{app}/deployments", d.Require(auth.WorkersScriptsEdit, h.upload))
+	mux.HandleFunc("POST "+prefix+"/apps/{app}/deployments/{id}/rollback", d.Require(auth.WorkersScriptsEdit, h.rollback))
 	mux.HandleFunc(prefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "No route for that URI")
 	})
@@ -42,14 +37,22 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 
 type handlers struct{ d *api.Deps }
 
+// status is unauthenticated: the Dashboard uses it to choose setup or login.
+func (h *handlers) status(w http.ResponseWriter, r *http.Request) {
+	setUp := false
+	h.d.Store.View(func(st store.State) { setUp = len(st.Users) > 0 })
+	api.OK(w, http.StatusOK, map[string]any{"set_up": setUp, "domain": h.d.Config.Domain})
+}
+
 type setupRequest struct {
 	SetupToken string `json:"setup_token"`
 	Username   string `json:"username"`
 	Email      string `json:"email"`
+	Password   string `json:"password"`
 }
 
 // setup creates the first user and an admin API token, using the one-time
-// setup token printed in the platform's log.
+// setup token printed in the platform's log. It also signs the user in.
 func (h *handlers) setup(w http.ResponseWriter, r *http.Request) {
 	var req setupRequest
 	if !api.DecodeJSON(w, r, &req) {
@@ -59,18 +62,28 @@ func (h *handlers) setup(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "username is required")
 		return
 	}
+	if len(req.Password) < auth.MinPasswordLen {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "password must be at least 10 characters")
+		return
+	}
+	pwHash, err := auth.HashPassword(req.Password)
+	if err != nil {
+		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
+		return
+	}
 	secret := auth.NewSecret()
+	sessionSecret := auth.NewSecret()
 	now := h.d.Now()
 	var user store.User
 	var tok store.Token
-	err := h.d.Store.Update(func(st *store.State) error {
+	err = h.d.Store.Update(func(st *store.State) error {
 		if len(st.Users) > 0 || st.SetupHash == "" {
 			return errAlreadySetUp
 		}
 		if auth.Hash(req.SetupToken) != st.SetupHash {
 			return errBadSetupToken
 		}
-		user = store.User{ID: auth.NewID(), Username: req.Username, Email: req.Email, CreatedOn: now}
+		user = store.User{ID: auth.NewID(), Username: req.Username, Email: req.Email, PasswordHash: pwHash, CreatedOn: now}
 		tok = store.Token{
 			ID: auth.NewID(), UserID: user.ID, Name: "Homeflare admin (setup)", Hash: auth.Hash(secret),
 			Status: "active", IssuedOn: now, ModifiedOn: now,
@@ -82,6 +95,7 @@ func (h *handlers) setup(w http.ResponseWriter, r *http.Request) {
 		}
 		st.Users = append(st.Users, user)
 		st.Tokens = append(st.Tokens, tok)
+		st.Sessions = append(st.Sessions, store.Session{Hash: auth.Hash(sessionSecret), UserID: user.ID, CreatedOn: now, ExpiresOn: now.Add(auth.SessionTTL)})
 		st.SetupHash = ""
 		return nil
 	})
@@ -96,8 +110,9 @@ func (h *handlers) setup(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
 		return
 	}
+	setSessionCookie(w, r, sessionSecret, now.Add(auth.SessionTTL))
 	api.OK(w, http.StatusOK, map[string]any{
-		"user":  user,
+		"user":  userView(user),
 		"token": map[string]any{"id": tok.ID, "name": tok.Name, "value": secret},
 	})
 }
@@ -107,14 +122,115 @@ var (
 	errBadSetupToken = errors.New("bad setup token")
 )
 
+type loginRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
+	var req loginRequest
+	if !api.DecodeJSON(w, r, &req) {
+		return
+	}
+	var user *store.User
+	h.d.Store.View(func(st store.State) {
+		for _, u := range st.Users {
+			if u.Username == req.Username {
+				user = &u
+			}
+		}
+	})
+	if user == nil || user.PasswordHash == "" || !auth.CheckPassword(user.PasswordHash, req.Password) {
+		time.Sleep(500 * time.Millisecond) // slow down guessing
+		api.Fail(w, http.StatusUnauthorized, api.CodeAuthError, "Incorrect username or password")
+		return
+	}
+	secret := auth.NewSecret()
+	now := h.d.Now()
+	err := h.d.Store.Update(func(st *store.State) error {
+		kept := st.Sessions[:0]
+		for _, s := range st.Sessions {
+			if now.Before(s.ExpiresOn) {
+				kept = append(kept, s)
+			}
+		}
+		st.Sessions = append(kept, store.Session{Hash: auth.Hash(secret), UserID: user.ID, CreatedOn: now, ExpiresOn: now.Add(auth.SessionTTL)})
+		return nil
+	})
+	if err != nil {
+		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
+		return
+	}
+	setSessionCookie(w, r, secret, now.Add(auth.SessionTTL))
+	api.OK(w, http.StatusOK, map[string]any{"user": userView(*user)})
+}
+
+func (h *handlers) logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(api.SessionCookie); err == nil {
+		hash := auth.Hash(c.Value)
+		_ = h.d.Store.Update(func(st *store.State) error {
+			kept := st.Sessions[:0]
+			for _, s := range st.Sessions {
+				if s.Hash != hash {
+					kept = append(kept, s)
+				}
+			}
+			st.Sessions = kept
+			return nil
+		})
+	}
+	setSessionCookie(w, r, "", time.Unix(0, 0))
+	api.OK(w, http.StatusOK, nil)
+}
+
+func (h *handlers) session(w http.ResponseWriter, r *http.Request, p auth.Principal) {
+	api.OK(w, http.StatusOK, map[string]any{"user": userView(p.User), "via": map[bool]string{true: "session", false: "token"}[p.FromSession()]})
+}
+
+func setSessionCookie(w http.ResponseWriter, r *http.Request, value string, expires time.Time) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     api.SessionCookie,
+		Value:    value,
+		Path:     "/",
+		Expires:  expires,
+		HttpOnly: true,
+		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+		SameSite: http.SameSiteStrictMode,
+	})
+}
+
+func userView(u store.User) map[string]any {
+	return map[string]any{"id": u.ID, "username": u.Username, "email": u.Email, "created_on": u.CreatedOn}
+}
+
+// appView is an app as the API shows it: secret names only, never values.
 type appView struct {
-	store.App
-	URL     string             `json:"url"`
-	Runtime *runtime.AppStatus `json:"runtime,omitempty"`
+	Name        string             `json:"name"`
+	CreatedOn   time.Time          `json:"created_on"`
+	ModifiedOn  time.Time          `json:"modified_on"`
+	URL         string             `json:"url"`
+	Current     *store.Deployment  `json:"current,omitempty"`
+	Deployments []store.Deployment `json:"deployments"`
+	Secrets     []string           `json:"secrets"`
+	Runtime     *runtime.AppStatus `json:"runtime,omitempty"`
 }
 
 func (h *handlers) appView(r *http.Request, a store.App) appView {
-	v := appView{App: a, URL: "https://" + a.Name + "." + h.d.Config.Domain}
+	v := appView{
+		Name: a.Name, CreatedOn: a.CreatedOn, ModifiedOn: a.ModifiedOn,
+		URL:         "https://" + a.Name + "." + h.d.Config.Domain,
+		Deployments: a.Deployments, Secrets: []string{},
+	}
+	if v.Deployments == nil {
+		v.Deployments = []store.Deployment{}
+	}
+	if cur, ok := a.Current(); ok {
+		v.Current = &cur
+	}
+	for name := range a.Secrets {
+		v.Secrets = append(v.Secrets, name)
+	}
+	sort.Strings(v.Secrets)
 	if st, err := h.d.Runtime.Status(r.Context(), a.Name); err == nil {
 		v.Runtime = &st
 	}
@@ -132,13 +248,10 @@ func (h *handlers) listApps(w http.ResponseWriter, r *http.Request, _ auth.Princ
 }
 
 func (h *handlers) getApp(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	name := r.PathValue("app")
 	var app *store.App
 	h.d.Store.View(func(st store.State) {
-		for _, a := range st.Apps {
-			if a.Name == name {
-				app = &a
-			}
+		if a := st.FindApp(r.PathValue("app")); a != nil {
+			app = a
 		}
 	})
 	if app == nil {
@@ -148,121 +261,55 @@ func (h *handlers) getApp(w http.ResponseWriter, r *http.Request, _ auth.Princip
 	api.OK(w, http.StatusOK, h.appView(r, *app))
 }
 
-// deploy accepts a gzipped tarball of a Wrangler project and deploys it.
+// upload accepts a gzipped tarball of a Wrangler project and deploys it.
 //
 //	tar -czf - -C my-worker . | curl -X POST --data-binary @- \
 //	  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/gzip" \
 //	  https://api.<domain>/homeflare/v1/apps/my-worker/deployments?env=staging
-func (h *handlers) deploy(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	app := r.PathValue("app")
-	if !wrangler.ValidName(app) || reserved[app] {
-		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, fmt.Sprintf("invalid or reserved app name %q", app))
+func (h *handlers) upload(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	res, err := h.d.Deploy.Upload(r.Context(), r.PathValue("app"), r.URL.Query().Get("env"),
+		http.MaxBytesReader(w, r.Body, deploy.MaxUpload))
+	h.respondDeploy(w, r, res, err)
+}
+
+func (h *handlers) rollback(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	res, err := h.d.Deploy.Redeploy(r.Context(), r.PathValue("app"), r.PathValue("id"), "rollback")
+	h.respondDeploy(w, r, res, err)
+}
+
+func (h *handlers) respondDeploy(w http.ResponseWriter, r *http.Request, res deploy.Result, err error) {
+	var uerr deploy.UserError
+	switch {
+	case errors.Is(err, deploy.ErrNotFound):
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, err.Error())
 		return
-	}
-	dir, err := os.MkdirTemp("", "homeflare-upload-*")
-	if err != nil {
+	case errors.As(err, &uerr):
+		api.Fail(w, http.StatusBadRequest, api.CodeUnsupported, err.Error())
+		return
+	case err != nil:
 		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
 		return
 	}
-	defer os.RemoveAll(dir)
-	if err := extractTarGz(http.MaxBytesReader(w, r.Body, MaxUpload), dir); err != nil {
-		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "upload: "+err.Error())
-		return
-	}
+	api.OK(w, http.StatusOK, h.deployView(r, res), deployMessages(res)...)
+}
 
-	id := auth.NewID()
-	env := r.URL.Query().Get("env")
-	res, err := h.d.Runtime.Deploy(r.Context(), runtime.DeployRequest{
-		App: app, ProjectDir: dir, Env: env, VersionID: id, Secrets: map[string]string{},
-	})
-	if err != nil {
-		api.Fail(w, http.StatusBadRequest, api.CodeUnsupported, err.Error())
-		return
+// deployView is the response body for a deployment.
+func (h *handlers) deployView(r *http.Request, res deploy.Result) map[string]any {
+	routes := res.Routes
+	if routes == nil {
+		routes = []wrangler.Route{}
 	}
+	return map[string]any{"deployment": res.Deployment, "app": h.appView(r, res.App), "routes": routes}
+}
 
-	now := h.d.Now()
-	dep := store.Deployment{ID: id, RuntimeVersion: res.RuntimeVersion, CreatedOn: now, Env: env, Source: "api", Warnings: res.Warnings}
-	var saved store.App
-	err = h.d.Store.Update(func(st *store.State) error {
-		for i := range st.Apps {
-			if st.Apps[i].Name == app {
-				st.Apps[i].ModifiedOn = now
-				st.Apps[i].Deployments = append(st.Apps[i].Deployments, dep)
-				saved = st.Apps[i]
-				return nil
-			}
-		}
-		saved = store.App{Name: app, CreatedOn: now, ModifiedOn: now, Deployments: []store.Deployment{dep}}
-		st.Apps = append(st.Apps, saved)
-		return nil
-	})
-	if err != nil {
-		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, "record deployment: "+err.Error())
-		return
-	}
-
+// deployMessages turns warnings and runtime start failures into envelope messages.
+func deployMessages(res deploy.Result) []api.Message {
 	var msgs []api.Message
-	if err := h.d.Runtime.Ensure(r.Context(), app); err != nil {
-		h.d.Log.Error("start runtime", "app", app, "err", err)
-		msgs = append(msgs, api.Message{Code: 10100, Message: "deployed, but starting the runtime failed: " + err.Error()})
+	if res.StartErr != nil {
+		msgs = append(msgs, api.Message{Code: 10100, Message: "deployed, but starting the runtime failed: " + res.StartErr.Error()})
 	}
 	for _, warn := range res.Warnings {
 		msgs = append(msgs, api.Message{Code: 10101, Message: warn})
 	}
-	api.OK(w, http.StatusOK, map[string]any{
-		"deployment": dep,
-		"app":        h.appView(r, saved),
-		"routes":     res.Routes,
-	}, msgs...)
-}
-
-// extractTarGz unpacks regular files and directories into dir, rejecting
-// absolute paths, ".." escapes and links.
-func extractTarGz(r io.Reader, dir string) error {
-	gz, err := gzip.NewReader(r)
-	if err != nil {
-		return err
-	}
-	defer gz.Close()
-	tr := tar.NewReader(gz)
-	for {
-		hdr, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		name := filepath.Clean(hdr.Name)
-		if name == "." {
-			continue
-		}
-		if filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("unsafe path %q", hdr.Name)
-		}
-		target := filepath.Join(dir, name)
-		switch hdr.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return err
-			}
-		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
-			}
-			f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-			if err != nil {
-				return err
-			}
-			_, err = io.Copy(f, tr)
-			if cerr := f.Close(); err == nil {
-				err = cerr
-			}
-			if err != nil {
-				return err
-			}
-		default:
-			// symlinks, devices etc. are skipped
-		}
-	}
+	return msgs
 }

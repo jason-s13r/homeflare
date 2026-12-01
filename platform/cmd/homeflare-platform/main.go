@@ -5,11 +5,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -18,7 +20,9 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/api/homeflare"
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
 	"github.com/jason-s13r/homeflare/platform/internal/config"
+	"github.com/jason-s13r/homeflare/platform/internal/deploy"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/celld"
+	"github.com/jason-s13r/homeflare/platform/internal/secrets"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 )
 
@@ -49,15 +53,20 @@ func run(log *slog.Logger) error {
 	} else {
 		log.Warn("HOMEFLARE_QUADLET_DIR not set: deploys won't start runtimes")
 	}
+	cipher, err := secrets.New(cfg.SecretKey)
+	if err != nil {
+		return fmt.Errorf("HOMEFLARE_SECRET_KEY: %w", err)
+	}
+	rt := &celld.Runtime{Bin: cfg.CelldBin, BucketFor: cfg.AppBucket, Units: units}
 	deps := &api.Deps{
-		Config: cfg,
-		Store:  st,
-		Log:    log,
-		Now:    time.Now,
-		Runtime: &celld.Runtime{
-			Bin:       cfg.CelldBin,
-			BucketFor: cfg.AppBucket,
-			Units:     units,
+		Config:  cfg,
+		Store:   st,
+		Log:     log,
+		Now:     time.Now,
+		Runtime: rt,
+		Deploy: &deploy.Service{
+			Store: st, Runtime: rt, Cipher: cipher, Log: log, Now: time.Now,
+			BuildDir: filepath.Join(cfg.DataDir, "builds"),
 		},
 	}
 
@@ -65,6 +74,10 @@ func run(log *slog.Logger) error {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	cloudflare.Register(mux, deps)
 	homeflare.Register(mux, deps)
+	if cfg.DashboardDir != "" {
+		mux.Handle("GET /", dashboard(cfg.DashboardDir))
+		log.Info("serving dashboard", "dir", cfg.DashboardDir)
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
@@ -111,4 +124,22 @@ func bootstrap(st *store.Store, cfg config.Config, log *slog.Logger) error {
 		log.Info("setup token", "token", setupSecret)
 	}
 	return nil
+}
+
+// dashboard serves the built single-page app: real files as-is, and
+// index.html for any other path so client-side routes work on reload.
+func dashboard(dir string) http.Handler {
+	files := http.FileServer(http.Dir(dir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		clean := filepath.Clean("/" + r.URL.Path)
+		if fi, err := os.Stat(filepath.Join(dir, clean)); err != nil || fi.IsDir() {
+			w.Header().Set("Cache-Control", "no-cache")
+			http.ServeFile(w, r, filepath.Join(dir, "index.html"))
+			return
+		}
+		if strings.HasPrefix(clean, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		files.ServeHTTP(w, r)
+	})
 }

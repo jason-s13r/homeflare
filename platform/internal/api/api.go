@@ -11,6 +11,7 @@ import (
 
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
 	"github.com/jason-s13r/homeflare/platform/internal/config"
+	"github.com/jason-s13r/homeflare/platform/internal/deploy"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 )
@@ -20,6 +21,7 @@ type Deps struct {
 	Config  config.Config
 	Store   *store.Store
 	Runtime runtime.Runtime
+	Deploy  *deploy.Service
 	Log     *slog.Logger
 	Now     func() time.Time
 }
@@ -105,8 +107,11 @@ func BearerToken(r *http.Request) string {
 	return ""
 }
 
-// Authenticate verifies the bearer token. It writes the error response and
-// returns false if the token is missing or invalid.
+// SessionCookie holds a Dashboard login.
+const SessionCookie = "hf_session"
+
+// Authenticate accepts an API token (Authorization: Bearer) or a Dashboard
+// session cookie. It writes the error response and returns false on failure.
 func (d *Deps) Authenticate(w http.ResponseWriter, r *http.Request) (auth.Principal, bool) {
 	if r.Header.Get("X-Auth-Key") != "" {
 		Fail(w, http.StatusBadRequest, CodeAuthError, "Global API Key authentication isn't supported; use an API token")
@@ -114,13 +119,44 @@ func (d *Deps) Authenticate(w http.ResponseWriter, r *http.Request) (auth.Princi
 	}
 	var p auth.Principal
 	var err error
-	d.Store.View(func(st store.State) { p, err = auth.Verify(st, BearerToken(r), d.Now()) })
-	if err != nil {
-		Fail(w, http.StatusForbidden, CodeAuthError, "Authentication error")
-		return auth.Principal{}, false
+	if tok := BearerToken(r); tok != "" {
+		d.Store.View(func(st store.State) { p, err = auth.Verify(st, tok, d.Now()) })
+		if err == nil {
+			d.touch(p.Token)
+			return p, true
+		}
+	} else if c, cerr := r.Cookie(SessionCookie); cerr == nil {
+		if !sameOrigin(r) {
+			Fail(w, http.StatusForbidden, CodeAuthError, "Cross-origin request rejected")
+			return auth.Principal{}, false
+		}
+		d.Store.View(func(st store.State) { p, err = auth.VerifySession(st, c.Value, d.Now()) })
+		if err == nil {
+			return p, true
+		}
 	}
-	d.touch(p.Token)
-	return p, true
+	Fail(w, http.StatusForbidden, CodeAuthError, "Authentication error")
+	return auth.Principal{}, false
+}
+
+// sameOrigin guards cookie-authenticated requests against CSRF: anything other
+// than GET/HEAD must come from the same origin (Origin header or Sec-Fetch-Site).
+func sameOrigin(r *http.Request) bool {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return true
+	}
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+		return site == "same-origin"
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return false
+	}
+	host := origin
+	if i := strings.Index(host, "://"); i >= 0 {
+		host = host[i+3:]
+	}
+	return host == r.Host
 }
 
 // Require wraps h with authentication and a permission check.
