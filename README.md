@@ -40,13 +40,16 @@ $EDITOR ~/.config/homeflare/homeflare.env
 ./deploy/scripts/check-bucket.sh       # verifies the bucket supports what celld needs
 ```
 
-Rootless Podman can't bind ports 80/443 by default. Allow it once:
+Caddy listens on host ports 8880 (HTTP) and 8443 (HTTPS), since rootless Podman can't use ports below 1024. Change them with `HOMEFLARE_HTTP_PORT` / `HOMEFLARE_HTTPS_PORT` in `homeflare.env` if they're taken. Redirect 80 and 443 to them in the firewall, once (firewalld, as on Fedora and Bazzite):
 
 ```sh
-echo 'net.ipv4.ip_unprivileged_port_start=80' | sudo tee /etc/sysctl.d/90-homeflare.conf
-sudo sysctl --system
-systemctl --user restart caddy
+sudo firewall-cmd --permanent --add-forward-port=port=80:proto=tcp:toport=8880
+sudo firewall-cmd --permanent --add-forward-port=port=443:proto=tcp:toport=8443
+sudo firewall-cmd --permanent --add-port=8880/tcp --add-port=8443/tcp
+sudo firewall-cmd --reload
 ```
+
+The redirect applies to traffic from other devices. On the Homeflare machine itself, use `https://<name>:8443`. Allowing rootless Podman to bind low ports (`net.ipv4.ip_unprivileged_port_start=80`) also works, but it lets any program on the machine take ports 80–1023.
 
 To start Homeflare at boot without logging in: `loginctl enable-linger $USER`.
 

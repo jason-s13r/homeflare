@@ -8,9 +8,11 @@ After=network-online.target
 Image=localhost/homeflare-caddy:latest
 ContainerName=caddy
 Network=homeflare.network
-# Rootless Podman needs net.ipv4.ip_unprivileged_port_start<=80 for these (see README).
-PublishPort=80:80
-PublishPort=443:443
+# High host ports, so rootless Podman needs no system change. The firewall
+# redirects 80 and 443 to them for other devices (see README). install.sh
+# sets them from HOMEFLARE_HTTP_PORT / HOMEFLARE_HTTPS_PORT.
+PublishPort=8880:80
+PublishPort=8443:443
 EnvironmentFile=%h/.config/homeflare/homeflare.env
 Volume=%h/.config/homeflare/Caddyfile:/etc/caddy/Caddyfile:ro,Z
 Volume=%h/.config/homeflare/public.caddy:/etc/caddy/public.caddy:ro,Z
