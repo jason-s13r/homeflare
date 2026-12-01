@@ -1,16 +1,16 @@
 import { Link } from "wouter";
-import { Badge, Banner, Empty, LayerCard, Loader, Table } from "@cloudflare/kumo";
+import { Badge, Banner, CodeBlock, Empty, LayerCard, Loader, Table } from "@cloudflare/kumo";
 import { CodeIcon } from "@phosphor-icons/react";
 import { api, type App } from "../api";
 import { ago, fullDate, short, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { RuntimeBadge } from "../components/runtime-badge";
 
-const deployCommand = `tar -czf - -C my-worker . | curl -X POST --data-binary @- \\
+const deployCommand = (domain: string) => `tar -czf - -C my-worker . | curl -X POST --data-binary @- \\
   -H "Authorization: Bearer $HOMEFLARE_TOKEN" -H 'content-type: application/gzip' \\
-  https://api.<domain>/homeflare/v1/apps/my-worker/deployments`;
+  https://api.${domain}/homeflare/v1/apps/my-worker/deployments`;
 
-export function WorkersPage() {
+export function WorkersPage({ domain }: { domain: string }) {
   const { data, error, loading } = useLoad(api.apps);
   const apps = (data ?? []).filter((a) => a.current);
 
@@ -25,8 +25,12 @@ export function WorkersPage() {
             <Empty
               icon={<CodeIcon size={40} className="text-kumo-inactive" />}
               title="No Workers yet"
-              description="Deploy a Wrangler project by uploading it to the platform API."
-              commandLine={deployCommand}
+              description="Deploy a Wrangler project by uploading it to the platform API, with an API token in HOMEFLARE_TOKEN."
+              contents={
+                <div className="mt-2 w-full max-w-3xl text-left">
+                  <CodeBlock lang="bash" code={deployCommand(domain)} />
+                </div>
+              }
             />
           </LayerCard.Primary>
         </LayerCard>
