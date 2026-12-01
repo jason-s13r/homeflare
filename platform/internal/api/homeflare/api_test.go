@@ -19,7 +19,9 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/api/cloudflare"
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
 	"github.com/jason-s13r/homeflare/platform/internal/config"
+	"github.com/jason-s13r/homeflare/platform/internal/deploy"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
+	"github.com/jason-s13r/homeflare/platform/internal/secrets"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 	"github.com/jason-s13r/homeflare/platform/internal/wrangler"
 )
@@ -68,10 +70,15 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	rt := &fakeRuntime{}
+	cipher, err := secrets.New(secrets.GenerateKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	d := &api.Deps{
 		Config: config.Config{Domain: "homeflare.test", Bucket: "s3://fleet"},
-		Store:  st, Runtime: rt, Now: time.Now,
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Store:  st, Runtime: rt, Now: time.Now, Log: log,
+		Deploy: &deploy.Service{Store: st, Runtime: rt, Cipher: cipher, Log: log, Now: time.Now, BuildDir: t.TempDir()},
 	}
 	mux := http.NewServeMux()
 	cloudflare.Register(mux, d)
@@ -118,7 +125,7 @@ func (e *env) json(method, path, token string, v any) resp {
 
 // setupAdmin runs first-time setup and returns the admin token.
 func (e *env) setupAdmin() string {
-	r := e.json("POST", "/homeflare/v1/setup", "", map[string]string{"setup_token": e.setup, "username": "jason"})
+	r := e.json("POST", "/homeflare/v1/setup", "", map[string]string{"setup_token": e.setup, "username": "jason", "password": "correct horse battery"})
 	if !r.Success {
 		e.t.Fatalf("setup: %+v", r.Errors)
 	}
@@ -131,11 +138,11 @@ func (e *env) setupAdmin() string {
 
 func TestSetupIsOneTime(t *testing.T) {
 	e := newEnv(t)
-	if r := e.json("POST", "/homeflare/v1/setup", "", map[string]string{"setup_token": "wrong", "username": "x"}); r.Status != 403 {
+	if r := e.json("POST", "/homeflare/v1/setup", "", map[string]string{"setup_token": "wrong", "username": "x", "password": "long enough pw"}); r.Status != 403 {
 		t.Fatalf("bad setup token: status %d", r.Status)
 	}
 	e.setupAdmin()
-	if r := e.json("POST", "/homeflare/v1/setup", "", map[string]string{"setup_token": e.setup, "username": "y"}); r.Status != 409 {
+	if r := e.json("POST", "/homeflare/v1/setup", "", map[string]string{"setup_token": e.setup, "username": "y", "password": "long enough pw"}); r.Status != 409 {
 		t.Fatalf("second setup: status %d", r.Status)
 	}
 }
@@ -256,8 +263,11 @@ func TestDeploy(t *testing.T) {
 	}
 	var res struct {
 		Deployment store.Deployment
-		App        struct{ URL string }
-		Routes     []wrangler.Route
+		App        struct {
+			URL     string
+			Secrets []string
+		}
+		Routes []wrangler.Route
 	}
 	_ = json.Unmarshal(r.Result, &res)
 	if res.Deployment.RuntimeVersion != "abc123" || res.App.URL != "https://hello.homeflare.test" || len(res.Routes) != 1 {
@@ -301,4 +311,155 @@ func tarGz(t *testing.T, files map[string]string) io.Reader {
 	_ = tw.Close()
 	_ = gz.Close()
 	return &buf
+}
+
+func helloProject(t *testing.T) io.Reader {
+	return tarGz(t, map[string]string{
+		"wrangler.jsonc": `{"name": "hello", "main": "index.js"}`,
+		"index.js":       `export default { fetch() { return new Response("hi") } }`,
+	})
+}
+
+func (e *env) accountID(tok string) string {
+	var accts []map[string]any
+	_ = json.Unmarshal(e.do("GET", "/client/v4/accounts", tok, nil, "").Result, &accts)
+	return accts[0]["id"].(string)
+}
+
+func TestSecretsRedeployAndStayHidden(t *testing.T) {
+	e := newEnv(t)
+	tok := e.setupAdmin()
+	base := "/client/v4/accounts/" + e.accountID(tok) + "/workers/scripts/hello/secrets"
+
+	// Before the first deploy: stored, nothing redeployed.
+	if r := e.json("PUT", base, tok, map[string]string{"name": "API_KEY", "text": "early", "type": "secret_text"}); !r.Success {
+		t.Fatalf("put before deploy: %+v", r.Errors)
+	}
+	if len(e.rt.deployed) != 0 {
+		t.Fatal("secret before first deploy shouldn't deploy")
+	}
+	if r := e.do("POST", "/homeflare/v1/apps/hello/deployments", tok, helloProject(t), "application/gzip"); !r.Success {
+		t.Fatalf("deploy: %+v", r.Errors)
+	}
+	if got := e.rt.deployed[0].Secrets["API_KEY"]; got != "early" {
+		t.Fatalf("first deploy secret = %q", got)
+	}
+
+	// Changing it redeploys the same build with the new value.
+	if r := e.json("PUT", base, tok, map[string]string{"name": "API_KEY", "text": "rotated"}); !r.Success {
+		t.Fatalf("put: %+v", r.Errors)
+	}
+	if n := len(e.rt.deployed); n != 2 || e.rt.deployed[1].Secrets["API_KEY"] != "rotated" {
+		t.Fatalf("redeploy: %+v", e.rt.deployed)
+	}
+
+	r := e.do("GET", base, tok, nil, "")
+	if !strings.Contains(string(r.Result), `"API_KEY"`) || strings.Contains(string(r.Result), "rotated") {
+		t.Fatalf("list: %s", r.Result)
+	}
+	r = e.do("GET", "/homeflare/v1/apps/hello", tok, nil, "")
+	if strings.Contains(string(r.Result), "ciphertext") || !strings.Contains(string(r.Result), `"secrets":["API_KEY"]`) {
+		t.Fatalf("app view leaks or misses secrets: %s", r.Result)
+	}
+
+	if r := e.do("DELETE", base+"/API_KEY", tok, nil, ""); !r.Success {
+		t.Fatalf("delete: %+v", r.Errors)
+	}
+	if _, ok := e.rt.deployed[2].Secrets["API_KEY"]; ok || len(e.rt.deployed) != 3 {
+		t.Fatalf("delete should redeploy without the secret: %+v", e.rt.deployed)
+	}
+	if r := e.do("DELETE", base+"/API_KEY", tok, nil, ""); r.Status != 404 {
+		t.Fatalf("delete missing: %d", r.Status)
+	}
+	if r := e.json("PUT", base, tok, map[string]string{"name": "bad-name", "text": "x"}); r.Status != 400 {
+		t.Fatalf("bad name: %d", r.Status)
+	}
+}
+
+func TestRollback(t *testing.T) {
+	e := newEnv(t)
+	tok := e.setupAdmin()
+	r1 := e.do("POST", "/homeflare/v1/apps/hello/deployments", tok, helloProject(t), "application/gzip")
+	var first struct{ Deployment store.Deployment }
+	_ = json.Unmarshal(r1.Result, &first)
+	e.do("POST", "/homeflare/v1/apps/hello/deployments", tok, helloProject(t), "application/gzip")
+
+	r := e.do("POST", "/homeflare/v1/apps/hello/deployments/"+first.Deployment.ID+"/rollback", tok, nil, "")
+	if !r.Success {
+		t.Fatalf("rollback: %+v", r.Errors)
+	}
+	var rb struct{ Deployment store.Deployment }
+	_ = json.Unmarshal(r.Result, &rb)
+	if rb.Deployment.Build != first.Deployment.Build || rb.Deployment.Source != "rollback" || rb.Deployment.ID == first.Deployment.ID {
+		t.Fatalf("rollback deployment: %+v vs %+v", rb.Deployment, first.Deployment)
+	}
+	if r := e.do("POST", "/homeflare/v1/apps/hello/deployments/nope/rollback", tok, nil, ""); r.Status != 404 {
+		t.Fatalf("unknown rollback: %d", r.Status)
+	}
+}
+
+func TestLoginSessionAndCSRF(t *testing.T) {
+	e := newEnv(t)
+	if r := e.do("GET", "/homeflare/v1/status", "", nil, ""); !strings.Contains(string(r.Result), `"set_up":false`) {
+		t.Fatalf("status: %s", r.Result)
+	}
+	e.setupAdmin()
+
+	login := func(pw string) (*http.Response, error) {
+		return http.Post(e.srv.URL+"/homeflare/v1/login", "application/json",
+			strings.NewReader(`{"username":"jason","password":"`+pw+`"}`))
+	}
+	if res, _ := login("wrong password"); res.StatusCode != 401 {
+		t.Fatalf("wrong password: %d", res.StatusCode)
+	}
+	res, err := login("correct horse battery")
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("login: %v %v", err, res.StatusCode)
+	}
+	var cookie *http.Cookie
+	for _, c := range res.Cookies() {
+		if c.Name == api.SessionCookie {
+			cookie = c
+		}
+	}
+	if cookie == nil || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("cookie: %+v", cookie)
+	}
+
+	withCookie := func(method, path, origin string, body io.Reader) int {
+		req, _ := http.NewRequest(method, e.srv.URL+path, body)
+		req.AddCookie(cookie)
+		req.Header.Set("Content-Type", "application/json")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if c := withCookie("GET", "/homeflare/v1/session", "", nil); c != 200 {
+		t.Fatalf("session: %d", c)
+	}
+	if c := withCookie("GET", "/client/v4/user/tokens", "", nil); c != 200 {
+		t.Fatalf("cookie on Cloudflare API: %d", c)
+	}
+	tokBody := `{"name":"x","policies":[{"permission_groups":[{"name":"Workers Scripts Read"}]}]}`
+	if c := withCookie("POST", "/client/v4/user/tokens", "https://evil.example", strings.NewReader(tokBody)); c != 403 {
+		t.Fatalf("cross-origin POST allowed: %d", c)
+	}
+	if c := withCookie("POST", "/client/v4/user/tokens", "", strings.NewReader(tokBody)); c != 403 {
+		t.Fatalf("POST without Origin allowed: %d", c)
+	}
+	if c := withCookie("POST", "/client/v4/user/tokens", e.srv.URL, strings.NewReader(tokBody)); c != 200 {
+		t.Fatalf("same-origin POST: %d", c)
+	}
+	if c := withCookie("POST", "/homeflare/v1/logout", e.srv.URL, nil); c != 200 {
+		t.Fatalf("logout: %d", c)
+	}
+	if c := withCookie("GET", "/homeflare/v1/session", "", nil); c != 403 {
+		t.Fatalf("session after logout: %d", c)
+	}
 }

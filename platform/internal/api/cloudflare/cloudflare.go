@@ -3,11 +3,13 @@
 package cloudflare
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/api"
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
+	"github.com/jason-s13r/homeflare/platform/internal/deploy"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 )
 
@@ -26,6 +28,11 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	mux.HandleFunc("GET "+prefix+"/accounts/{account_id}", d.Require(auth.AccountRead, h.getAccount))
 	mux.HandleFunc("GET "+prefix+"/memberships", d.Require(auth.AccountRead, h.memberships))
 	mux.HandleFunc("GET "+prefix+"/accounts/{account_id}/workers/scripts", d.Require(auth.WorkersScriptsRead, h.listScripts))
+	secrets := prefix + "/accounts/{account_id}/workers/scripts/{script_name}/secrets"
+	mux.HandleFunc("GET "+secrets, d.Require(auth.WorkersScriptsRead, h.listSecrets))
+	mux.HandleFunc("PUT "+secrets, d.Require(auth.WorkersScriptsEdit, h.putSecret))
+	mux.HandleFunc("GET "+secrets+"/{secret_name}", d.Require(auth.WorkersScriptsRead, h.getSecret))
+	mux.HandleFunc("DELETE "+secrets+"/{secret_name}", d.Require(auth.WorkersScriptsEdit, h.deleteSecret))
 	mux.HandleFunc(prefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "No route for that URI")
 	})
@@ -257,12 +264,110 @@ func (h *handlers) listScripts(w http.ResponseWriter, r *http.Request, _ auth.Pr
 	var out []script
 	h.d.Store.View(func(st store.State) {
 		for _, a := range st.Apps {
-			s := script{ID: a.Name, CreatedOn: a.CreatedOn, ModifiedOn: a.ModifiedOn}
-			if n := len(a.Deployments); n > 0 {
-				s.Etag = a.Deployments[n-1].ID
+			cur, deployed := a.Current()
+			if !deployed {
+				continue // secrets set before the first deploy
 			}
-			out = append(out, s)
+			out = append(out, script{ID: a.Name, CreatedOn: a.CreatedOn, ModifiedOn: a.ModifiedOn, Etag: cur.ID})
 		}
 	})
 	api.List(w, out)
+}
+
+// Workers secrets, matching Cloudflare's script secrets API (what
+// `wrangler secret put|list|delete` calls). Changing a secret redeploys the
+// app's current build so it takes effect, as on Cloudflare.
+
+type putSecretRequest struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+	Type string `json:"type"`
+}
+
+func (h *handlers) scriptAccountOK(w http.ResponseWriter, r *http.Request) bool {
+	if r.PathValue("account_id") != h.account()["id"] {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "Account not found")
+		return false
+	}
+	return true
+}
+
+func (h *handlers) listSecrets(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	if !h.scriptAccountOK(w, r) {
+		return
+	}
+	list, ok := h.d.Deploy.ListSecrets(r.PathValue("script_name"))
+	if !ok {
+		api.Fail(w, http.StatusNotFound, api.CodeScriptNotFound, "This Worker doesn't exist")
+		return
+	}
+	api.OK(w, http.StatusOK, orEmptySecrets(list))
+}
+
+func (h *handlers) getSecret(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	if !h.scriptAccountOK(w, r) {
+		return
+	}
+	list, _ := h.d.Deploy.ListSecrets(r.PathValue("script_name"))
+	for _, s := range list {
+		if s.Name == r.PathValue("secret_name") {
+			api.OK(w, http.StatusOK, s)
+			return
+		}
+	}
+	api.Fail(w, http.StatusNotFound, api.CodeNotFound, "Secret not found")
+}
+
+func (h *handlers) putSecret(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	if !h.scriptAccountOK(w, r) {
+		return
+	}
+	var req putSecretRequest
+	if !api.DecodeJSON(w, r, &req) {
+		return
+	}
+	if req.Type != "" && req.Type != "secret_text" {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "only secret_text secrets are supported")
+		return
+	}
+	res, err := h.d.Deploy.PutSecret(r.Context(), r.PathValue("script_name"), req.Name, req.Text)
+	h.secretResponse(w, deploy.SecretInfo{Name: req.Name, Type: "secret_text"}, res, err)
+}
+
+func (h *handlers) deleteSecret(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	if !h.scriptAccountOK(w, r) {
+		return
+	}
+	res, err := h.d.Deploy.DeleteSecret(r.Context(), r.PathValue("script_name"), r.PathValue("secret_name"))
+	h.secretResponse(w, nil, res, err)
+}
+
+func (h *handlers) secretResponse(w http.ResponseWriter, result any, res *deploy.Result, err error) {
+	var uerr deploy.UserError
+	switch {
+	case errors.Is(err, deploy.ErrNotFound):
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, err.Error())
+		return
+	case errors.As(err, &uerr):
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	case err != nil:
+		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
+		return
+	}
+	var msgs []api.Message
+	if res != nil {
+		msgs = append(msgs, api.Message{Code: 10102, Message: "redeployed as " + res.Deployment.ID})
+		if res.StartErr != nil {
+			msgs = append(msgs, api.Message{Code: 10100, Message: "starting the runtime failed: " + res.StartErr.Error()})
+		}
+	}
+	api.OK(w, http.StatusOK, result, msgs...)
+}
+
+func orEmptySecrets(s []deploy.SecretInfo) []deploy.SecretInfo {
+	if s == nil {
+		return []deploy.SecretInfo{}
+	}
+	return s
 }
