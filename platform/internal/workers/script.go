@@ -1,0 +1,393 @@
+package workers
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/jason-s13r/homeflare/platform/internal/secrets"
+	"github.com/jason-s13r/homeflare/platform/internal/store"
+)
+
+// Metadata is the "metadata" part of a script upload (the subset Homeflare reads).
+type Metadata struct {
+	MainModule         string           `json:"main_module"`
+	BodyPart           string           `json:"body_part"`
+	Bindings           []map[string]any `json:"bindings"`
+	CompatibilityDate  string           `json:"compatibility_date"`
+	CompatibilityFlags []string         `json:"compatibility_flags"`
+	Migrations         *Migrations      `json:"migrations"`
+	KeepBindings       []string         `json:"keep_bindings"`
+	KeepAssets         bool             `json:"keep_assets"`
+	Assets             *struct {
+		JWT    string         `json:"jwt"`
+		Config map[string]any `json:"config"`
+	} `json:"assets"`
+}
+
+// Migrations is the Durable Object migration Wrangler sends when the
+// Worker's migration tag is behind its config.
+type Migrations struct {
+	OldTag string           `json:"old_tag"`
+	NewTag string           `json:"new_tag"`
+	Steps  []map[string]any `json:"steps"`
+}
+
+// Module is one uploaded file (the main module, other modules, source maps).
+type Module struct {
+	Name    string
+	Content []byte
+}
+
+// Prepared is a project directory built from an upload, plus what to record
+// once it deploys.
+type Prepared struct {
+	Dir string
+	// Apply records the upload's bindings, vars, migrations and assets on the
+	// app, and marks the D1 databases and R2 buckets it binds as the app's.
+	Apply func(st *store.State, a *store.App)
+	// Secrets are secret_text bindings in the upload, to store before deploying.
+	Secrets map[string]string
+}
+
+// Builder turns uploads into projects.
+type Builder struct {
+	Assets *Assets
+	Now    func() time.Time
+}
+
+// Prepare writes a Wrangler project for the upload to a new temporary
+// directory: the modules, the assets and a wrangler.json built from the
+// metadata. prev is the app's current state (zero for a new app); st is read
+// to resolve D1 databases and R2 buckets.
+func (b *Builder) Prepare(app string, prev store.App, st store.State, meta Metadata, modules []Module) (*Prepared, error) {
+	main := meta.MainModule
+	if main == "" {
+		return nil, fmt.Errorf("only ES module Workers are supported (the upload has no main_module)")
+	}
+	dir, err := os.MkdirTemp("", "homeflare-upload-*")
+	if err != nil {
+		return nil, err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			os.RemoveAll(dir)
+		}
+	}()
+
+	hasMain := false
+	for _, m := range modules {
+		rel, err := cleanAssetPath(m.Name)
+		if err != nil {
+			return nil, fmt.Errorf("module: %w", err)
+		}
+		if strings.HasPrefix(rel, "assets"+string(filepath.Separator)) || rel == "wrangler.json" {
+			return nil, fmt.Errorf("module name %q is reserved", m.Name)
+		}
+		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(rel)), 0o755); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(dir, rel), m.Content, 0o644); err != nil {
+			return nil, err
+		}
+		hasMain = hasMain || m.Name == main
+	}
+	if !hasMain {
+		return nil, fmt.Errorf("the upload is missing its main module %q", main)
+	}
+
+	cfg := map[string]any{"name": app, "main": main}
+	if meta.CompatibilityDate != "" {
+		cfg["compatibility_date"] = meta.CompatibilityDate
+	}
+	if len(meta.CompatibilityFlags) > 0 {
+		cfg["compatibility_flags"] = meta.CompatibilityFlags
+	}
+
+	conv, err := convertBindings(app, prev, st, meta)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range conv.config {
+		cfg[k] = v
+	}
+
+	// Durable Object migrations: celld needs the whole list each deploy.
+	migrations := append([]map[string]any(nil), prev.Migrations...)
+	if m := meta.Migrations; m != nil && len(m.Steps) > 0 {
+		if cur := prev.MigrationTag(); m.OldTag != cur {
+			return nil, fmt.Errorf("Durable Object migrations: the Worker is at tag %q, but the upload migrates from %q", cur, m.OldTag)
+		}
+		if m.NewTag == "" {
+			return nil, fmt.Errorf("Durable Object migrations need a new_tag")
+		}
+		migrations = append(migrations, mergeSteps(m.NewTag, m.Steps))
+	}
+	if len(migrations) > 0 {
+		cfg["migrations"] = migrations
+	}
+
+	// Static assets.
+	var assetFiles map[string]string
+	assetsConfig := prev.AssetsConfig
+	switch {
+	case meta.Assets != nil && meta.Assets.JWT != "":
+		manifest, err := b.Assets.Manifest(meta.Assets.JWT, app)
+		if err != nil {
+			return nil, err
+		}
+		assetFiles = map[string]string{}
+		for p, e := range manifest {
+			assetFiles[p] = e.Hash
+		}
+		assetsConfig = meta.Assets.Config
+	case meta.KeepAssets || (meta.Assets != nil && meta.Assets.JWT == ""):
+		assetFiles = prev.Assets
+		if meta.Assets != nil && meta.Assets.Config != nil {
+			assetsConfig = meta.Assets.Config
+		}
+	}
+	if assetFiles != nil {
+		assetsDir := filepath.Join(dir, "assets")
+		if err := os.MkdirAll(assetsDir, 0o755); err != nil {
+			return nil, err
+		}
+		if err := b.Assets.Materialize(assetFiles, assetsDir); err != nil {
+			return nil, err
+		}
+		a := map[string]any{"directory": "assets"}
+		if conv.assetsBinding != "" {
+			a["binding"] = conv.assetsBinding
+		}
+		for _, k := range []string{"html_handling", "not_found_handling", "run_worker_first"} {
+			if v, ok := assetsConfig[k]; ok && v != nil {
+				a[k] = v
+			}
+		}
+		for _, f := range []string{"_redirects", "_headers"} {
+			if s, ok := assetsConfig[f].(string); ok && s != "" {
+				if err := os.WriteFile(filepath.Join(assetsDir, f), []byte(s), 0o644); err != nil {
+					return nil, err
+				}
+			}
+		}
+		cfg["assets"] = a
+	}
+
+	body, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "wrangler.json"), body, 0o644); err != nil {
+		return nil, err
+	}
+
+	ok = true
+	return &Prepared{
+		Dir:     dir,
+		Secrets: conv.secrets,
+		Apply: func(st *store.State, a *store.App) {
+			a.Bindings = conv.bindings
+			a.Vars = conv.vars
+			a.Migrations = migrations
+			if assetFiles != nil {
+				a.Assets = assetFiles
+				a.AssetsConfig = assetsConfig
+			}
+			now := b.Now()
+			for _, id := range conv.d1 {
+				if db := st.FindD1(id); db != nil {
+					db.App = app
+				}
+			}
+			for _, name := range conv.r2 {
+				if bk := st.FindR2(name); bk != nil {
+					bk.App = app
+				} else {
+					st.R2 = append(st.R2, store.R2Bucket{Name: name, App: app, CreatedOn: now})
+				}
+			}
+		},
+	}, nil
+}
+
+type converted struct {
+	config        map[string]any
+	bindings      []map[string]any // resolved, as recorded on the app
+	vars          map[string]store.Var
+	secrets       map[string]string
+	assetsBinding string
+	d1            []string // database UUIDs
+	r2            []string // bucket names
+}
+
+func convertBindings(app string, prev store.App, st store.State, meta Metadata) (converted, error) {
+	c := converted{config: map[string]any{}, vars: map[string]store.Var{}, secrets: map[string]string{}}
+	keep := map[string]bool{}
+	for _, k := range meta.KeepBindings {
+		keep[k] = true
+	}
+	previous := map[string]map[string]any{}
+	for _, bd := range prev.Bindings {
+		if n, _ := bd["name"].(string); n != "" {
+			previous[n] = bd
+		}
+	}
+	if keep["plain_text"] || keep["json"] {
+		for k, v := range prev.Vars {
+			c.vars[k] = v
+		}
+	}
+
+	var (
+		dos, d1s, r2s, kvs, workflows, producers []map[string]any
+		unsupported                              []string
+	)
+	for _, raw := range meta.Bindings {
+		bd := raw
+		name, _ := bd["name"].(string)
+		typ, _ := bd["type"].(string)
+		if typ == "inherit" {
+			p, ok := previous[name]
+			if !ok {
+				return c, fmt.Errorf("binding %q inherits from the previous version, which doesn't have it", name)
+			}
+			bd = p
+			typ, _ = bd["type"].(string)
+		}
+		str := func(k string) string { s, _ := bd[k].(string); return s }
+		switch typ {
+		case "plain_text":
+			c.vars[name] = store.Var{Type: typ, Text: str("text")}
+			continue // recorded through Vars
+		case "json":
+			j, err := json.Marshal(bd["json"])
+			if err != nil {
+				return c, err
+			}
+			c.vars[name] = store.Var{Type: typ, JSON: j}
+			continue
+		case "secret_text":
+			c.secrets[name] = str("text")
+			continue // stored as a Homeflare secret
+		case "durable_object_namespace":
+			if s := str("script_name"); s != "" && s != app {
+				return c, fmt.Errorf("binding %q: Durable Objects of another Worker (%s) aren't supported on Homeflare", name, s)
+			}
+			dos = append(dos, map[string]any{"name": name, "class_name": str("class_name")})
+		case "d1":
+			id := str("id")
+			db := st.FindD1(id)
+			if db == nil {
+				return c, fmt.Errorf("binding %q: D1 database %q doesn't exist", name, id)
+			}
+			if db.App != "" && db.App != app {
+				return c, fmt.Errorf("binding %q: D1 database %q belongs to the Worker %q; on Homeflare a database's data lives with one Worker", name, db.Name, db.App)
+			}
+			d1s = append(d1s, map[string]any{"binding": name, "database_name": db.Name, "database_id": db.UUID})
+			c.d1 = append(c.d1, db.UUID)
+			bd = map[string]any{"name": name, "type": "d1", "id": db.UUID}
+		case "r2_bucket":
+			bucket := str("bucket_name")
+			if bk := st.FindR2(bucket); bk != nil && bk.App != "" && bk.App != app {
+				return c, fmt.Errorf("binding %q: R2 bucket %q belongs to the Worker %q; on Homeflare a bucket's objects live with one Worker", name, bucket, bk.App)
+			}
+			r2s = append(r2s, map[string]any{"binding": name, "bucket_name": bucket})
+			c.r2 = append(c.r2, bucket)
+		case "kv_namespace":
+			kvs = append(kvs, map[string]any{"binding": name, "id": str("namespace_id")})
+		case "workflow":
+			if s := str("script_name"); s != "" && s != app {
+				return c, fmt.Errorf("binding %q: Workflows of another Worker (%s) aren't supported on Homeflare", name, s)
+			}
+			workflows = append(workflows, map[string]any{"binding": name, "name": str("workflow_name"), "class_name": str("class_name")})
+		case "queue":
+			p := map[string]any{"binding": name, "queue": str("queue_name")}
+			if d, ok := bd["delivery_delay"]; ok && d != nil {
+				p["delivery_delay"] = d
+			}
+			producers = append(producers, p)
+		case "version_metadata":
+			c.config["version_metadata"] = map[string]any{"binding": name}
+		case "assets":
+			c.assetsBinding = name
+		default:
+			unsupported = append(unsupported, fmt.Sprintf("%s (%s)", name, typ))
+			continue
+		}
+		c.bindings = append(c.bindings, bd)
+	}
+	if len(unsupported) > 0 {
+		sort.Strings(unsupported)
+		return c, fmt.Errorf("Homeflare doesn't support these bindings yet: %s", strings.Join(unsupported, ", "))
+	}
+
+	set := func(key string, list []map[string]any) {
+		if len(list) > 0 {
+			c.config[key] = list
+		}
+	}
+	if len(dos) > 0 {
+		c.config["durable_objects"] = map[string]any{"bindings": dos}
+	}
+	set("d1_databases", d1s)
+	set("r2_buckets", r2s)
+	set("kv_namespaces", kvs)
+	set("workflows", workflows)
+	if len(producers) > 0 {
+		c.config["queues"] = map[string]any{"producers": producers}
+	}
+	if len(c.vars) > 0 {
+		vars := map[string]any{}
+		for k, v := range c.vars {
+			if v.Type == "json" {
+				vars[k] = json.RawMessage(v.JSON)
+			} else {
+				vars[k] = v.Text
+			}
+		}
+		c.config["vars"] = vars
+	}
+	// Record vars as bindings too, so Wrangler's settings lookups see them.
+	for k, v := range c.vars {
+		bd := map[string]any{"name": k, "type": v.Type}
+		if v.Type == "json" {
+			bd["json"] = json.RawMessage(v.JSON)
+		} else {
+			bd["text"] = v.Text
+		}
+		c.bindings = append(c.bindings, bd)
+	}
+	return c, nil
+}
+
+// mergeSteps folds several migration steps into one tagged migration.
+func mergeSteps(tag string, steps []map[string]any) map[string]any {
+	out := map[string]any{"tag": tag}
+	for _, step := range steps {
+		for k, v := range step {
+			list, ok := v.([]any)
+			if !ok {
+				out[k] = v
+				continue
+			}
+			prevList, _ := out[k].([]any)
+			out[k] = append(prevList, list...)
+		}
+	}
+	return out
+}
+
+// SealSecrets encrypts upload secrets for the store.
+func SealSecrets(c *secrets.Cipher, app string, values map[string]string, now time.Time) map[string]store.Secret {
+	out := map[string]store.Secret{}
+	for k, v := range values {
+		out[k] = store.Secret{Ciphertext: c.Seal(app, k, v), ModifiedOn: now}
+	}
+	return out
+}

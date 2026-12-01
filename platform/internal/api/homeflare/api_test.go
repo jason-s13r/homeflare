@@ -26,12 +26,14 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
 	"github.com/jason-s13r/homeflare/platform/internal/secrets"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
+	"github.com/jason-s13r/homeflare/platform/internal/workers"
 	"github.com/jason-s13r/homeflare/platform/internal/wrangler"
 )
 
 type fakeRuntime struct {
 	deployed []runtime.DeployRequest
 	ensured  []string
+	d1       []string
 }
 
 func (f *fakeRuntime) Deploy(_ context.Context, req runtime.DeployRequest) (runtime.DeployResult, error) {
@@ -49,6 +51,10 @@ func (f *fakeRuntime) Ensure(_ context.Context, app string) error {
 func (f *fakeRuntime) Status(_ context.Context, app string) (runtime.AppStatus, error) {
 	return runtime.AppStatus{App: app, Active: true, State: "active"}, nil
 }
+func (f *fakeRuntime) D1Execute(_ context.Context, req runtime.DeployRequest, database, sql string) ([]map[string]any, error) {
+	f.d1 = append(f.d1, database+": "+sql)
+	return []map[string]any{{"name": "0001_init.sql"}}, nil
+}
 
 type env struct {
 	t     *testing.T
@@ -57,6 +63,8 @@ type env struct {
 	rt    *fakeRuntime
 	setup string
 	edge  string // generated Caddy snippets
+
+	buildDir string
 }
 
 func newEnv(t *testing.T) *env {
@@ -74,6 +82,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	rt := &fakeRuntime{}
+	buildDir := t.TempDir()
 	cipher, err := secrets.New(secrets.GenerateKey())
 	if err != nil {
 		t.Fatal(err)
@@ -82,17 +91,18 @@ func newEnv(t *testing.T) *env {
 	d := &api.Deps{
 		Config: config.Config{Domain: "homeflare.test", Bucket: "s3://fleet"},
 		Store:  st, Runtime: rt, Now: time.Now, Log: log,
-		Deploy: &deploy.Service{Store: st, Runtime: rt, Cipher: cipher, Log: log, Now: time.Now, BuildDir: t.TempDir()},
+		Deploy: &deploy.Service{Store: st, Runtime: rt, Cipher: cipher, Log: log, Now: time.Now, BuildDir: buildDir},
 	}
 	edgeDir := t.TempDir()
 	d.Edge = &edge.Service{Store: st, Proxy: &caddy.Caddy{Dir: edgeDir}, Domain: "homeflare.test", Log: log, Now: time.Now}
 	d.Deploy.Edge = d.Edge
+	d.Workers = &workers.Builder{Assets: &workers.Assets{Dir: t.TempDir(), Key: []byte("test-key"), Now: time.Now}, Now: time.Now}
 	mux := http.NewServeMux()
 	cloudflare.Register(mux, d)
 	Register(mux, d)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return &env{t: t, srv: srv, st: st, rt: rt, setup: setup, edge: edgeDir}
+	return &env{t: t, srv: srv, st: st, rt: rt, setup: setup, edge: edgeDir, buildDir: buildDir}
 }
 
 type resp struct {
