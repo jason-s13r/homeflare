@@ -1,9 +1,9 @@
 # celld plus esbuild, so the same image can run a fleet node and `celld deploy`.
 # Pin CELLD_VERSION: celld is beta and being merged into workerd.
 ARG CELLD_VERSION=v0.6.3
-ARG ESBUILD_VERSION=0.25.12
+ARG ESBUILD_VERSION=0.28.2
 
-FROM docker.io/library/node:22-bookworm-slim AS esbuild
+FROM docker.io/library/node:26-trixie-slim AS esbuild
 ARG ESBUILD_VERSION
 # esbuild's install step replaces bin/esbuild with the native, static binary.
 RUN npm install --prefix /opt/esbuild "esbuild@${ESBUILD_VERSION}" \
