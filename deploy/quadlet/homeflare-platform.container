@@ -1,7 +1,7 @@
 # Homeflare platform (control plane): Cloudflare-compatible API + Homeflare routes.
 # Served at https://api.<HOMEFLARE_DOMAIN> through Caddy.
 #
-# It manages runtime@<app> units, so it gets the user's systemd bus and Quadlet
+# It manages homeflare-runtime@<app> units, so it gets the user's systemd bus and Quadlet
 # directory. Treat it as privileged: it controls this user's containers.
 [Unit]
 Description=Homeflare platform
@@ -10,13 +10,16 @@ After=network-online.target
 
 [Container]
 Image=localhost/homeflare-platform:latest
-ContainerName=platform
-Network=homeflare.network
+ContainerName=homeflare-platform
+Pod=homeflare.pod
 EnvironmentFile=%h/.config/homeflare/homeflare.env
-# Run as the host user so systemd accepts the bus connection.
-UserNS=keep-id
+# Rootless Podman maps root in the container to the host user, which is what
+# the bus sees. The platform sends this uid in its D-Bus login, since inside
+# the container it looks like 0. (Containers in a pod share its user
+# namespace, so keep-id isn't an option here.)
+Environment=HOMEFLARE_HOST_UID=%U
 Volume=homeflare-platform:/var/lib/homeflare:U
-Volume=%h/.config/containers/systemd:/quadlet
+Volume=%h/.config/containers/systemd/homeflare:/quadlet
 Volume=%t/bus:/run/user-bus
 # Custom domains: generated Caddy snippets, shared with the caddy container.
 Volume=%h/.config/homeflare/edge:/edge:z

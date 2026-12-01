@@ -19,10 +19,10 @@ Homeflare runs [celld](https://celld.dev) behind a Cloudflare-compatible API and
 celld runs **one application per fleet**. A fleet is the set of celld nodes sharing one bucket prefix. So Homeflare runs one celld fleet per Worker app:
 
 - Each app's state lives under `<HOMEFLARE_BUCKET>/apps/<app>/` (celld's `--bucket NAME/PREFIX`).
-- Each node runs one celld container per app (`runtime-<app>`), started from the Quadlet template `runtime@.container`.
-- Caddy routes `<app>.<HOMEFLARE_DOMAIN>` to `runtime-<app>:8080`; new apps need no proxy change.
+- Each node runs one celld container per app (`homeflare-runtime-<app>`), started from the Quadlet template `homeflare-runtime@.container`.
+- Caddy routes `<app>.<HOMEFLARE_DOMAIN>` to `homeflare-runtime-<app>:8080`; new apps need no proxy change.
 - Deploys hot-swap: running nodes adopt a new version at their next pointer poll.
-- Multi-node later: every node runs `runtime-<app>` for every app, and each node's internal listener must be reachable by the other nodes (needs per-app host ports or an overlay; designed when the second node arrives).
+- Multi-node later: every node runs `homeflare-runtime-<app>` for every app, and each node's internal listener must be reachable by the other nodes (needs per-app host ports or an overlay; designed when the second node arrives).
 
 Verified locally with celld v0.6.3: two apps in one bucket under different prefixes, each served by its own celld, routed by hostname through Caddy.
 
@@ -39,7 +39,7 @@ homeflare/
 ├─ README.md, SPEC.md, LICENSE
 ├─ api/                          # OpenAPI: cloudflare.yaml (CF /client/v4 subset) + homeflare.yaml
 ├─ deploy/
-│  ├─ quadlet/                   # homeflare.network, caddy, platform, runtime@ template, cloudflared
+│  ├─ quadlet/                   # homeflare.network, caddy, platform, homeflare-runtime@ template, cloudflared
 │  ├─ caddy/                     # Containerfile (Caddy + Cloudflare DNS), Caddyfile, public.caddy
 │  ├─ runtime/                   # Containerfile (celld + esbuild)
 │  ├─ homeflare.env.example
@@ -69,21 +69,22 @@ homeflare/
 ## Components
 | Piece | Role |
 |---|---|
-| `homeflare` network | Shared Podman network; containers reach each other by name |
-| caddy | TLS (wildcard cert via ACME DNS-01 on Cloudflare), `<app>.<domain>` → `runtime-<app>`, `:8000` for tunnel traffic (public hostname → app map) |
-| runtime@\<app\> | One celld node per app (fleet prefix `apps/<app>`), restarted by systemd without a limit |
-| cloudflared | Optional public ingress; serves the public custom domains (and any hostnames mapped by hand in `public.caddy`) |
-| platform (M2+) | Control plane: API, deploys, runtime/edge management, builds, telemetry, state |
+| `homeflare` pod | Groups Caddy, the platform and cloudflared; they share a network namespace and reach each other on localhost. The pod joins the `homeflare` network. App runtimes stay outside it (each celld uses the same ports, and apps keep running while the pod restarts). |
+| `homeflare` network | Shared Podman network; Caddy reaches each app by container name |
+| homeflare-caddy | TLS (wildcard cert via ACME DNS-01 on Cloudflare), `<app>.<domain>` → `homeflare-runtime-<app>`, `:8000` for tunnel traffic (public hostname → app map) |
+| homeflare-runtime@\<app\> | One celld node per app (fleet prefix `apps/<app>`), restarted by systemd without a limit |
+| homeflare-cloudflared | Optional public ingress; serves the public custom domains (and any hostnames mapped by hand in `public.caddy`) |
+| homeflare-platform (M2+) | Control plane: API, deploys, runtime/edge management, builds, telemetry, state |
 | dashboard (M2+) | Web UI; a client of the platform API |
 
 Containers for Worker code (celld Containers) use a separate rootless Podman socket owned by a dedicated user, isolated from the socket that controls Homeflare.
 
 ### Platform manages runtimes (M2+)
-- On deploy: `celld deploy` into `apps/<app>`; for a new app, create and start `runtime@<app>`.
+- On deploy: `celld deploy` into `apps/<app>`; for a new app, create and start `homeflare-runtime@<app>`.
 - On delete: stop/remove the runtime, its routes and DNS; optionally delete `apps/<app>/`.
 - Status, logs, restarts, celld upgrades across apps.
 - Mechanism: the user's systemd bus (`/run/user/<uid>/bus`) to start/stop Quadlet units (preferred: apps survive platform restarts, start at boot, journald logs), or the Podman socket. Either socket is root-equivalent for that user's containers, which is why the platform is the privileged component.
-- Multiple nodes need something local on each node to run `runtime@<app>`: the platform on every node, or a small node agent.
+- Multiple nodes need something local on each node to run `homeflare-runtime@<app>`: the platform on every node, or a small node agent.
 
 ## External requirement: fleet bucket
 - S3-compatible endpoint + credentials in `homeflare.env` (MinIO fork, R2, S3, Tigris…).
@@ -145,8 +146,8 @@ v1: `CELLD_OTEL=1` → Parquet under `telemetry/` in each app's prefix; the plat
 - Custom domains (`edge` package): each hostname belongs to one app and has an exposure.
   - Sources: Wrangler `routes` on deploy (whole hostnames; path and wildcard routes are warned about), the Dashboard, `PUT /homeflare/v1/domains/{hostname}`, or Cloudflare's `/accounts/{id}/workers/domains`.
   - Internal: a Caddy site per hostname (TLS via DNS-01) in `edge/sites.caddy`; a DNS-only A/AAAA record → `HOMEFLARE_EDGE_IP`.
-  - Public: a host matcher in `edge/public.caddy` inside the `:8000` site; a proxied CNAME → `<tunnel>.cfargotunnel.com`; the tunnel's remote config (ingress) is replaced with every public hostname → `http://caddy:8000` plus a 404 catch-all.
-  - Providers: `proxy/caddy` (writes files, reloads `caddy.service` over D-Bus when they change), `dns/cloudflare` (records tagged "Managed by Homeflare"; unmanaged records are conflicts), `ingress/cloudflared` (account and tunnel IDs read from `TUNNEL_TOKEN`).
+  - Public: a host matcher in `edge/public.caddy` inside the `:8000` site; a proxied CNAME → `<tunnel>.cfargotunnel.com`; the tunnel's remote config (ingress) is replaced with every public hostname → `http://localhost:8000` plus a 404 catch-all.
+  - Providers: `proxy/caddy` (writes files, reloads `homeflare-caddy.service` over D-Bus when they change), `dns/cloudflare` (records tagged "Managed by Homeflare"; unmanaged records are conflicts), `ingress/cloudflared` (account and tunnel IDs read from `TUNNEL_TOKEN`).
   - Without `CF_API_TOKEN`, DNS is left to the user and each hostname carries a note. Without a tunnel, hostnames can only be internal.
   - Status per hostname (active / error + message); the platform re-applies all routes at startup.
 - Hand-managed public hostnames: add them to the tunnel by hand and map them in `public.caddy`.
@@ -158,7 +159,7 @@ v1: `CELLD_OTEL=1` → Parquet under `telemetry/` in each app's prefix; the plat
 ## Milestones
 1. **Bootstrap (this PR):** Quadlet stack (network, Caddy, runtime template, optional cloudflared), check-bucket, deploy-app script, hello-worker at `hello.<domain>`.
 2. Platform + Dashboard (in progress): Go platform (runtime/edge/store/auth), minimal Dashboard; Dashboard deploys itself through Homeflare.
-   - Done: setup token → user 1 + admin token; Cloudflare-style tokens (create/list/get/delete/verify, permission groups, can't exceed creator); `/user`, `/accounts`, `/memberships`, workers scripts list; `/homeflare/v1/apps` + tarball deploys (Wrangler JSON/JSONC/TOML, `?env=`); celld conversion; starting `runtime@<app>` over the user's systemd bus; `api.<domain>` in Caddy.
+   - Done: setup token → user 1 + admin token; Cloudflare-style tokens (create/list/get/delete/verify, permission groups, can't exceed creator); `/user`, `/accounts`, `/memberships`, workers scripts list; `/homeflare/v1/apps` + tarball deploys (Wrangler JSON/JSONC/TOML, `?env=`); celld conversion; starting `homeflare-runtime@<app>` over the user's systemd bus; `api.<domain>` in Caddy.
    - Done (2): Worker secrets (AES-256-GCM, Cloudflare's `/workers/scripts/{name}/secrets`, changes redeploy the current build); stored builds + rollback; password login + session cookie (same-origin check for cookie writes); Dashboard (React + Kumo) served by the platform at `dash.<domain>`: setup, login, Workers list/detail (deployments, rollback, secrets), API tokens.
    - Done (3): custom domains (internal via Caddy + DNS, public via the Cloudflare Tunnel) from routes, the Dashboard's Domains tab and the API.
    - Next: SQLite store; Dashboard as a Worker on celld.
@@ -170,7 +171,8 @@ v1: `CELLD_OTEL=1` → Parquet under `telemetry/` in each app's prefix; the plat
 
 ## Implementation notes
 - Store: v1 is an atomically written JSON file behind the `store` package (fine for one installation); SQLite can replace it without changing callers.
-- The platform container runs with `UserNS=keep-id` and mounts the user's systemd bus and Quadlet directory to manage `runtime@<app>` units.
+- Naming: every unit, container and volume starts with `homeflare-`; the units live in `~/.config/containers/systemd/homeflare/`. App names are at most 45 characters so `homeflare-runtime-<app>` fits in one DNS label.
+- The platform container mounts the user's systemd bus and Homeflare's Quadlet directory to manage `homeflare-runtime@<app>` units. Containers in a pod share its user namespace, so it runs as root in the default rootless mapping (the host user, as the bus sees it) and sends the host uid (`HOMEFLARE_HOST_UID=%U`) in its D-Bus EXTERNAL login.
 - Reserved app names: `api`, `dash`.
 - Builds: every upload is stored under the platform's data dir (`builds/<app>/<build>.tar.gz`); deployments reference their build. Secret changes and rollbacks redeploy a stored build.
 - Dashboard: served by the platform for now (`dash.<domain>` → platform, same origin as the API). Moving it onto celld as a Worker stays the goal once the platform can deploy it.

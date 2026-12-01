@@ -1,4 +1,4 @@
-# Shared network for Caddy and every runtime@<app> container.
-# Containers reach each other by name (e.g. runtime-hello:8080).
+# Shared network for the homeflare pod and every homeflare-runtime@<app> container.
+# Caddy reaches each app by name (e.g. homeflare-runtime-hello:8080).
 [Network]
 NetworkName=homeflare

@@ -4,20 +4,20 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/coreos/go-systemd/v22/dbus"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/systemdbus"
 )
 
-// SystemdReloader reloads caddy.service (whose ExecReload runs `caddy reload`).
+// SystemdReloader reloads homeflare-caddy.service (whose ExecReload runs `caddy reload`).
 type SystemdReloader struct {
-	Unit string // default caddy.service
+	Unit string // default homeflare-caddy.service
 }
 
 func (s SystemdReloader) Reload(ctx context.Context) error {
 	unit := s.Unit
 	if unit == "" {
-		unit = "caddy.service"
+		unit = "homeflare-caddy.service"
 	}
-	conn, err := dbus.NewUserConnectionContext(ctx)
+	conn, err := systemdbus.Connect(ctx)
 	if err != nil {
 		return fmt.Errorf("connect to user systemd: %w", err)
 	}

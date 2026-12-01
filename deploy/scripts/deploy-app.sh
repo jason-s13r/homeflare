@@ -17,7 +17,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [ $# -ge 1 ] || die "usage: $0 <project-dir> [app-name]"
 project="$(cd "$1" && pwd)"
 require_env_file
-[ -f "$QUADLET_DIR/runtime@.container" ] || die "runtime template not installed (run install.sh first)"
+[ -f "$QUADLET_DIR/homeflare-runtime@.container" ] || die "runtime template not installed (run install.sh first)"
 
 config=""
 for f in wrangler.jsonc wrangler.json; do
@@ -30,7 +30,7 @@ if [ -z "$app" ]; then
   # First "name" in the file; Wrangler configs put the Worker name at the top level.
   app="$(grep -oE '"name"[[:space:]]*:[[:space:]]*"[^"]+"' "$config" | head -n 1 | sed -E 's/.*"([^"]+)"$/\1/')"
 fi
-valid_app_name "$app" || die "invalid app name '$app' (1-63 lowercase letters, digits or inner hyphens)"
+valid_app_name "$app" || die "invalid app name '$app' (1-45 lowercase letters, digits or inner hyphens)"
 
 bucket="$(env_get HOMEFLARE_BUCKET)"
 domain="$(env_get HOMEFLARE_DOMAIN)"
@@ -41,18 +41,18 @@ podman run --rm --env-file "$HOMEFLARE_ENV_FILE" \
   "$RUNTIME_IMAGE" deploy /project --bucket "$bucket/apps/$app"
 
 # An instance symlink makes the runtime start at boot ([Install] in the template).
-link="$QUADLET_DIR/runtime@$app.container"
+link="$QUADLET_DIR/homeflare-runtime@$app.container"
 if [ ! -e "$link" ]; then
-  ln -s "runtime@.container" "$link"
+  ln -s "homeflare-runtime@.container" "$link"
   systemctl --user daemon-reload
 fi
 
-if systemctl --user is-active --quiet "runtime@$app.service"; then
+if systemctl --user is-active --quiet "homeflare-runtime@$app.service"; then
   # Running nodes pick up the new version at their next pointer poll; no restart needed.
-  info "runtime@$app is running; it will switch to the new version shortly"
+  info "homeflare-runtime@$app is running; it will switch to the new version shortly"
 else
-  info "Starting runtime@$app"
-  systemctl --user start "runtime@$app.service"
+  info "Starting homeflare-runtime@$app"
+  systemctl --user start "homeflare-runtime@$app.service"
 fi
 
 echo

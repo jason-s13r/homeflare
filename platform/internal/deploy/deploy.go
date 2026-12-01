@@ -34,7 +34,7 @@ const MaxUpload = 200 << 20
 var Reserved = map[string]bool{"api": true, "dash": true}
 
 var (
-	ErrInvalidName = errors.New("invalid or reserved app name")
+	ErrInvalidName = errors.New("invalid or reserved app name (1-45 lowercase letters, digits or inner hyphens; api and dash are reserved)")
 	ErrNotFound    = errors.New("not found")
 )
 

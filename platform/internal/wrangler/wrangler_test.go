@@ -3,6 +3,7 @@ package wrangler
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -114,6 +115,7 @@ func TestValidName(t *testing.T) {
 	for name, want := range map[string]bool{
 		"hello": true, "a": true, "palm-staging": true, "0x": true,
 		"": false, "-a": false, "a-": false, "Hello": false, "a_b": false,
+		strings.Repeat("a", 45): true, strings.Repeat("a", 46): false,
 	} {
 		if ValidName(name) != want {
 			t.Errorf("ValidName(%q) = %v", name, !want)

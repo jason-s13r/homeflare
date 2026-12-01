@@ -261,7 +261,7 @@ func (s *Service) applyRoutes(ctx context.Context) {
 	routes := make([]proxy.Route, 0, len(all))
 	var public []string
 	for _, h := range all {
-		routes = append(routes, proxy.Route{Host: h.Name, Upstream: "runtime-" + h.App + ":8080", Public: h.Exposure == Public})
+		routes = append(routes, proxy.Route{Host: h.Name, Upstream: "homeflare-runtime-" + h.App + ":8080", Public: h.Exposure == Public})
 		if h.Exposure == Public {
 			public = append(public, h.Name)
 		}

@@ -504,7 +504,7 @@ func TestDomainsFromRoutesAndManual(t *testing.T) {
 	if !strings.Contains(string(r.Result), "example.com/api/*") {
 		t.Fatalf("expected a warning about the path route: %s", r.Result)
 	}
-	if !strings.Contains(e.sites(), "hello.example.com {") || !strings.Contains(e.sites(), "reverse_proxy runtime-hello:8080") {
+	if !strings.Contains(e.sites(), "hello.example.com {") || !strings.Contains(e.sites(), "reverse_proxy homeflare-runtime-hello:8080") {
 		t.Fatalf("sites.caddy:\n%s", e.sites())
 	}
 

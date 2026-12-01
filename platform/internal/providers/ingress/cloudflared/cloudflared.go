@@ -25,7 +25,7 @@ type Tunnel struct {
 	AccountID string
 	TunnelID  string
 	APIToken  string // needs Account → Cloudflare Tunnel → Edit
-	Service   string // origin for every hostname, default http://caddy:8000
+	Service   string // origin for every hostname, default http://localhost:8000 (Caddy, in the same pod)
 	BaseURL   string // default https://api.cloudflare.com/client/v4
 	HTTP      *http.Client
 }
@@ -65,7 +65,7 @@ func (t *Tunnel) SetHostnames(ctx context.Context, hosts []string) error {
 	sort.Strings(sorted)
 	service := t.Service
 	if service == "" {
-		service = "http://caddy:8000"
+		service = "http://localhost:8000"
 	}
 	type rule struct {
 		Hostname string `json:"hostname,omitempty"`

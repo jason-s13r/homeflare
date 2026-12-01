@@ -51,30 +51,67 @@ podman build -t "$CADDY_IMAGE" "$DEPLOY_DIR/caddy"
 info "Building $PLATFORM_IMAGE"
 podman build -f "$REPO_DIR/platform/Containerfile" -t "$PLATFORM_IMAGE" "$REPO_DIR"
 
-# 3. Quadlets
+# 3. Quadlets, in their own folder ($QUADLET_DIR)
 mkdir -p "$QUADLET_DIR"
+
+# Earlier installs put unprefixed units (caddy, platform, runtime@<app>...)
+# straight in $QUADLET_BASE. Stop those and remove them; only files that
+# mention Homeflare are touched, so other units with the same names are safe.
+old_units=()
+migrate_apps=()
+for link in "$QUADLET_BASE"/runtime@?*.container; do
+  [ -L "$link" ] && [ "$(readlink "$link")" = "runtime@.container" ] || continue
+  app="$(basename "$link" .container)"; app="${app#runtime@}"
+  old_units+=("runtime@$app.service")
+  migrate_apps+=("$app")
+done
+old_files=()
+for f in homeflare.network caddy.container platform.container cloudflared.container runtime@.container; do
+  old="$QUADLET_BASE/$f"
+  if [ -f "$old" ] && [ ! -L "$old" ] && grep -qi homeflare "$old"; then
+    old_files+=("$old")
+    case "$f" in runtime@.container) ;; *.container) old_units+=("${f%.container}.service") ;; esac
+  fi
+done
+if [ ${#old_units[@]} -gt 0 ] || [ ${#old_files[@]} -gt 0 ]; then
+  info "Moving Homeflare's units into $QUADLET_DIR"
+  [ ${#old_units[@]} -gt 0 ] && systemctl --user stop "${old_units[@]}" 2>/dev/null || true
+  for app in "${migrate_apps[@]}"; do
+    rm -f "$QUADLET_BASE/runtime@$app.container"
+    ln -sfn homeflare-runtime@.container "$QUADLET_DIR/homeflare-runtime@$app.container"
+  done
+  rm -f "${old_files[@]}"
+fi
+
 install -m 644 "$DEPLOY_DIR/quadlet/homeflare.network" \
-  "$DEPLOY_DIR/quadlet/platform.container" \
-  "$DEPLOY_DIR/quadlet/runtime@.container" \
+  "$DEPLOY_DIR/quadlet/homeflare-caddy.container" \
+  "$DEPLOY_DIR/quadlet/homeflare-platform.container" \
+  "$DEPLOY_DIR/quadlet/homeflare-runtime@.container" \
   "$QUADLET_DIR/"
 http_port="$(env_get HOMEFLARE_HTTP_PORT)"; http_port="${http_port:-8880}"
 https_port="$(env_get HOMEFLARE_HTTPS_PORT)"; https_port="${https_port:-8443}"
 sed -e "s/^PublishPort=8880:80\$/PublishPort=${http_port}:80/" \
   -e "s/^PublishPort=8443:443\$/PublishPort=${https_port}:443/" \
-  "$DEPLOY_DIR/quadlet/caddy.container" > "$QUADLET_DIR/caddy.container"
-chmod 644 "$QUADLET_DIR/caddy.container"
+  "$DEPLOY_DIR/quadlet/homeflare.pod" > "$QUADLET_DIR/homeflare.pod"
+chmod 644 "$QUADLET_DIR/homeflare.pod"
 if [ -n "$(env_get TUNNEL_TOKEN)" ]; then
-  install -m 644 "$DEPLOY_DIR/quadlet/cloudflared.container" "$QUADLET_DIR/"
+  install -m 644 "$DEPLOY_DIR/quadlet/homeflare-cloudflared.container" "$QUADLET_DIR/"
   with_tunnel=1
 else
-  rm -f "$QUADLET_DIR/cloudflared.container"
+  rm -f "$QUADLET_DIR/homeflare-cloudflared.container"
   with_tunnel=0
 fi
 
 # 4. Start
 systemctl --user daemon-reload
-systemctl --user restart platform.service caddy.service
-[ "$with_tunnel" = 1 ] && systemctl --user restart cloudflared.service
+systemctl --user stop homeflare-platform.service homeflare-caddy.service homeflare-cloudflared.service 2>/dev/null || true
+systemctl --user restart homeflare-pod.service
+systemctl --user start homeflare-platform.service homeflare-caddy.service
+[ "$with_tunnel" = 1 ] && systemctl --user start homeflare-cloudflared.service
+for app in "${migrate_apps[@]}"; do
+  systemctl --user start "homeflare-runtime@$app.service"
+  echo "    The old runtime-$app volume is no longer used (celld's state is in the bucket): podman volume rm runtime-$app"
+done
 
 # 5. Checks and hints
 # Caddy is on high host ports; other devices reach it on 80/443 through a
@@ -98,5 +135,5 @@ echo
 info "Installed. Next:"
 echo "    1. $SCRIPT_DIR/check-bucket.sh"
 echo "    2. Open https://dash.$(env_get HOMEFLARE_DOMAIN) and create your user with the setup token from:"
-echo "         journalctl --user -u platform | grep 'setup token'"
+echo "         journalctl --user -u homeflare-platform | grep 'setup token'"
 echo "    3. Deploy: see README (API upload, or $SCRIPT_DIR/deploy-app.sh <project-dir>)"

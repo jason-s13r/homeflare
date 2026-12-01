@@ -8,4 +8,4 @@ require (
 	github.com/tailscale/hujson v0.0.0-20241010212012-29efb4a0184b
 )
 
-require github.com/godbus/dbus/v5 v5.0.4 // indirect
+require github.com/godbus/dbus/v5 v5.0.4

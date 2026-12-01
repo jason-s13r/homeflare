@@ -11,12 +11,17 @@ Homeflare runs Wrangler projects with [celld](https://celld.dev) — Workers, Du
 ## How it works
 
 ```
-browser ──▶ caddy (*.homeflare.example.com, wildcard TLS)
-               ├─▶ runtime-<app>:8080   (one celld per app)
-               │        └─▶ fleet bucket: apps/<app>/…
-               └─▶ platform:8787        (api. and dash.homeflare.example.com)
-                        └─▶ celld deploy + starts runtime@<app> via systemd
+browser ──▶ homeflare pod
+             ├─ homeflare-caddy (*.homeflare.example.com, wildcard TLS)
+             │     ├─▶ homeflare-runtime-<app>:8080   (one celld per app, outside the pod)
+             │     │        └─▶ fleet bucket: apps/<app>/…
+             │     └─▶ localhost:8787 (api. and dash.homeflare.example.com)
+             ├─ homeflare-platform :8787
+             │     └─▶ celld deploy + starts homeflare-runtime@<app> via systemd
+             └─ homeflare-cloudflared (optional)
 ```
+
+Homeflare's own services share the `homeflare` pod. Each app's runtime is its own container beside the pod, on the same `homeflare` network, so apps keep running when the pod restarts. All the units live in `~/.config/containers/systemd/homeflare/`.
 
 - Each app is its own celld fleet, stored under `apps/<app>/` in one S3-compatible bucket.
 - `https://<app>.<HOMEFLARE_DOMAIN>` routes to that app's runtime automatically.
@@ -62,7 +67,7 @@ Point `*.<HOMEFLARE_DOMAIN>` at the machine running Caddy. The simplest option i
 Open `https://dash.homeflare.example.com`. Until the first user exists it asks for the one-time setup token the platform prints:
 
 ```sh
-journalctl --user -u platform | grep 'setup token'
+journalctl --user -u homeflare-platform | grep 'setup token'
 ```
 
 Setup creates your user (username + password for the Dashboard) and an admin API token, shown once, for scripts and Wrangler. More tokens, with narrower permissions and optional expiry, are under **API Tokens** in the Dashboard (or `POST /client/v4/user/tokens`).
@@ -92,7 +97,7 @@ tar -czf - -C examples/hello-worker . | curl -X POST --data-binary @- \
 # add ?env=staging to deploy a Wrangler environment
 ```
 
-The platform reads `wrangler.jsonc`, `wrangler.json` or `wrangler.toml`, adapts it for celld (takes `routes` for custom domains; strips `account_id`, `observability` and similar with warnings; rejects bindings that need Cloudflare's network such as Workers AI), deploys it, and starts `runtime@hello` if needed. The app is then at `https://hello.homeflare.example.com`.
+The platform reads `wrangler.jsonc`, `wrangler.json` or `wrangler.toml`, adapts it for celld (takes `routes` for custom domains; strips `account_id`, `observability` and similar with warnings; rejects bindings that need Cloudflare's network such as Workers AI), deploys it, and starts `homeflare-runtime@hello` if needed. The app is then at `https://hello.homeflare.example.com`.
 
 Every upload is kept as a build, so any deployment can be rolled back to (Dashboard, or `POST /homeflare/v1/apps/<app>/deployments/<id>/rollback`).
 
@@ -158,14 +163,16 @@ Cloudflare's `/accounts/<id>/workers/domains` endpoints work too.
 1. Create a Cloudflare Tunnel (Zero Trust → Networks → Tunnels) and put its token in `TUNNEL_TOKEN`, then re-run `install.sh`.
 2. Give `CF_API_TOKEN` Account → Cloudflare Tunnel → Edit.
 
-Homeflare then owns the tunnel's public hostnames and replaces any added in the Cloudflare dashboard. For a hostname you'd rather manage by hand, add it to the tunnel yourself with service `http://caddy:8000` and map it to an app in `~/.config/homeflare/public.caddy`.
+Homeflare then owns the tunnel's public hostnames and replaces any added in the Cloudflare dashboard. For a hostname you'd rather manage by hand, add it to the tunnel yourself with service `http://localhost:8000` and map it to an app in `~/.config/homeflare/public.caddy`.
 
 ## Day-to-day
 
 ```sh
-systemctl --user status 'runtime@*'          # all app runtimes
-journalctl --user -u runtime@hello -f        # an app's logs
-systemctl --user restart runtime@hello
+podman pod ps                                          # the homeflare pod
+systemctl --user status homeflare-platform homeflare-caddy
+systemctl --user status 'homeflare-runtime@*'          # all app runtimes
+journalctl --user -u homeflare-runtime@hello -f        # an app's logs
+systemctl --user restart homeflare-runtime@hello
 podman run --rm --env-file ~/.config/homeflare/homeflare.env \
   localhost/homeflare-runtime:latest kv list sessions --bucket s3://homeflare-fleet/apps/hello
 ```
@@ -174,7 +181,7 @@ podman run --rm --env-file ~/.config/homeflare/homeflare.env \
 
 | Path | What |
 |---|---|
-| `deploy/quadlet/` | Podman Quadlet units: network, Caddy, `runtime@` template, cloudflared |
+| `deploy/quadlet/` | Podman Quadlet units: network, `homeflare` pod (Caddy, platform, cloudflared), `homeflare-runtime@` template |
 | `deploy/caddy/` | Caddy image (with Cloudflare DNS) and routing config; custom domains go in `~/.config/homeflare/edge/` |
 | `deploy/runtime/` | celld + esbuild image |
 | `deploy/scripts/` | install, check-bucket, deploy-app |

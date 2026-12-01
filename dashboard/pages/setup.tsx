@@ -47,7 +47,7 @@ export function SetupPage({ onDone }: { onDone: () => void }) {
       description={
         <>
           Create the first user. The one-time setup token is in the platform's log:{" "}
-          <code className="font-mono text-xs">journalctl --user -u platform | grep 'setup token'</code>
+          <code className="font-mono text-xs">journalctl --user -u homeflare-platform | grep 'setup token'</code>
         </>
       }
     >

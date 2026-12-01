@@ -148,7 +148,9 @@ func (c Config) Routes() []Route {
 	return out
 }
 
-var appName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+// App names become part of the runtime's DNS name, homeflare-runtime-<app>,
+// which must fit in one 63-character label: 45 characters for the app.
+var appName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,43}[a-z0-9])?$`)
 
 // ValidName reports whether name is a valid Worker name: 1-63 lowercase
 // letters, digits or inner hyphens.

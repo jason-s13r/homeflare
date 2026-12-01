@@ -11,12 +11,12 @@
 	# The first DNS label is the app name; app names follow Worker naming rules.
 	@app header_regexp app Host ^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.
 	handle @app {
-		reverse_proxy runtime-{re.app.1}:8080
+		reverse_proxy homeflare-runtime-{re.app.1}:8080
 	}
 	handle {
 		respond "Not found" 404
 	}
-	# No runtime-<app> container (unknown app, or not started yet).
+	# No homeflare-runtime-<app> container (unknown app, or not started yet).
 	handle_errors 502 {
 		respond "No such app" 404
 	}
@@ -26,16 +26,16 @@
 # Wrangler: CLOUDFLARE_API_BASE_URL=https://api.<HOMEFLARE_DOMAIN>/client/v4
 # More specific than the wildcard below, so it wins for this hostname.
 api.{$HOMEFLARE_DOMAIN} {
-	reverse_proxy platform:8787
+	reverse_proxy localhost:8787
 }
 
 # Dashboard (same platform, so the session cookie and API share an origin).
 dash.{$HOMEFLARE_DOMAIN} {
-	reverse_proxy platform:8787
+	reverse_proxy localhost:8787
 }
 
 # Default Worker domain (the workers.dev equivalent):
-#   <app>.<HOMEFLARE_DOMAIN>  ->  runtime-<app>:8080
+#   <app>.<HOMEFLARE_DOMAIN>  ->  homeflare-runtime-<app>:8080
 # One wildcard certificate via DNS-01, so app names stay out of CT logs.
 *.{$HOMEFLARE_DOMAIN} {
 	import route_app
@@ -52,7 +52,7 @@ import /etc/caddy/edge/sites.caddy
 	import /etc/caddy/public.caddy
 	@public expression `{public_app} != ""`
 	handle @public {
-		reverse_proxy runtime-{public_app}:8080
+		reverse_proxy homeflare-runtime-{public_app}:8080
 	}
 	handle {
 		respond "Not found" 404

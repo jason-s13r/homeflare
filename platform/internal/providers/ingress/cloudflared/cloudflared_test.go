@@ -44,7 +44,7 @@ func TestSetHostnames(t *testing.T) {
 		t.Fatalf("%s %s", path, auth)
 	}
 	in := got.Config.Ingress
-	if len(in) != 3 || in[0].Hostname != "a.example.com" || in[0].Service != "http://caddy:8000" || in[2].Service != "http_status:404" || in[2].Hostname != "" {
+	if len(in) != 3 || in[0].Hostname != "a.example.com" || in[0].Service != "http://localhost:8000" || in[2].Service != "http_status:404" || in[2].Hostname != "" {
 		t.Fatalf("ingress = %+v", in)
 	}
 }

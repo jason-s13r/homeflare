@@ -2,7 +2,7 @@
 // celld (its CLI, config rules, fleet layout and unit naming) lives here.
 //
 // celld runs one application per fleet, so each app is its own fleet under
-// <bucket>/apps/<app>, served by a runtime@<app> unit on each node.
+// <bucket>/apps/<app>, served by a homeflare-runtime@<app> unit on each node.
 package celld
 
 import (
@@ -21,7 +21,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/wrangler"
 )
 
-// Units starts and inspects runtime@<app> units (systemd in production).
+// Units starts and inspects homeflare-runtime@<app> units (systemd in production).
 type Units interface {
 	Ensure(ctx context.Context, app string) error
 	State(ctx context.Context, app string) (string, error)

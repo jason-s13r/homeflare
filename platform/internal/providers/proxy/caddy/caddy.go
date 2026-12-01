@@ -5,7 +5,7 @@
 //	<Dir>/public.caddy  public hostnames, matched on the tunnel's :8000 site
 //
 // The admin API stays private to the Caddy container; reloads go through
-// systemd (caddy.service's ExecReload runs `caddy reload` inside it).
+// systemd (homeflare-caddy.service's ExecReload runs `caddy reload` inside it).
 package caddy
 
 import (
