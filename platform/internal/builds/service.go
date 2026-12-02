@@ -67,6 +67,9 @@ type ConfigInput struct {
 	Poll          bool              `json:"poll"`
 	// Token: nil keeps the current one, "" removes it.
 	Token *string `json:"token"`
+	// AccountID picks the repository from a connected git account, whose
+	// token is then used.
+	AccountID string `json:"account_id"`
 }
 
 var varName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -107,6 +110,11 @@ func (s *Service) Connect(app, userID string, in ConfigInput) (store.GitConfig, 
 	if err := validate(&in); err != nil {
 		return store.GitConfig{}, err
 	}
+	if in.AccountID != "" {
+		if _, _, err := s.account(in.AccountID); err != nil {
+			return store.GitConfig{}, err
+		}
+	}
 	now := s.Now()
 	var out store.GitConfig
 	err := s.Store.Update(func(st *store.State) error {
@@ -124,6 +132,10 @@ func (s *Service) Connect(app, userID string, in ConfigInput) (store.GitConfig, 
 		g.Repo, g.Branch, g.RootDir = in.Repo, in.Branch, in.RootDir
 		g.BuildCommand, g.DeployCommand = strings.TrimSpace(in.BuildCommand), strings.TrimSpace(in.DeployCommand)
 		g.Vars, g.Poll, g.UserID, g.ModifiedOn = in.Vars, in.Poll, userID, now
+		g.AccountID = in.AccountID
+		if in.AccountID != "" && in.Token == nil {
+			g.Token = nil // the account's token is used
+		}
 		if in.Token != nil {
 			if *in.Token == "" {
 				g.Token = nil
@@ -158,6 +170,13 @@ func (s *Service) WebhookSecret(app string, g store.GitConfig) string {
 
 func (s *Service) token(app string, g store.GitConfig) string {
 	if g.Token == nil {
+		if g.AccountID != "" {
+			t, err := s.CloneToken(g.AccountID)
+			if err != nil {
+				s.Log.Warn("git account token", "app", app, "err", err)
+			}
+			return t
+		}
 		return ""
 	}
 	v, _ := s.Cipher.Open(app, "git:token", g.Token.Ciphertext)
@@ -176,6 +195,15 @@ func (s *Service) config(app string) (store.GitConfig, error) {
 		return store.GitConfig{}, ErrNotConnected
 	}
 	return *g, nil
+}
+
+// SavedToken is the Worker's clone token, if repo is its repository.
+func (s *Service) SavedToken(app, repo string) string {
+	g, err := s.config(app)
+	if err != nil || g.Repo != repo {
+		return ""
+	}
+	return s.token(app, g)
 }
 
 // Head looks up the branch's latest commit.

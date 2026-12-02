@@ -28,6 +28,8 @@ type State struct {
 	SetupHash string        `json:"setup_hash,omitempty"`
 	// Builds are git builds, newest last, the latest few per app.
 	Builds []Build `json:"builds,omitempty"`
+	// GitAccounts are connected GitHub, Forgejo/Gitea and GitLab accounts.
+	GitAccounts []GitAccount `json:"git_accounts,omitempty"`
 	// Webhooks is the public hostname for git webhooks, if one is set.
 	Webhooks *WebhookEndpoint `json:"webhooks,omitempty"`
 }
@@ -51,11 +53,25 @@ type GitConfig struct {
 	Poll          bool              `json:"poll"`                     // check the branch every few minutes
 	// Token is "user:token" or a bare token for private repos (sealed).
 	Token *Secret `json:"token,omitempty"`
+	// AccountID is the git account the repository was picked from; its
+	// token is used when Token isn't set.
+	AccountID string `json:"account_id,omitempty"`
 	// WebhookSecret signs push webhooks (sealed).
 	WebhookSecret Secret `json:"webhook_secret"`
 	// UserID is the user whose deploy tokens builds get.
 	UserID     string    `json:"user_id"`
 	ModifiedOn time.Time `json:"modified_on"`
+}
+
+// GitAccount is a git host account Homeflare lists repositories from and
+// clones with.
+type GitAccount struct {
+	ID        string    `json:"id"`
+	Provider  string    `json:"provider"` // github | forgejo | gitlab
+	BaseURL   string    `json:"base_url"` // https://github.com, https://git.example.com
+	Login     string    `json:"login"`    // the token's user
+	Token     Secret    `json:"token"`    // sealed
+	CreatedOn time.Time `json:"created_on"`
 }
 
 // Build is one git build: clone, install, build command, deploy command.

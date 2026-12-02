@@ -27,6 +27,11 @@ func registerBuilds(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("PUT "+prefix+"/apps/{app}/git", d.Require(auth.WorkersScriptsEdit, h.putGit))
 	mux.HandleFunc("DELETE "+prefix+"/apps/{app}/git", d.Require(auth.WorkersScriptsEdit, h.deleteGit))
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/git/webhook", h.webhook)
+	mux.HandleFunc("GET "+prefix+"/git/accounts", d.Require(auth.WorkersScriptsRead, h.listAccounts))
+	mux.HandleFunc("POST "+prefix+"/git/accounts", d.Require(auth.WorkersScriptsEdit, h.addAccount))
+	mux.HandleFunc("DELETE "+prefix+"/git/accounts/{id}", d.Require(auth.WorkersScriptsEdit, h.removeAccount))
+	mux.HandleFunc("GET "+prefix+"/git/accounts/{id}/repos", d.Require(auth.WorkersScriptsEdit, h.accountRepos))
+	mux.HandleFunc("POST "+prefix+"/git/branches", d.Require(auth.WorkersScriptsEdit, h.branches))
 	mux.HandleFunc("GET "+prefix+"/settings/webhooks", d.Require(auth.WorkersScriptsRead, h.getWebhooks))
 	mux.HandleFunc("PUT "+prefix+"/settings/webhooks", d.Require(auth.HomeflareAdmin, h.putWebhooks))
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/builds", d.Require(auth.WorkersScriptsRead, h.listBuilds))
@@ -53,6 +58,7 @@ type gitView struct {
 	Vars          map[string]string `json:"vars"`
 	Poll          bool              `json:"poll"`
 	HasToken      bool              `json:"has_token"`
+	AccountID     string            `json:"account_id,omitempty"`
 	WebhookURL    string            `json:"webhook_url"`
 	WebhookSecret string            `json:"webhook_secret"`
 	ModifiedOn    time.Time         `json:"modified_on"`
@@ -66,7 +72,7 @@ func (h *handlers) gitView(r *http.Request, app string, g store.GitConfig) gitVi
 	return gitView{
 		Repo: g.Repo, Branch: g.Branch, RootDir: g.RootDir, BuildCommand: g.BuildCommand,
 		DeployCommand: g.DeployCommand, DefaultDeploy: builds.DefaultDeployCommand,
-		Vars: vars, Poll: g.Poll, HasToken: g.Token != nil, ModifiedOn: g.ModifiedOn,
+		Vars: vars, Poll: g.Poll, HasToken: g.Token != nil, AccountID: g.AccountID, ModifiedOn: g.ModifiedOn,
 		WebhookURL:    h.webhookBase(r) + prefix + "/apps/" + app + "/git/webhook",
 		WebhookSecret: h.d.Builds.WebhookSecret(app, g),
 	}
@@ -370,4 +376,106 @@ func (h *handlers) buildLog(w http.ResponseWriter, r *http.Request, _ auth.Princ
 func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+type accountView struct {
+	ID        string    `json:"id"`
+	Provider  string    `json:"provider"`
+	BaseURL   string    `json:"base_url"`
+	Login     string    `json:"login"`
+	CreatedOn time.Time `json:"created_on"`
+}
+
+func (h *handlers) listAccounts(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	out := []accountView{}
+	if h.d.Builds != nil {
+		for _, a := range h.d.Builds.Accounts() {
+			out = append(out, accountView{a.ID, a.Provider, a.BaseURL, a.Login, a.CreatedOn})
+		}
+	}
+	api.OK(w, http.StatusOK, out)
+}
+
+func (h *handlers) addAccount(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	svc := h.builds(w)
+	if svc == nil {
+		return
+	}
+	var in builds.AccountInput
+	if !api.DecodeJSON(w, r, &in) {
+		return
+	}
+	a, err := svc.AddAccount(r.Context(), in)
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, accountView{a.ID, a.Provider, a.BaseURL, a.Login, a.CreatedOn})
+}
+
+func (h *handlers) removeAccount(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	svc := h.builds(w)
+	if svc == nil {
+		return
+	}
+	if err := svc.RemoveAccount(r.PathValue("id")); err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, builds.ErrAccountNotFound) {
+			status = http.StatusNotFound
+		}
+		api.Fail(w, status, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, nil)
+}
+
+func (h *handlers) accountRepos(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	svc := h.builds(w)
+	if svc == nil {
+		return
+	}
+	repos, err := svc.Repos(r.Context(), r.PathValue("id"))
+	if err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, builds.ErrAccountNotFound) {
+			status = http.StatusNotFound
+		}
+		api.Fail(w, status, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	if repos == nil {
+		repos = []builds.Repo{}
+	}
+	api.OK(w, http.StatusOK, repos)
+}
+
+// branches: {"repo": url, "account_id": ..., "token": ..., "app": ...}. With
+// only "app", the Worker's saved token is used for its own repository.
+func (h *handlers) branches(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	svc := h.builds(w)
+	if svc == nil {
+		return
+	}
+	var req struct {
+		Repo      string `json:"repo"`
+		AccountID string `json:"account_id"`
+		Token     string `json:"token"`
+		App       string `json:"app"`
+	}
+	if !api.DecodeJSON(w, r, &req) {
+		return
+	}
+	token := req.Token
+	if token == "" && req.AccountID == "" && req.App != "" {
+		token = svc.SavedToken(req.App, req.Repo)
+	}
+	list, def, err := svc.RepoBranches(r.Context(), req.Repo, req.AccountID, token)
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	if list == nil {
+		list = []string{}
+	}
+	api.OK(w, http.StatusOK, map[string]any{"branches": list, "default": def})
 }

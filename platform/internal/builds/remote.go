@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -44,7 +45,7 @@ func credentials(token string) (user, pass string) {
 // Head finds the commit at the tip of branch with git's smart HTTP
 // protocol (the ref advertisement of `git ls-remote`).
 func Head(ctx context.Context, client *http.Client, repo, branch, token string) (string, error) {
-	refs, err := lsRemote(ctx, client, repo, token)
+	refs, _, err := lsRemote(ctx, client, repo, token)
 	if err != nil {
 		return "", err
 	}
@@ -55,13 +56,29 @@ func Head(ctx context.Context, client *http.Client, repo, branch, token string) 
 	return sha, nil
 }
 
-func lsRemote(ctx context.Context, client *http.Client, repo, token string) (map[string]string, error) {
+// Branches lists the repository's branches and its default branch (what
+// HEAD points at).
+func Branches(ctx context.Context, client *http.Client, repo, token string) (branches []string, def string, err error) {
+	refs, head, err := lsRemote(ctx, client, repo, token)
+	if err != nil {
+		return nil, "", err
+	}
+	for ref := range refs {
+		if b, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+			branches = append(branches, b)
+		}
+	}
+	sort.Strings(branches)
+	return branches, strings.TrimPrefix(head, "refs/heads/"), nil
+}
+
+func lsRemote(ctx context.Context, client *http.Client, repo, token string) (map[string]string, string, error) {
 	if client == nil {
 		client = http.DefaultClient
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(repo, "/")+"/info/refs?service=git-upload-pack", nil)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if u, p := credentials(token); u != "" {
 		req.SetBasicAuth(u, p)
@@ -69,28 +86,29 @@ func lsRemote(ctx context.Context, client *http.Client, repo, token string) (map
 	req.Header.Set("User-Agent", "git/2.45.0 (homeflare)")
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return nil, fmt.Errorf("the repository needs credentials (HTTP %d): add a token", resp.StatusCode)
+		return nil, "", fmt.Errorf("the repository needs credentials (HTTP %d): add a token", resp.StatusCode)
 	case resp.StatusCode == http.StatusNotFound:
-		return nil, fmt.Errorf("repository not found (HTTP 404); private repositories need a token")
+		return nil, "", fmt.Errorf("repository not found (HTTP 404); private repositories need a token")
 	case resp.StatusCode != http.StatusOK:
-		return nil, fmt.Errorf("repository: HTTP %d", resp.StatusCode)
+		return nil, "", fmt.Errorf("repository: HTTP %d", resp.StatusCode)
 	}
 	if ct := resp.Header.Get("Content-Type"); ct != "application/x-git-upload-pack-advertisement" {
-		return nil, fmt.Errorf("that URL doesn't look like a git repository (content type %q)", ct)
+		return nil, "", fmt.Errorf("that URL doesn't look like a git repository (content type %q)", ct)
 	}
 	return parseAdvertisement(io.LimitReader(resp.Body, 16<<20))
 }
 
 // parseAdvertisement reads pkt-lines: "# service=git-upload-pack", a flush,
 // then "<sha> <ref>[\0capabilities]" lines until a flush.
-func parseAdvertisement(r io.Reader) (map[string]string, error) {
+func parseAdvertisement(r io.Reader) (map[string]string, string, error) {
 	br := bufio.NewReader(r)
 	refs := map[string]string{}
+	head := ""
 	flushes := 0
 	for {
 		line, flush, err := readPkt(br)
@@ -98,7 +116,7 @@ func parseAdvertisement(r io.Reader) (map[string]string, error) {
 			break
 		}
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if flush {
 			flushes++
@@ -111,7 +129,12 @@ func parseAdvertisement(r io.Reader) (map[string]string, error) {
 		if strings.HasPrefix(line, "#") {
 			continue
 		}
-		line, _, _ = strings.Cut(line, "\x00")
+		line, caps, _ := strings.Cut(line, "\x00")
+		for _, c := range strings.Fields(caps) {
+			if t, ok := strings.CutPrefix(c, "symref=HEAD:"); ok {
+				head = t
+			}
+		}
 		sha, ref, ok := strings.Cut(line, " ")
 		if !ok || len(sha) != 40 {
 			continue
@@ -121,7 +144,7 @@ func parseAdvertisement(r io.Reader) (map[string]string, error) {
 		}
 		refs[ref] = sha
 	}
-	return refs, nil
+	return refs, head, nil
 }
 
 func readPkt(br *bufio.Reader) (string, bool, error) {

@@ -67,6 +67,10 @@ func TestHead(t *testing.T) {
 	if _, err := Head(context.Background(), nil, url, "nope", ""); err == nil {
 		t.Fatal("missing branch: want error")
 	}
+	branches, def, err := Branches(context.Background(), nil, url, "")
+	if err != nil || def != "main" || strings.Join(branches, ",") != "main" {
+		t.Fatalf("Branches = %v, %q, %v", branches, def, err)
+	}
 }
 
 func TestParseAdvertisement(t *testing.T) {
@@ -74,9 +78,9 @@ func TestParseAdvertisement(t *testing.T) {
 	body := "001e# service=git-upload-pack\n0000" +
 		pkt(sha+" HEAD\x00multi_ack symref=HEAD:refs/heads/main\n") +
 		pkt(sha+" refs/heads/main\n") + "0000"
-	refs, err := parseAdvertisement(strings.NewReader(body))
-	if err != nil || refs["refs/heads/main"] != sha || refs["HEAD"] != sha {
-		t.Fatalf("refs = %v, %v", refs, err)
+	refs, head, err := parseAdvertisement(strings.NewReader(body))
+	if err != nil || refs["refs/heads/main"] != sha || refs["HEAD"] != sha || head != "refs/heads/main" {
+		t.Fatalf("refs = %v, head %q, %v", refs, head, err)
 	}
 }
 

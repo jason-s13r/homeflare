@@ -67,6 +67,7 @@ export type GitConfig = {
   vars: Record<string, string>;
   poll: boolean;
   has_token: boolean;
+  account_id?: string;
   webhook_url: string;
   webhook_secret: string;
   modified_on: string;
@@ -81,8 +82,13 @@ export type GitInput = {
   vars?: Record<string, string>;
   poll: boolean;
   token?: string | null; // undefined keeps it, "" removes it
+  account_id?: string;
   build?: boolean;
 };
+
+export type GitProvider = "github" | "forgejo" | "gitlab";
+export type GitAccount = { id: string; provider: GitProvider; base_url: string; login: string; created_on: string };
+export type Repo = { full_name: string; clone_url: string; html_url: string; default_branch: string; private: boolean; updated_at: string };
 
 export type WebhookSettings = {
   enabled: boolean;
@@ -344,6 +350,13 @@ export const api = {
   git: (app: string) => get<GitConfig | null>(`/homeflare/v1/apps/${encodeURIComponent(app)}/git`),
   putGit: (app: string, body: GitInput) => request<GitConfig>("PUT", `/homeflare/v1/apps/${encodeURIComponent(app)}/git`, body),
   deleteGit: (app: string) => request<null>("DELETE", `/homeflare/v1/apps/${encodeURIComponent(app)}/git`),
+  gitAccounts: () => get<GitAccount[]>("/homeflare/v1/git/accounts"),
+  addGitAccount: (body: { provider: GitProvider; base_url?: string; token: string }) =>
+    request<GitAccount>("POST", "/homeflare/v1/git/accounts", body).then((r) => r.result),
+  removeGitAccount: (id: string) => request<null>("DELETE", `/homeflare/v1/git/accounts/${id}`),
+  accountRepos: (id: string) => get<Repo[]>(`/homeflare/v1/git/accounts/${id}/repos`),
+  branches: (body: { repo: string; account_id?: string; token?: string; app?: string }) =>
+    request<{ branches: string[]; default: string }>("POST", "/homeflare/v1/git/branches", body).then((r) => r.result),
   webhookSettings: () => get<WebhookSettings>("/homeflare/v1/settings/webhooks"),
   putWebhookSettings: (body: { enabled: boolean; hostname: string }) =>
     request<WebhookSettings>("PUT", "/homeflare/v1/settings/webhooks", body).then((r) => r.result),
