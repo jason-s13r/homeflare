@@ -5,6 +5,20 @@
 {
 	email {$ACME_EMAIL}
 	acme_dns cloudflare {$CF_API_TOKEN}
+	# Tunnel traffic arrives from cloudflared on localhost. Trust the client
+	# address and scheme Cloudflare sends with it; nothing else is trusted, so
+	# LAN clients can't fake them.
+	servers :8000 {
+		trusted_proxies static 127.0.0.1/8 ::1
+		client_ip_headers Cf-Connecting-Ip X-Forwarded-For
+	}
+}
+
+# What Workers see, as on Cloudflare: the visitor's address in
+# CF-Connecting-IP (and X-Real-IP), replacing anything the client sent.
+(client_ip) {
+	header_up CF-Connecting-IP {client_ip}
+	header_up X-Real-IP {client_ip}
 }
 
 # Worker logs: every request gets a W3C trace id that celld continues, so the
@@ -25,7 +39,9 @@
 	# The first DNS label is the app name; app names follow Worker naming rules.
 	@app header_regexp app Host ^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.
 	handle @app {
-		reverse_proxy homeflare-runtime-{re.app.1}:8080
+		reverse_proxy homeflare-runtime-{re.app.1}:8080 {
+			import client_ip
+		}
 	}
 	handle {
 		respond "Not found" 404
@@ -68,7 +84,9 @@ import /etc/caddy/edge/sites.caddy
 	import /etc/caddy/public.caddy
 	@public expression `{public_app} != ""`
 	handle @public {
-		reverse_proxy homeflare-runtime-{public_app}:8080
+		reverse_proxy homeflare-runtime-{public_app}:8080 {
+			import client_ip
+		}
 	}
 	handle {
 		respond "Not found" 404

@@ -132,6 +132,21 @@ fi
 for app in $(installed_apps); do
   [ -f "$QUADLET_DIR/homeflare-runtime@$app.container.d/10-homeflare.conf" ] || write_runtime_dropin "$app"
 done
+# Real client addresses: rootless Podman's default port forwarder
+# (rootlessport) replaces them with the pod's own address. pasta keeps them.
+# This is a setting for all of this user's rootless containers, so it's
+# opt-in: HOMEFLARE_PORT_FORWARDER=pasta.
+forwarder_conf="${XDG_CONFIG_HOME:-$HOME/.config}/containers/containers.conf.d/homeflare-port-forwarder.conf"
+if [ "$(env_get HOMEFLARE_PORT_FORWARDER)" = pasta ]; then
+  if [ ! -f "$forwarder_conf" ]; then
+    mkdir -p "$(dirname "$forwarder_conf")"
+    printf '# Written by Homeflare (HOMEFLARE_PORT_FORWARDER=pasta): keep client IPs on\n# rootless bridge networks.\n[network]\nrootless_port_forwarder = "pasta"\n' > "$forwarder_conf"
+    forwarder_changed=1
+  fi
+elif [ -f "$forwarder_conf" ]; then
+  rm -f "$forwarder_conf"
+  forwarder_changed=1
+fi
 # Offsite backups, when HOMEFLARE_BACKUP_BUCKET is set.
 user_units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 if [ -n "$(env_get HOMEFLARE_BACKUP_BUCKET)" ]; then
@@ -176,6 +191,12 @@ if command -v firewall-cmd >/dev/null &&
   echo "    sudo firewall-cmd --permanent --add-port=$http_port/tcp --add-port=$https_port/tcp --add-port=$https_port/udp"
   echo "    sudo firewall-cmd --reload"
   echo "    And for this machine's own connections: $SCRIPT_DIR/local-redirect.sh"
+fi
+if [ "${forwarder_changed:-0}" = 1 ]; then
+  echo
+  echo "hint: the port forwarder changed. It takes effect once every rootless container on a"
+  echo "    bridge network has stopped (Podman then recreates its network namespace): stop them"
+  echo "    all, or reboot. Then check that the Logs tab shows real client addresses."
 fi
 if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != "yes" ]; then
   echo

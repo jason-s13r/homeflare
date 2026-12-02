@@ -207,10 +207,10 @@ func requestURL(a *access) string {
 	return scheme + "://" + a.Request.Host + a.Request.URI
 }
 
+// clientIP is the visitor's address as Caddy determined it: it reads
+// Cf-Connecting-Ip only from cloudflared (its trusted proxy), so a client
+// can't set its own.
 func clientIP(a *access) string {
-	if v := first(a.Request.Headers, "Cf-Connecting-Ip"); v != "" {
-		return v
-	}
 	return a.Request.ClientIP
 }
 
