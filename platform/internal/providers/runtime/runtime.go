@@ -16,6 +16,7 @@ type DeployRequest struct {
 	Secrets    map[string]string // merged into the Worker's environment
 	VersionID  string            // Homeflare's deployment ID, exposed to version_metadata
 	Crons      *[]string         // replaces the config's cron triggers when set
+	Vars       map[string]any    // set on the app (Dashboard/API); override the config's vars
 }
 
 // DeployResult describes a successful deployment.

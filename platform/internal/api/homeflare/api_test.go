@@ -106,11 +106,12 @@ func newEnv(t *testing.T) *env {
 }
 
 type resp struct {
-	Status  int
-	Success bool            `json:"success"`
-	Errors  []api.Message   `json:"errors"`
-	Result  json.RawMessage `json:"result"`
-	Info    *api.ResultInfo `json:"result_info"`
+	Status   int
+	Success  bool            `json:"success"`
+	Errors   []api.Message   `json:"errors"`
+	Messages []api.Message   `json:"messages"`
+	Result   json.RawMessage `json:"result"`
+	Info     *api.ResultInfo `json:"result_info"`
 }
 
 func (e *env) do(method, path, token string, body io.Reader, ctype string) resp {

@@ -31,6 +31,7 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/deployments", d.Require(auth.WorkersScriptsEdit, h.upload))
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/deployments/{id}/rollback", d.Require(auth.WorkersScriptsEdit, h.rollback))
 	registerDomains(mux, d, h)
+	registerVars(mux, d, h)
 	mux.HandleFunc(prefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "No route for that URI")
 	})
@@ -218,6 +219,7 @@ type appView struct {
 	Current     *store.Deployment  `json:"current,omitempty"`
 	Deployments []store.Deployment `json:"deployments"`
 	Secrets     []string           `json:"secrets"`
+	Vars        []deploy.VarInfo   `json:"vars"`
 	Domains     []store.Hostname   `json:"domains"`
 	Runtime     *runtime.AppStatus `json:"runtime,omitempty"`
 }
@@ -227,6 +229,7 @@ func (h *handlers) appView(r *http.Request, a store.App) appView {
 		Name: a.Name, CreatedOn: a.CreatedOn, ModifiedOn: a.ModifiedOn,
 		URL:         "https://" + a.Name + "." + h.d.Config.Domain,
 		Deployments: a.Deployments, Secrets: []string{}, Domains: h.domains(a.Name),
+		Vars: deploy.ListVars(a),
 	}
 	if v.Deployments == nil {
 		v.Deployments = []store.Deployment{}

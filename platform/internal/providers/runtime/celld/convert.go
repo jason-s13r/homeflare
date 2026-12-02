@@ -57,6 +57,7 @@ type Options struct {
 	Secrets   map[string]string // merged into vars
 	VersionID string            // value for the version_metadata binding
 	Crons     *[]string         // replaces triggers.crons when set
+	Vars      map[string]any    // override the config's vars
 }
 
 // Converted is a celld-ready config plus what Homeflare must handle itself.
@@ -115,6 +116,9 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 		for k, v := range existing {
 			vars[k] = v
 		}
+	}
+	for k, v := range opt.Vars {
+		vars[k] = v
 	}
 	for k, v := range opt.Secrets {
 		if _, clash := vars[k]; clash {
