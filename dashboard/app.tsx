@@ -11,7 +11,7 @@ import { WorkerPage } from "./pages/worker";
 import { TokensPage } from "./pages/tokens";
 import { GitAccountsPage } from "./pages/git-accounts";
 import { S3BucketPage, S3Page } from "./pages/s3";
-import { ServicesPage } from "./pages/services";
+import { ServicePage, ServicesPage } from "./pages/services";
 import { HomePage } from "./pages/home";
 import {
   AllBuildsPage,
@@ -88,6 +88,9 @@ export function App() {
             <Route path="/durable-objects" component={DurableObjectsPage} />
             <Route path="/storage" component={StoragePage} />
             <Route path="/services" component={ServicesPage} />
+            <Route path="/services/:name">
+              {(p) => <ServicePage name={p.name} />}
+            </Route>
             <Route path="/routes" component={RoutesPage} />
             <Route path="/s3" component={S3Page} />
             <Route path="/s3/:bucket">

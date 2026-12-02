@@ -15,13 +15,19 @@ export class ApiError extends Error {
     public status: number,
     public errors: Message[],
   ) {
-    super(errors.map((e) => e.message).join("; ") || `Request failed (${status})`);
+    super(
+      errors.map((e) => e.message).join("; ") || `Request failed (${status})`,
+    );
   }
 }
 
 export type Result<T> = { result: T; messages: Message[] };
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<Result<T>> {
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<Result<T>> {
   const res = await fetch(path, {
     method,
     credentials: "same-origin",
@@ -32,7 +38,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   try {
     env = await res.json();
   } catch {
-    throw new ApiError(res.status, [{ code: 0, message: `Unexpected response (${res.status})` }]);
+    throw new ApiError(res.status, [
+      { code: 0, message: `Unexpected response (${res.status})` },
+    ]);
   }
   if (!res.ok || !env.success) throw new ApiError(res.status, env.errors ?? []);
   return { result: env.result, messages: env.messages ?? [] };
@@ -42,7 +50,12 @@ const get = <T>(path: string) => request<T>("GET", path).then((r) => r.result);
 
 // --- Types (mirroring the platform's JSON) ---
 
-export type User = { id: string; username: string; email?: string; created_on: string };
+export type User = {
+  id: string;
+  username: string;
+  email?: string;
+  created_on: string;
+};
 
 export type Deployment = {
   id: string;
@@ -55,7 +68,12 @@ export type Deployment = {
   git?: GitRef;
 };
 
-export type GitRef = { build: string; branch: string; commit: string; message?: string };
+export type GitRef = {
+  build: string;
+  branch: string;
+  commit: string;
+  message?: string;
+};
 
 export type GitConfig = {
   repo: string;
@@ -89,8 +107,21 @@ export type GitInput = {
 };
 
 export type GitProvider = "github" | "forgejo" | "gitlab";
-export type GitAccount = { id: string; provider: GitProvider; base_url: string; login: string; created_on: string };
-export type Repo = { full_name: string; clone_url: string; html_url: string; default_branch: string; private: boolean; updated_at: string };
+export type GitAccount = {
+  id: string;
+  provider: GitProvider;
+  base_url: string;
+  login: string;
+  created_on: string;
+};
+export type Repo = {
+  full_name: string;
+  clone_url: string;
+  html_url: string;
+  default_branch: string;
+  private: boolean;
+  updated_at: string;
+};
 
 export type WebhookSettings = {
   enabled: boolean;
@@ -104,13 +135,43 @@ export type WebhookSettings = {
   path: string;
 };
 
-export type S3Bucket = { name: string; created_on: string; kind: "fleet" | "standalone" | "other"; app?: string };
-export type S3Object = { key: string; size: number; last_modified: string; etag: string };
-export type S3Listing = { objects: S3Object[]; prefixes: string[]; next?: string };
-export type S3Key = { access_key: string; name?: string; description?: string; expiration?: string; status?: string };
+export type S3Bucket = {
+  name: string;
+  created_on: string;
+  kind: "fleet" | "standalone" | "other";
+  app?: string;
+};
+export type S3Object = {
+  key: string;
+  size: number;
+  last_modified: string;
+  etag: string;
+};
+export type S3Listing = {
+  objects: S3Object[];
+  prefixes: string[];
+  next?: string;
+};
+export type S3Key = {
+  access_key: string;
+  name?: string;
+  description?: string;
+  expiration?: string;
+  status?: string;
+};
 
-export type ServiceHost = Domain & { upstream: string; upstream_tls?: boolean; tls_insecure?: boolean; description?: string };
-export type ServiceInput = { upstream: string; tls_insecure?: boolean; exposure: Exposure; description?: string };
+export type ServiceHost = Domain & {
+  upstream: string;
+  upstream_tls?: boolean;
+  tls_insecure?: boolean;
+  description?: string;
+};
+export type ServiceInput = {
+  upstream: string;
+  tls_insecure?: boolean;
+  exposure: Exposure;
+  description?: string;
+};
 export type Candidates = {
   containers: {
     id: string;
@@ -123,7 +184,12 @@ export type Candidates = {
     networks: string[];
     addresses: { upstream: string; note: string; used_by?: string }[];
   }[];
-  user_services: { unit: string; description: string; active_state: string; sub_state: string }[];
+  user_services: {
+    unit: string;
+    description: string;
+    active_state: string;
+    sub_state: string;
+  }[];
   podman_error?: string;
   systemd_error?: string;
 };
@@ -146,15 +212,37 @@ export type RuleInput = Omit<Rule, "id" | "order" | "upstream_tls">;
 
 export type Overview = {
   range: string;
-  workers: { total: number; running: number; starting: number; failed: number; stopped: number; archived: number; unknown: number };
-  counts: { domains: number; services: number; rules: number; d1: number; r2: number; kv: number; git_accounts: number };
-  builds: { count: number; failed: number; minutes: number; previous_minutes: number };
+  workers: {
+    total: number;
+    running: number;
+    starting: number;
+    failed: number;
+    stopped: number;
+    archived: number;
+    unknown: number;
+  };
+  counts: {
+    domains: number;
+    services: number;
+    rules: number;
+    d1: number;
+    r2: number;
+    kv: number;
+    git_accounts: number;
+  };
+  builds: {
+    count: number;
+    failed: number;
+    minutes: number;
+    previous_minutes: number;
+  };
   recent_deployments: (Deployment & { app: string })[];
   recent_builds: Build[];
   metrics?: Metrics;
 };
 
-export type BuildStatus = "queued" | "running" | "success" | "failure" | "canceled";
+export type BuildStatus =
+  "queued" | "running" | "success" | "failure" | "canceled";
 
 export type Build = {
   id: string;
@@ -227,8 +315,23 @@ export type MetricBucket = {
   p50_ms: number;
   p99_ms: number;
 };
-export type MetricTotals = { requests: number; errors: number; scheduled: number; status_5xx: number; p50_ms: number; p99_ms: number };
-export type Metrics = { since: number; until: number; bucket_ms: number; buckets: MetricBucket[]; totals: MetricTotals; previous: MetricTotals; apps?: Record<string, MetricTotals> };
+export type MetricTotals = {
+  requests: number;
+  errors: number;
+  scheduled: number;
+  status_5xx: number;
+  p50_ms: number;
+  p99_ms: number;
+};
+export type Metrics = {
+  since: number;
+  until: number;
+  bucket_ms: number;
+  buckets: MetricBucket[];
+  totals: MetricTotals;
+  previous: MetricTotals;
+  apps?: Record<string, MetricTotals>;
+};
 
 export type PermissionGroup = { id: string; name: string; scopes: string[] };
 
@@ -240,7 +343,11 @@ export type Token = {
   modified_on: string;
   expires_on?: string;
   last_used_on?: string;
-  policies: { id: string; effect: string; permission_groups: { id: string; name?: string }[] }[];
+  policies: {
+    id: string;
+    effect: string;
+    permission_groups: { id: string; name?: string }[];
+  }[];
   value?: string;
 };
 
@@ -255,27 +362,60 @@ export type LogEvent = {
   timestamp: number;
   type: string;
   outcome: "ok" | "exception" | "unknown";
-  request?: { method: string; url: string; headers?: Record<string, string>; client_ip?: string };
+  request?: {
+    method: string;
+    url: string;
+    headers?: Record<string, string>;
+    client_ip?: string;
+  };
   response?: { status: number };
   duration_ms: number;
   cron?: string;
   cell?: string;
   logs: { timestamp: number; level: string; message: string }[];
-  exceptions: { timestamp: number; name: string; message: string; stack?: string }[];
+  exceptions: {
+    timestamp: number;
+    name: string;
+    message: string;
+    stack?: string;
+  }[];
 };
 
-export type LogFilter = { apps?: string; q?: string; outcome?: string; level?: string; type?: string; before?: number; limit?: number };
+export type LogFilter = {
+  apps?: string;
+  q?: string;
+  outcome?: string;
+  level?: string;
+  type?: string;
+  before?: number;
+  limit?: number;
+};
 
 function logQuery(f: LogFilter) {
   const p = new URLSearchParams();
-  for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") p.set(k, String(v));
+  for (const [k, v] of Object.entries(f))
+    if (v !== undefined && v !== "") p.set(k, String(v));
   const s = p.toString();
   return s ? `?${s}` : "";
 }
 
-export type D1Database = { uuid: string; name: string; created_at: string; homeflare_worker?: string; num_tables?: number };
-export type D1Result = { results: Record<string, unknown>[]; success: boolean; meta: Record<string, unknown> };
-export type R2Bucket = { name: string; creation_date: string; homeflare_worker?: string };
+export type D1Database = {
+  uuid: string;
+  name: string;
+  created_at: string;
+  homeflare_worker?: string;
+  num_tables?: number;
+};
+export type D1Result = {
+  results: Record<string, unknown>[];
+  success: boolean;
+  meta: Record<string, unknown>;
+};
+export type R2Bucket = {
+  name: string;
+  creation_date: string;
+  homeflare_worker?: string;
+};
 export type R2Object = {
   key: string;
   size: number;
@@ -284,10 +424,25 @@ export type R2Object = {
   http_metadata: Record<string, string>;
   custom_metadata: Record<string, string>;
 };
-export type R2Listing = { objects: R2Object[]; prefixes: string[]; cursor: string; truncated: boolean };
-export type DONamespace = { id: string; name: string; script: string; class: string };
+export type R2Listing = {
+  objects: R2Object[];
+  prefixes: string[];
+  cursor: string;
+  truncated: boolean;
+};
+export type DONamespace = {
+  id: string;
+  name: string;
+  script: string;
+  class: string;
+};
 
-async function raw<T>(method: string, path: string, body?: BodyInit, contentType?: string): Promise<T> {
+async function raw<T>(
+  method: string,
+  path: string,
+  body?: BodyInit,
+  contentType?: string,
+): Promise<T> {
   const res = await fetch(path, {
     method,
     credentials: "same-origin",
@@ -295,14 +450,25 @@ async function raw<T>(method: string, path: string, body?: BodyInit, contentType
     body,
   });
   const env = await res.json().catch(() => null);
-  if (!res.ok || !env?.success) throw new ApiError(res.status, env?.errors ?? [{ code: 0, message: `Request failed (${res.status})` }]);
+  if (!res.ok || !env?.success)
+    throw new ApiError(
+      res.status,
+      env?.errors ?? [{ code: 0, message: `Request failed (${res.status})` }],
+    );
   return env as T;
 }
 
 const enc = encodeURIComponent;
 const encKey = (key: string) => key.split("/").map(enc).join("/");
 
-export type RuntimeNode = { id: string; address?: string; live: boolean; verdict: string; detail?: string; stats?: Record<string, string> };
+export type RuntimeNode = {
+  id: string;
+  address?: string;
+  live: boolean;
+  verdict: string;
+  detail?: string;
+  stats?: Record<string, string>;
+};
 export type RuntimeInfo = {
   bucket: string;
   bucket_scope: string;
@@ -324,31 +490,64 @@ export type StorageInfo = {
   apps: { app: string; location: string; bucket: string; prefix?: string }[];
   backup: { bucket?: string; endpoint?: string };
 };
-export type FleetListing = { objects: { key: string; size: number; last_modified: string }[]; prefixes: string[]; next?: string };
+export type FleetListing = {
+  objects: { key: string; size: number; last_modified: string }[];
+  prefixes: string[];
+  next?: string;
+};
 
-export type SourceFile = { path: string; size: number; text: boolean; content?: string };
-export type FileChange = { content: string; encoding?: "utf8" | "base64" } | null;
+export type SourceFile = {
+  path: string;
+  size: number;
+  text: boolean;
+  content?: string;
+};
+export type FileChange = {
+  content: string;
+  encoding?: "utf8" | "base64";
+} | null;
+
+// scope is the API path for a Worker's, a Service's ("@host") or everyone's
+// logs and metrics.
+function scope(app: string) {
+  if (!app) return "/homeflare/v1";
+  if (app.startsWith("@"))
+    return `/homeflare/v1/services/${encodeURIComponent(app.slice(1))}`;
+  return `/homeflare/v1/apps/${encodeURIComponent(app)}`;
+}
 
 export const api = {
   status: () => get<Status>("/homeflare/v1/status"),
   session: () => get<{ user: User; via: string }>("/homeflare/v1/session"),
-  setup: (body: { setup_token: string; username: string; email?: string; password: string }) =>
-    request<{ user: User; token: { id: string; name: string; value: string } }>("POST", "/homeflare/v1/setup", body).then(
-      (r) => r.result,
-    ),
+  setup: (body: {
+    setup_token: string;
+    username: string;
+    email?: string;
+    password: string;
+  }) =>
+    request<{ user: User; token: { id: string; name: string; value: string } }>(
+      "POST",
+      "/homeflare/v1/setup",
+      body,
+    ).then((r) => r.result),
   login: (username: string, password: string) =>
-    request<{ user: User }>("POST", "/homeflare/v1/login", { username, password }).then((r) => r.result),
+    request<{ user: User }>("POST", "/homeflare/v1/login", {
+      username,
+      password,
+    }).then((r) => r.result),
   logout: () => request<null>("POST", "/homeflare/v1/logout"),
 
   apps: () => get<App[]>("/homeflare/v1/apps"),
-  app: (name: string) => get<App>(`/homeflare/v1/apps/${encodeURIComponent(name)}`),
+  app: (name: string) =>
+    get<App>(`/homeflare/v1/apps/${encodeURIComponent(name)}`),
   rollback: (name: string, deploymentId: string) =>
     request<{ deployment: Deployment }>(
       "POST",
       `/homeflare/v1/apps/${encodeURIComponent(name)}/deployments/${encodeURIComponent(deploymentId)}/rollback`,
     ),
 
-  account: async (): Promise<Account> => (await get<Account[]>("/client/v4/accounts"))[0],
+  account: async (): Promise<Account> =>
+    (await get<Account[]>("/client/v4/accounts"))[0],
   putSecret: (accountId: string, app: string, name: string, text: string) =>
     request<{ name: string }>(
       "PUT",
@@ -362,83 +561,201 @@ export const api = {
     ),
 
   putDomain: (hostname: string, app: string, exposure?: Exposure) =>
-    request<Domain>("PUT", `/homeflare/v1/domains/${encodeURIComponent(hostname)}`, { app, exposure }),
-  deleteDomain: (hostname: string) => request<{ hostname: string }>("DELETE", `/homeflare/v1/domains/${encodeURIComponent(hostname)}`),
+    request<Domain>(
+      "PUT",
+      `/homeflare/v1/domains/${encodeURIComponent(hostname)}`,
+      { app, exposure },
+    ),
+  deleteDomain: (hostname: string) =>
+    request<{ hostname: string }>(
+      "DELETE",
+      `/homeflare/v1/domains/${encodeURIComponent(hostname)}`,
+    ),
 
-  d1List: (acct: string) => get<D1Database[]>(`/client/v4/accounts/${acct}/d1/database`),
-  d1Get: (acct: string, id: string) => get<D1Database>(`/client/v4/accounts/${acct}/d1/database/${enc(id)}`),
+  d1List: (acct: string) =>
+    get<D1Database[]>(`/client/v4/accounts/${acct}/d1/database`),
+  d1Get: (acct: string, id: string) =>
+    get<D1Database>(`/client/v4/accounts/${acct}/d1/database/${enc(id)}`),
   d1Query: (acct: string, id: string, sql: string) =>
-    request<D1Result[]>("POST", `/client/v4/accounts/${acct}/d1/database/${enc(id)}/query`, { sql }).then((r) => r.result),
+    request<D1Result[]>(
+      "POST",
+      `/client/v4/accounts/${acct}/d1/database/${enc(id)}/query`,
+      { sql },
+    ).then((r) => r.result),
 
-  r2Buckets: (acct: string) => get<{ buckets: R2Bucket[] }>(`/client/v4/accounts/${acct}/r2/buckets`).then((r) => r.buckets),
-  r2List: async (acct: string, bucket: string, prefix: string, cursor = ""): Promise<R2Listing> => {
+  r2Buckets: (acct: string) =>
+    get<{ buckets: R2Bucket[] }>(`/client/v4/accounts/${acct}/r2/buckets`).then(
+      (r) => r.buckets,
+    ),
+  r2List: async (
+    acct: string,
+    bucket: string,
+    prefix: string,
+    cursor = "",
+  ): Promise<R2Listing> => {
     const q = new URLSearchParams({ prefix, delimiter: "/" });
     if (cursor) q.set("cursor", cursor);
-    const env = await raw<{ result: R2Object[]; result_info: { cursor: string; is_truncated: boolean; delimited: string[] } }>(
+    const env = await raw<{
+      result: R2Object[];
+      result_info: {
+        cursor: string;
+        is_truncated: boolean;
+        delimited: string[];
+      };
+    }>(
       "GET",
       `/client/v4/accounts/${acct}/r2/buckets/${enc(bucket)}/objects?${q}`,
     );
-    return { objects: env.result, prefixes: env.result_info.delimited ?? [], cursor: env.result_info.cursor, truncated: env.result_info.is_truncated };
+    return {
+      objects: env.result,
+      prefixes: env.result_info.delimited ?? [],
+      cursor: env.result_info.cursor,
+      truncated: env.result_info.is_truncated,
+    };
   },
   r2ObjectURL: (acct: string, bucket: string, key: string, download = false) =>
     `/client/v4/accounts/${acct}/r2/buckets/${enc(bucket)}/objects/${encKey(key)}${download ? "?download=1" : ""}`,
   r2Put: (acct: string, bucket: string, key: string, file: Blob) =>
-    raw<unknown>("PUT", `/client/v4/accounts/${acct}/r2/buckets/${enc(bucket)}/objects/${encKey(key)}`, file, file.type || "application/octet-stream"),
+    raw<unknown>(
+      "PUT",
+      `/client/v4/accounts/${acct}/r2/buckets/${enc(bucket)}/objects/${encKey(key)}`,
+      file,
+      file.type || "application/octet-stream",
+    ),
   r2Delete: (acct: string, bucket: string, key: string) =>
-    raw<unknown>("DELETE", `/client/v4/accounts/${acct}/r2/buckets/${enc(bucket)}/objects/${encKey(key)}`),
+    raw<unknown>(
+      "DELETE",
+      `/client/v4/accounts/${acct}/r2/buckets/${enc(bucket)}/objects/${encKey(key)}`,
+    ),
 
-  doNamespaces: (acct: string) => get<DONamespace[]>(`/client/v4/accounts/${acct}/workers/durable_objects/namespaces`),
+  doNamespaces: (acct: string) =>
+    get<DONamespace[]>(
+      `/client/v4/accounts/${acct}/workers/durable_objects/namespaces`,
+    ),
   doObjects: (acct: string, id: string) =>
-    get<{ id: string; hasStoredData: boolean }[]>(`/client/v4/accounts/${acct}/workers/durable_objects/namespaces/${enc(id)}/objects`),
+    get<{ id: string; hasStoredData: boolean }[]>(
+      `/client/v4/accounts/${acct}/workers/durable_objects/namespaces/${enc(id)}/objects`,
+    ),
 
-  runtimeInfo: (app: string) => get<RuntimeInfo>(`/homeflare/v1/apps/${encodeURIComponent(app)}/runtime`),
+  runtimeInfo: (app: string) =>
+    get<RuntimeInfo>(`/homeflare/v1/apps/${encodeURIComponent(app)}/runtime`),
   storage: () => get<StorageInfo>("/homeflare/v1/storage"),
   fleetList: (app: string, prefix: string, token = "") =>
-    get<FleetListing>(`/homeflare/v1/storage/${encodeURIComponent(app)}/list?prefix=${encodeURIComponent(prefix)}${token ? `&token=${encodeURIComponent(token)}` : ""}`),
-  fleetObjectURL: (app: string, key: string) => `/homeflare/v1/storage/${encodeURIComponent(app)}/object?key=${encodeURIComponent(key)}`,
-  source: (app: string) => get<{ deployment: string; source: string; files: SourceFile[] }>(`/homeflare/v1/apps/${encodeURIComponent(app)}/source`),
-  putSource: (app: string, files: Record<string, FileChange>, opts: { fresh?: boolean; source?: "editor" | "dashboard" } = {}) =>
-    request<unknown>("PUT", `/homeflare/v1/apps/${encodeURIComponent(app)}/source`, { files, ...opts }),
+    get<FleetListing>(
+      `/homeflare/v1/storage/${encodeURIComponent(app)}/list?prefix=${encodeURIComponent(prefix)}${token ? `&token=${encodeURIComponent(token)}` : ""}`,
+    ),
+  fleetObjectURL: (app: string, key: string) =>
+    `/homeflare/v1/storage/${encodeURIComponent(app)}/object?key=${encodeURIComponent(key)}`,
+  source: (app: string) =>
+    get<{ deployment: string; source: string; files: SourceFile[] }>(
+      `/homeflare/v1/apps/${encodeURIComponent(app)}/source`,
+    ),
+  putSource: (
+    app: string,
+    files: Record<string, FileChange>,
+    opts: { fresh?: boolean; source?: "editor" | "dashboard" } = {},
+  ) =>
+    request<unknown>(
+      "PUT",
+      `/homeflare/v1/apps/${encodeURIComponent(app)}/source`,
+      { files, ...opts },
+    ),
   // app "" means every Worker.
+  // app is a Worker, "@<hostname>" for a Service, or "" for every Worker.
   metrics: (app: string, range: string) =>
-    get<Metrics>(`/homeflare/v1${app ? `/apps/${encodeURIComponent(app)}` : ""}/metrics?range=${range}`),
-  logs: (app: string, f: LogFilter) => get<LogEvent[]>(`/homeflare/v1${app ? `/apps/${encodeURIComponent(app)}` : ""}/logs${logQuery(f)}`),
-  overview: (range: string) => get<Overview>(`/homeflare/v1/overview?range=${range}`),
+    get<Metrics>(`${scope(app)}/metrics?range=${range}`),
+  logs: (app: string, f: LogFilter) =>
+    get<LogEvent[]>(`${scope(app)}/logs${logQuery(f)}`),
+  overview: (range: string) =>
+    get<Overview>(`/homeflare/v1/overview?range=${range}`),
   allBuilds: () => get<Build[]>("/homeflare/v1/builds"),
-  git: (app: string) => get<GitConfig | null>(`/homeflare/v1/apps/${encodeURIComponent(app)}/git`),
-  putGit: (app: string, body: GitInput) => request<GitConfig>("PUT", `/homeflare/v1/apps/${encodeURIComponent(app)}/git`, body),
-  deleteGit: (app: string) => request<null>("DELETE", `/homeflare/v1/apps/${encodeURIComponent(app)}/git`),
+  git: (app: string) =>
+    get<GitConfig | null>(`/homeflare/v1/apps/${encodeURIComponent(app)}/git`),
+  putGit: (app: string, body: GitInput) =>
+    request<GitConfig>(
+      "PUT",
+      `/homeflare/v1/apps/${encodeURIComponent(app)}/git`,
+      body,
+    ),
+  deleteGit: (app: string) =>
+    request<null>(
+      "DELETE",
+      `/homeflare/v1/apps/${encodeURIComponent(app)}/git`,
+    ),
   gitAccounts: () => get<GitAccount[]>("/homeflare/v1/git/accounts"),
-  addGitAccount: (body: { provider: GitProvider; base_url?: string; token: string }) =>
-    request<GitAccount>("POST", "/homeflare/v1/git/accounts", body).then((r) => r.result),
-  removeGitAccount: (id: string) => request<null>("DELETE", `/homeflare/v1/git/accounts/${id}`),
-  accountRepos: (id: string) => get<Repo[]>(`/homeflare/v1/git/accounts/${id}/repos`),
-  branches: (body: { repo: string; account_id?: string; token?: string; app?: string }) =>
-    request<{ branches: string[]; default: string }>("POST", "/homeflare/v1/git/branches", body).then((r) => r.result),
-  appAction: (app: string, action: "start" | "stop" | "restart" | "archive" | "unarchive") =>
-    request<App>("POST", `/homeflare/v1/apps/${encodeURIComponent(app)}/${action}`).then((r) => r.result),
-  deleteApp: (app: string, withData: boolean) =>
-    request<{ objects: number; warnings: string[] }>("DELETE", `/homeflare/v1/apps/${encodeURIComponent(app)}${withData ? "?data=true" : ""}`).then(
+  addGitAccount: (body: {
+    provider: GitProvider;
+    base_url?: string;
+    token: string;
+  }) =>
+    request<GitAccount>("POST", "/homeflare/v1/git/accounts", body).then(
       (r) => r.result,
     ),
-  s3Buckets: () => get<{ buckets: S3Bucket[]; endpoint: string; prefix: string }>("/homeflare/v1/s3/buckets"),
-  s3CreateBucket: (name: string) => request<S3Bucket>("POST", "/homeflare/v1/s3/buckets", { name }).then((r) => r.result),
+  removeGitAccount: (id: string) =>
+    request<null>("DELETE", `/homeflare/v1/git/accounts/${id}`),
+  accountRepos: (id: string) =>
+    get<Repo[]>(`/homeflare/v1/git/accounts/${id}/repos`),
+  branches: (body: {
+    repo: string;
+    account_id?: string;
+    token?: string;
+    app?: string;
+  }) =>
+    request<{ branches: string[]; default: string }>(
+      "POST",
+      "/homeflare/v1/git/branches",
+      body,
+    ).then((r) => r.result),
+  appAction: (
+    app: string,
+    action: "start" | "stop" | "restart" | "archive" | "unarchive",
+  ) =>
+    request<App>(
+      "POST",
+      `/homeflare/v1/apps/${encodeURIComponent(app)}/${action}`,
+    ).then((r) => r.result),
+  deleteApp: (app: string, withData: boolean) =>
+    request<{ objects: number; warnings: string[] }>(
+      "DELETE",
+      `/homeflare/v1/apps/${encodeURIComponent(app)}${withData ? "?data=true" : ""}`,
+    ).then((r) => r.result),
+  s3Buckets: () =>
+    get<{ buckets: S3Bucket[]; endpoint: string; prefix: string }>(
+      "/homeflare/v1/s3/buckets",
+    ),
+  s3CreateBucket: (name: string) =>
+    request<S3Bucket>("POST", "/homeflare/v1/s3/buckets", { name }).then(
+      (r) => r.result,
+    ),
   s3DeleteBucket: (bucket: string, force: boolean) =>
-    request<null>("DELETE", `/homeflare/v1/s3/buckets/${encodeURIComponent(bucket)}${force ? "?force=true" : ""}`),
+    request<null>(
+      "DELETE",
+      `/homeflare/v1/s3/buckets/${encodeURIComponent(bucket)}${force ? "?force=true" : ""}`,
+    ),
   s3List: (bucket: string, prefix: string, cursor?: string) =>
     get<{ listing: S3Listing; kind: S3Bucket["kind"]; app?: string }>(
       `/homeflare/v1/s3/buckets/${encodeURIComponent(bucket)}/objects?prefix=${encodeURIComponent(prefix)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
     ),
-  s3ObjectURL: (bucket: string, key: string) => `/homeflare/v1/s3/buckets/${encodeURIComponent(bucket)}/object?key=${encodeURIComponent(key)}`,
+  s3ObjectURL: (bucket: string, key: string) =>
+    `/homeflare/v1/s3/buckets/${encodeURIComponent(bucket)}/object?key=${encodeURIComponent(key)}`,
   s3Put: async (bucket: string, key: string, file: Blob) => {
-    const res = await fetch(`/homeflare/v1/s3/buckets/${encodeURIComponent(bucket)}/object?key=${encodeURIComponent(key)}`, {
-      method: "PUT",
-      credentials: "same-origin",
-      headers: { "Content-Type": file.type || "application/octet-stream" },
-      body: file,
-    });
-    const env = await res.json().catch(() => ({ success: false, errors: [{ code: 0, message: `Upload failed (${res.status})` }] }));
-    if (!res.ok || !env.success) throw new ApiError(res.status, env.errors ?? []);
+    const res = await fetch(
+      `/homeflare/v1/s3/buckets/${encodeURIComponent(bucket)}/object?key=${encodeURIComponent(key)}`,
+      {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+        body: file,
+      },
+    );
+    const env = await res
+      .json()
+      .catch(() => ({
+        success: false,
+        errors: [{ code: 0, message: `Upload failed (${res.status})` }],
+      }));
+    if (!res.ok || !env.success)
+      throw new ApiError(res.status, env.errors ?? []);
   },
   s3Delete: (bucket: string, q: { key?: string; prefix?: string }) =>
     request<{ deleted: number }>(
@@ -446,43 +763,108 @@ export const api = {
       `/homeflare/v1/s3/buckets/${encodeURIComponent(bucket)}/object?${q.prefix ? `prefix=${encodeURIComponent(q.prefix)}` : `key=${encodeURIComponent(q.key ?? "")}`}`,
     ).then((r) => r.result),
   s3Keys: () => get<S3Key[]>("/homeflare/v1/s3/keys"),
-  s3CreateKey: (body: { name: string; description?: string; buckets: string[]; read_only: boolean; expires_in_days?: number }) =>
-    request<{ key: S3Key; secret_key: string }>("POST", "/homeflare/v1/s3/keys", body).then((r) => r.result),
-  s3DeleteKey: (key: string) => request<null>("DELETE", `/homeflare/v1/s3/keys/${encodeURIComponent(key)}`),
-  services: () => get<{ services: ServiceHost[]; tunnel: boolean; domain: string }>("/homeflare/v1/services"),
+  s3CreateKey: (body: {
+    name: string;
+    description?: string;
+    buckets: string[];
+    read_only: boolean;
+    expires_in_days?: number;
+  }) =>
+    request<{ key: S3Key; secret_key: string }>(
+      "POST",
+      "/homeflare/v1/s3/keys",
+      body,
+    ).then((r) => r.result),
+  s3DeleteKey: (key: string) =>
+    request<null>("DELETE", `/homeflare/v1/s3/keys/${encodeURIComponent(key)}`),
+  services: () =>
+    get<{ services: ServiceHost[]; tunnel: boolean; domain: string }>(
+      "/homeflare/v1/services",
+    ),
   serviceCandidates: () => get<Candidates>("/homeflare/v1/services/candidates"),
   putService: (name: string, body: ServiceInput) =>
-    request<ServiceHost>("PUT", `/homeflare/v1/services/${encodeURIComponent(name)}`, body).then((r) => r.result),
-  deleteService: (name: string) => request<null>("DELETE", `/homeflare/v1/services/${encodeURIComponent(name)}`),
-  rules: () => get<{ rules: Rule[]; hosts: string[]; workers: string[] }>("/homeflare/v1/rules"),
+    request<ServiceHost>(
+      "PUT",
+      `/homeflare/v1/services/${encodeURIComponent(name)}`,
+      body,
+    ).then((r) => r.result),
+  deleteService: (name: string) =>
+    request<null>(
+      "DELETE",
+      `/homeflare/v1/services/${encodeURIComponent(name)}`,
+    ),
+  rules: () =>
+    get<{ rules: Rule[]; hosts: string[]; workers: string[] }>(
+      "/homeflare/v1/rules",
+    ),
   putRule: (id: string | undefined, body: RuleInput) =>
-    request<Rule>(id ? "PUT" : "POST", id ? `/homeflare/v1/rules/${id}` : "/homeflare/v1/rules", body).then((r) => r.result),
-  deleteRule: (id: string) => request<null>("DELETE", `/homeflare/v1/rules/${id}`),
-  moveRule: (id: string, up: boolean) => request<Rule[]>("POST", `/homeflare/v1/rules/${id}/move`, { up }),
-  webhookSettings: () => get<WebhookSettings>("/homeflare/v1/settings/webhooks"),
+    request<Rule>(
+      id ? "PUT" : "POST",
+      id ? `/homeflare/v1/rules/${id}` : "/homeflare/v1/rules",
+      body,
+    ).then((r) => r.result),
+  deleteRule: (id: string) =>
+    request<null>("DELETE", `/homeflare/v1/rules/${id}`),
+  moveRule: (id: string, up: boolean) =>
+    request<Rule[]>("POST", `/homeflare/v1/rules/${id}/move`, { up }),
+  webhookSettings: () =>
+    get<WebhookSettings>("/homeflare/v1/settings/webhooks"),
   putWebhookSettings: (body: { enabled: boolean; hostname: string }) =>
-    request<WebhookSettings>("PUT", "/homeflare/v1/settings/webhooks", body).then((r) => r.result),
-  setupHook: (app: string) => request<GitConfig>("POST", `/homeflare/v1/apps/${encodeURIComponent(app)}/git/hook`).then((r) => r.result),
-  removeHook: (app: string) => request<null>("DELETE", `/homeflare/v1/apps/${encodeURIComponent(app)}/git/hook`),
-  builds: (app: string) => get<Build[]>(`/homeflare/v1/apps/${encodeURIComponent(app)}/builds`),
-  startBuild: (app: string) => request<Build>("POST", `/homeflare/v1/apps/${encodeURIComponent(app)}/builds`),
-  cancelBuild: (app: string, id: string) => request<null>("POST", `/homeflare/v1/apps/${encodeURIComponent(app)}/builds/${id}/cancel`),
+    request<WebhookSettings>(
+      "PUT",
+      "/homeflare/v1/settings/webhooks",
+      body,
+    ).then((r) => r.result),
+  setupHook: (app: string) =>
+    request<GitConfig>(
+      "POST",
+      `/homeflare/v1/apps/${encodeURIComponent(app)}/git/hook`,
+    ).then((r) => r.result),
+  removeHook: (app: string) =>
+    request<null>(
+      "DELETE",
+      `/homeflare/v1/apps/${encodeURIComponent(app)}/git/hook`,
+    ),
+  builds: (app: string) =>
+    get<Build[]>(`/homeflare/v1/apps/${encodeURIComponent(app)}/builds`),
+  startBuild: (app: string) =>
+    request<Build>(
+      "POST",
+      `/homeflare/v1/apps/${encodeURIComponent(app)}/builds`,
+    ),
+  cancelBuild: (app: string, id: string) =>
+    request<null>(
+      "POST",
+      `/homeflare/v1/apps/${encodeURIComponent(app)}/builds/${id}/cancel`,
+    ),
   buildLogURL: (app: string, id: string, follow = false) =>
     `/homeflare/v1/apps/${encodeURIComponent(app)}/builds/${id}/log${follow ? "?follow=1" : ""}`,
-  liveLogsURL: (app: string, f: LogFilter) => `/homeflare/v1${app ? `/apps/${encodeURIComponent(app)}` : ""}/logs/live${logQuery(f)}`,
+  liveLogsURL: (app: string, f: LogFilter) =>
+    `${scope(app)}/logs/live${logQuery(f)}`,
 
   putVar: (app: string, name: string, type: Var["type"], value: unknown) =>
-    request<Record<string, never>>("PUT", `/homeflare/v1/apps/${encodeURIComponent(app)}/vars/${encodeURIComponent(name)}`, { type, value }),
+    request<Record<string, never>>(
+      "PUT",
+      `/homeflare/v1/apps/${encodeURIComponent(app)}/vars/${encodeURIComponent(name)}`,
+      { type, value },
+    ),
   deleteVar: (app: string, name: string) =>
-    request<Record<string, never>>("DELETE", `/homeflare/v1/apps/${encodeURIComponent(app)}/vars/${encodeURIComponent(name)}`),
+    request<Record<string, never>>(
+      "DELETE",
+      `/homeflare/v1/apps/${encodeURIComponent(app)}/vars/${encodeURIComponent(name)}`,
+    ),
 
   tokens: () => get<Token[]>("/client/v4/user/tokens"),
-  permissionGroups: () => get<PermissionGroup[]>("/client/v4/user/tokens/permission_groups"),
+  permissionGroups: () =>
+    get<PermissionGroup[]>("/client/v4/user/tokens/permission_groups"),
   createToken: (name: string, groupIds: string[], expiresOn?: string) =>
     request<Token>("POST", "/client/v4/user/tokens", {
       name,
-      policies: [{ effect: "allow", permission_groups: groupIds.map((id) => ({ id })) }],
+      policies: [
+        { effect: "allow", permission_groups: groupIds.map((id) => ({ id })) },
+      ],
       expires_on: expiresOn || undefined,
     }).then((r) => r.result),
-  deleteToken: (id: string) => request<{ id: string }>("DELETE", `/client/v4/user/tokens/${id}`),
+  deleteToken: (id: string) =>
+    request<{ id: string }>("DELETE", `/client/v4/user/tokens/${id}`),
 };

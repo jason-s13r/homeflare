@@ -15,6 +15,7 @@ const sections: [RegExp, string, (m: RegExpMatchArray) => string][] = [
   [/^\/durable-objects$/, "Compute", () => "Durable Objects"],
   [/^\/logs$/, "Observability", () => "Logs"],
   [/^\/analytics$/, "Observability", () => "Analytics"],
+  [/^\/services\/([^/]+)$/, "Services", (m) => decodeURIComponent(m[1])],
   [/^\/services$/, "Networking", () => "Services"],
   [/^\/routes$/, "Networking", () => "Routes"],
   [/^\/d1\/([^/]+)$/, "D1", (m) => decodeURIComponent(m[1])],

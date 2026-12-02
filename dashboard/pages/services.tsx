@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearch } from "wouter";
+import { Link, useSearch } from "wouter";
 import {
   Badge,
   Banner,
@@ -12,8 +12,11 @@ import {
   Loader,
   Select,
   Table,
+  Breadcrumbs,
+  Tabs,
 } from "@cloudflare/kumo";
 import {
+  ArrowSquareOutIcon,
   GlobeIcon,
   HouseIcon,
   PencilSimpleIcon,
@@ -25,6 +28,8 @@ import {
 import { api, type Candidates, type Exposure, type ServiceHost } from "../api";
 import { notifyError, toasts, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
+import { LogsTab } from "./worker-logs";
+import { MetricsTab } from "./worker-metrics";
 
 // Services: hostnames for things that aren't Workers.
 export function ServicesPage() {
@@ -87,13 +92,20 @@ export function ServicesPage() {
               {data.data.services.map((s) => (
                 <Table.Row key={s.name}>
                   <Table.Cell>
+                    <Link
+                      href={`/services/${s.name}`}
+                      className="font-mono text-sm text-kumo-link hover:underline"
+                    >
+                      {s.name}
+                    </Link>
                     <a
                       href={`https://${s.name}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="font-mono text-sm text-kumo-link hover:underline"
+                      aria-label={`Open ${s.name}`}
+                      className="ml-1.5 inline-block align-middle text-kumo-subtle hover:text-kumo-link"
                     >
-                      {s.name}
+                      <ArrowSquareOutIcon />
                     </a>
                     {s.description && (
                       <div className="text-xs text-kumo-subtle">
@@ -514,5 +526,75 @@ function Candidates({
         </div>
       )}
     </div>
+  );
+}
+
+// ServicePage: one service's metrics and logs, from Caddy's access log.
+export function ServicePage({ name }: { name: string }) {
+  const data = useLoad(api.services);
+  const [tab, setTab] = useState(
+    () => new URLSearchParams(location.search).get("tab") ?? "metrics",
+  );
+  const [editing, setEditing] = useState(false);
+  const s = data.data?.services.find((x) => x.name === name);
+  if (data.error) return <Banner variant="error">{data.error.message}</Banner>;
+  if (!data.data) return <Loader />;
+  if (!s)
+    return <Banner variant="error">There's no service called {name}.</Banner>;
+  return (
+    <>
+      <PageHeader
+        above={
+          <Breadcrumbs>
+            <Breadcrumbs.Link href="/services">Services</Breadcrumbs.Link>
+            <Breadcrumbs.Separator />
+            <Breadcrumbs.Current>{s.name}</Breadcrumbs.Current>
+          </Breadcrumbs>
+        }
+        title={<span className="font-mono">{s.name}</span>}
+        description={
+          <>
+            Goes to{" "}
+            <code>{(s.upstream_tls ? "https://" : "") + s.upstream}</code>
+            {s.description ? ` · ${s.description}` : ""}
+          </>
+        }
+        actions={
+          <div className="flex gap-2">
+            <a href={`https://${s.name}`} target="_blank" rel="noreferrer">
+              <Button icon={ArrowSquareOutIcon}>Open</Button>
+            </a>
+            <Button icon={PencilSimpleIcon} onClick={() => setEditing(true)}>
+              Edit
+            </Button>
+          </div>
+        }
+      />
+      <Tabs
+        variant="underline"
+        value={tab}
+        onValueChange={(v) => setTab(String(v))}
+        tabs={[
+          { value: "metrics", label: "Metrics" },
+          { value: "logs", label: "Logs" },
+        ]}
+      />
+      <div className="mt-4">
+        {tab === "metrics" && <MetricsTab service={s.name} />}
+        {tab === "logs" && <LogsTab service={s.name} />}
+      </div>
+      {editing && (
+        <ServiceDialog
+          service={s}
+          domain={data.data.domain}
+          tunnel={data.data.tunnel}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            data.reload();
+          }}
+        />
+      )}
+    </>
   );
 }

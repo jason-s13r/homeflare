@@ -1,20 +1,59 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Badge, Banner, Button, Empty, Input, Loader, Select, Switch } from "@cloudflare/kumo";
-import { ArrowClockwiseIcon, CaretDownIcon, CaretRightIcon, ListMagnifyingGlassIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  Badge,
+  Banner,
+  Button,
+  Empty,
+  Input,
+  Loader,
+  Select,
+  Switch,
+} from "@cloudflare/kumo";
+import {
+  ArrowClockwiseIcon,
+  CaretDownIcon,
+  CaretRightIcon,
+  ListMagnifyingGlassIcon,
+  MagnifyingGlassIcon,
+} from "@phosphor-icons/react";
 import { api, type App, type LogEvent, type LogFilter } from "../api";
 import { notifyError } from "../lib";
 import { Section } from "./worker";
 
 const outcomes = { all: "All outcomes", ok: "OK", exception: "Errors" };
-const levels = { all: "All levels", error: "Errors", warn: "Warnings and up", log: "Logs and up" };
-const levelSets: Record<string, string[]> = { error: ["error"], warn: ["warn", "error"], log: ["log", "warn", "error"] };
+const levels = {
+  all: "All levels",
+  error: "Errors",
+  warn: "Warnings and up",
+  log: "Logs and up",
+};
+const levelSets: Record<string, string[]> = {
+  error: ["error"],
+  warn: ["warn", "error"],
+  log: ["log", "warn", "error"],
+};
 const PAGE = 50;
 const MAX_LIVE = 500;
 
 // LogsTab shows one Worker's logs, or every Worker's without app.
-export function LogsTab({ app, apps }: { app?: App; apps?: string[] }) {
+export function LogsTab({
+  app,
+  apps,
+  service,
+}: {
+  app?: App;
+  apps?: string[];
+  service?: string;
+}) {
   const [worker, setWorker] = useState("all");
-  const name = app?.name ?? "";
+  const name = service ? `@${service}` : (app?.name ?? "");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [outcome, setOutcome] = useState("all");
@@ -27,7 +66,7 @@ export function LogsTab({ app, apps }: { app?: App; apps?: string[] }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
 
   const filter: LogFilter = {
-    apps: !app && worker !== "all" ? worker : undefined,
+    apps: !app && !service && worker !== "all" ? worker : undefined,
     q: search || undefined,
     outcome: outcome === "all" ? undefined : outcome,
     level: level === "all" ? undefined : levelSets[level].join(","),
@@ -96,20 +135,30 @@ export function LogsTab({ app, apps }: { app?: App; apps?: string[] }) {
     <Section
       title="Logs"
       description={
-        app
-          ? "Requests, cron runs and alarms, with their console output and exceptions. The same events stream to wrangler tail."
-          : "Every Worker's requests, cron runs and alarms, newest first."
+        service
+          ? "Requests to this service, from Caddy's access log."
+          : app
+            ? "Requests, cron runs and alarms, with their console output and exceptions. The same events stream to wrangler tail."
+            : "Every Worker's requests, cron runs and alarms, newest first."
       }
       actions={
         <div className="flex items-center gap-3">
           <Switch label="Live" checked={live} onCheckedChange={setLive} />
-          <Button size="sm" icon={ArrowClockwiseIcon} onClick={() => load()} loading={loading && !live}>
+          <Button
+            size="sm"
+            icon={ArrowClockwiseIcon}
+            onClick={() => load()}
+            loading={loading && !live}
+          >
             Refresh
           </Button>
         </div>
       }
     >
-      <form onSubmit={submit} className="flex flex-wrap items-center gap-2 border-b border-kumo-line px-4 py-3">
+      <form
+        onSubmit={submit}
+        className="flex flex-wrap items-center gap-2 border-b border-kumo-line px-4 py-3"
+      >
         <div className="min-w-full flex-1 sm:min-w-64">
           <Input
             className="w-full"
@@ -120,30 +169,43 @@ export function LogsTab({ app, apps }: { app?: App; apps?: string[] }) {
             onBlur={() => setSearch(query.trim())}
           />
         </div>
-        <Button type="submit" variant="secondary" shape="square" icon={MagnifyingGlassIcon} aria-label="Search" />
-        {!app && apps && (
+        <Button
+          type="submit"
+          variant="secondary"
+          shape="square"
+          icon={MagnifyingGlassIcon}
+          aria-label="Search"
+        />
+        {!app && !service && apps && (
           <Select
             aria-label="Worker"
             className="w-44"
-            items={{ all: "All Workers", ...Object.fromEntries(apps.map((a) => [a, a])) }}
+            items={{
+              all: "All Workers",
+              ...Object.fromEntries(apps.map((a) => [a, a])),
+            }}
             value={worker}
             onValueChange={(v) => setWorker(String(v))}
           />
         )}
-        <Select
-          aria-label="Outcome"
-          className="w-40"
-          items={outcomes}
-          value={outcome}
-          onValueChange={(v) => setOutcome(String(v))}
-        />
-        <Select
-          aria-label="Level"
-          className="w-44"
-          items={levels}
-          value={level}
-          onValueChange={(v) => setLevel(String(v))}
-        />
+        {!service && (
+          <>
+            <Select
+              aria-label="Outcome"
+              className="w-40"
+              items={outcomes}
+              value={outcome}
+              onValueChange={(v) => setOutcome(String(v))}
+            />
+            <Select
+              aria-label="Level"
+              className="w-44"
+              items={levels}
+              value={level}
+              onValueChange={(v) => setLevel(String(v))}
+            />
+          </>
+        )}
       </form>
       {error && <Banner variant="error">{error}</Banner>}
       {events.length === 0 ? (
@@ -154,8 +216,17 @@ export function LogsTab({ app, apps }: { app?: App; apps?: string[] }) {
         ) : (
           <Empty
             size="sm"
-            icon={<ListMagnifyingGlassIcon size={32} className="text-kumo-inactive" />}
-            title={search || outcome !== "all" || level !== "all" ? "No matching events" : "No logs yet"}
+            icon={
+              <ListMagnifyingGlassIcon
+                size={32}
+                className="text-kumo-inactive"
+              />
+            }
+            title={
+              search || outcome !== "all" || level !== "all"
+                ? "No matching events"
+                : "No logs yet"
+            }
             description={
               live
                 ? "Waiting for requests…"
@@ -167,7 +238,12 @@ export function LogsTab({ app, apps }: { app?: App; apps?: string[] }) {
         <div className="divide-y divide-kumo-line">
           {events.map((ev) => (
             <Fragment key={ev.id}>
-              <EventRow ev={ev} showApp={!app} open={open.has(ev.id)} onToggle={() => toggle(ev.id)} />
+              <EventRow
+                ev={ev}
+                showApp={!app && !service}
+                open={open.has(ev.id)}
+                onToggle={() => toggle(ev.id)}
+              />
               {open.has(ev.id) && <EventDetail ev={ev} />}
             </Fragment>
           ))}
@@ -175,7 +251,11 @@ export function LogsTab({ app, apps }: { app?: App; apps?: string[] }) {
       )}
       {more && !live && (
         <div className="flex justify-center border-t border-kumo-line p-3">
-          <Button size="sm" loading={loading} onClick={() => load(events[events.length - 1]?.timestamp)}>
+          <Button
+            size="sm"
+            loading={loading}
+            onClick={() => load(events[events.length - 1]?.timestamp)}
+          >
             Load older
           </Button>
         </div>
@@ -204,7 +284,12 @@ function duration(ms: number) {
 function StatusBadge({ ev }: { ev: LogEvent }) {
   if (ev.outcome === "exception") return <Badge variant="red">Error</Badge>;
   const status = ev.response?.status;
-  if (status === undefined) return <Badge variant="outline">{ev.outcome === "unknown" ? "No answer" : "OK"}</Badge>;
+  if (status === undefined)
+    return (
+      <Badge variant="outline">
+        {ev.outcome === "unknown" ? "No answer" : "OK"}
+      </Badge>
+    );
   const variant = status >= 500 ? "red" : status >= 400 ? "orange" : "green";
   return <Badge variant={variant}>{status}</Badge>;
 }
@@ -220,19 +305,50 @@ function summary(ev: LogEvent) {
     }
     return (
       <>
-        <span className="font-semibold">{ev.request.method}</span> <span className="break-all">{path}</span>
+        <span className="font-semibold">{ev.request.method}</span>{" "}
+        <span className="break-all">{path}</span>
       </>
     );
   }
-  if (ev.type === "scheduled") return <>Cron {ev.cron && <code className="font-mono">{ev.cron}</code>}</>;
-  if (ev.type === "alarm") return <>Alarm {ev.cell && <span className="text-kumo-subtle">{ev.cell.split(":")[0]}</span>}</>;
-  if (ev.type === "startup") return <>Startup {ev.cell && <span className="text-kumo-subtle">{ev.cell.split(":")[0]}</span>}</>;
+  if (ev.type === "scheduled")
+    return <>Cron {ev.cron && <code className="font-mono">{ev.cron}</code>}</>;
+  if (ev.type === "alarm")
+    return (
+      <>
+        Alarm{" "}
+        {ev.cell && (
+          <span className="text-kumo-subtle">{ev.cell.split(":")[0]}</span>
+        )}
+      </>
+    );
+  if (ev.type === "startup")
+    return (
+      <>
+        Startup{" "}
+        {ev.cell && (
+          <span className="text-kumo-subtle">{ev.cell.split(":")[0]}</span>
+        )}
+      </>
+    );
   return <>{ev.type}</>;
 }
 
-function EventRow({ ev, open, onToggle, showApp }: { ev: LogEvent; open: boolean; onToggle: () => void; showApp?: boolean }) {
-  const errors = ev.logs.filter((l) => l.level === "error").length + ev.exceptions.length;
-  const first = ev.exceptions[0] ? `${ev.exceptions[0].name}: ${ev.exceptions[0].message}` : ev.logs[0]?.message;
+function EventRow({
+  ev,
+  open,
+  onToggle,
+  showApp,
+}: {
+  ev: LogEvent;
+  open: boolean;
+  onToggle: () => void;
+  showApp?: boolean;
+}) {
+  const errors =
+    ev.logs.filter((l) => l.level === "error").length + ev.exceptions.length;
+  const first = ev.exceptions[0]
+    ? `${ev.exceptions[0].name}: ${ev.exceptions[0].message}`
+    : ev.logs[0]?.message;
   return (
     <button
       type="button"
@@ -240,25 +356,42 @@ function EventRow({ ev, open, onToggle, showApp }: { ev: LogEvent; open: boolean
       aria-expanded={open}
       className="grid w-full grid-cols-[1rem_auto_1fr] items-start gap-x-3 gap-y-1 px-4 py-2.5 text-left text-sm hover:bg-kumo-tint md:grid-cols-[1rem_9.5rem_5.5rem_1fr_auto]"
     >
-      <span className="pt-0.5 text-kumo-subtle">{open ? <CaretDownIcon /> : <CaretRightIcon />}</span>
-      <span className="font-mono text-xs text-kumo-subtle tabular-nums leading-5">{time(ev.timestamp)}</span>
+      <span className="pt-0.5 text-kumo-subtle">
+        {open ? <CaretDownIcon /> : <CaretRightIcon />}
+      </span>
+      <span className="font-mono text-xs text-kumo-subtle tabular-nums leading-5">
+        {time(ev.timestamp)}
+      </span>
       <span className="justify-self-end md:justify-self-start">
         <StatusBadge ev={ev} />
       </span>
       <span className="col-span-2 col-start-2 min-w-0 md:col-span-1 md:col-start-auto">
         <span className="block">
-          {showApp && <span className="mr-2 rounded bg-kumo-tint px-1.5 py-0.5 font-mono text-xs">{ev.app}</span>}
+          {showApp && (
+            <span className="mr-2 rounded bg-kumo-tint px-1.5 py-0.5 font-mono text-xs">
+              {ev.app}
+            </span>
+          )}
           {summary(ev)}
         </span>
         {first && !open && (
-          <span className={`block truncate font-mono text-xs ${ev.exceptions.length ? "text-kumo-danger" : "text-kumo-subtle"}`}>{first}</span>
+          <span
+            className={`block truncate font-mono text-xs ${ev.exceptions.length ? "text-kumo-danger" : "text-kumo-subtle"}`}
+          >
+            {first}
+          </span>
         )}
       </span>
       <span className="col-span-2 col-start-2 flex items-center gap-2 whitespace-nowrap text-xs text-kumo-subtle tabular-nums md:col-span-1 md:col-start-auto">
         {ev.logs.length > 0 && (
           <span>
             {ev.logs.length} log{ev.logs.length === 1 ? "" : "s"}
-            {errors > 0 && <span className="text-kumo-danger"> · {errors} error{errors === 1 ? "" : "s"}</span>}
+            {errors > 0 && (
+              <span className="text-kumo-danger">
+                {" "}
+                · {errors} error{errors === 1 ? "" : "s"}
+              </span>
+            )}
           </span>
         )}
         <span>{duration(ev.duration_ms)}</span>
@@ -278,7 +411,10 @@ function EventDetail({ ev }: { ev: LogEvent }) {
   return (
     <div className="bg-kumo-tint px-4 py-3 text-sm md:pl-11">
       {ev.exceptions.map((x, i) => (
-        <pre key={i} className="mb-3 whitespace-pre-wrap rounded-md border border-kumo-danger/40 bg-kumo-base p-3 font-mono text-xs text-kumo-danger">
+        <pre
+          key={i}
+          className="mb-3 whitespace-pre-wrap rounded-md border border-kumo-danger/40 bg-kumo-base p-3 font-mono text-xs text-kumo-danger"
+        >
           {x.name}: {x.message}
           {x.stack && "\n" + x.stack}
         </pre>
@@ -286,13 +422,16 @@ function EventDetail({ ev }: { ev: LogEvent }) {
       {ev.logs.length > 0 ? (
         <div className="mb-3 overflow-x-auto rounded-md border border-kumo-line bg-kumo-base font-mono text-xs">
           {ev.logs.map((l, i) => (
-            <div key={i} className={`grid grid-cols-[3.5rem_1fr] gap-3 px-3 py-1 ${levelClass[l.level] ?? ""}`}>
+            <div
+              key={i}
+              className={`grid grid-cols-[3.5rem_1fr] gap-3 px-3 py-1 ${levelClass[l.level] ?? ""}`}
+            >
               <span className="uppercase opacity-70">{l.level}</span>
               <span className="whitespace-pre-wrap break-all">{l.message}</span>
             </div>
           ))}
         </div>
-      ) : (
+      ) : ev.app.startsWith("@") ? null : (
         <p className="mb-3 text-kumo-subtle">No console output.</p>
       )}
       <dl className="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-1 text-xs md:grid-cols-[8rem_1fr]">
@@ -309,7 +448,9 @@ function EventDetail({ ev }: { ev: LogEvent }) {
             {ev.request.headers?.["user-agent"] && (
               <>
                 <dt className="text-kumo-subtle">User agent</dt>
-                <dd className="break-all">{ev.request.headers["user-agent"]}</dd>
+                <dd className="break-all">
+                  {ev.request.headers["user-agent"]}
+                </dd>
               </>
             )}
           </>

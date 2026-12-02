@@ -70,7 +70,7 @@ func TestServicesAndRulesSnippets(t *testing.T) {
 	sites, _ := os.ReadFile(filepath.Join(dir, "sites.caddy"))
 	public, _ := os.ReadFile(filepath.Join(dir, "public.caddy"))
 	rf, _ := os.ReadFile(filepath.Join(dir, "rules.caddy"))
-	if strings.Contains(string(sites), "worker_logs") || !strings.Contains(string(sites), "Service not reachable") {
+	if !strings.Contains(string(sites), "jelly.example.com {\n\timport worker_logs") || !strings.Contains(string(sites), "Service not reachable") {
 		t.Errorf("service site:\n%s", sites)
 	}
 	if !strings.Contains(string(public), "transport http {\n\t\t\ttls\n\t\t\ttls_insecure_skip_verify") {

@@ -354,7 +354,14 @@ func (s *Service) store(events []Event) {
 	}
 }
 
+// validApp accepts a Worker name, or ServicePrefix plus a Service hostname.
+// Either is used as a directory name, so neither may contain a path
+// separator or "..".
 func validApp(app string) bool {
+	if host, ok := strings.CutPrefix(app, ServicePrefix); ok {
+		return host != "" && !strings.ContainsAny(host, `/\`) && !strings.Contains(host, "..") &&
+			host[0] != '.' && len(host) <= 253
+	}
 	return app != "" && !strings.ContainsAny(app, `/\.`) && len(app) <= 63
 }
 

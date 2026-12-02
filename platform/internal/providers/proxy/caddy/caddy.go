@@ -91,9 +91,8 @@ func (c *Caddy) Apply(ctx context.Context, routes []proxy.Route, rules []proxy.R
 			continue
 		}
 		fmt.Fprintf(&sites, "\n%s {\n", r.Host)
-		if !r.Service {
-			sites.WriteString("\timport worker_logs\n")
-		}
+		// Access logs feed Logs and Metrics for Workers and Services alike.
+		sites.WriteString("\timport worker_logs\n")
 		sites.WriteString("\timport /etc/caddy/edge/rules*.caddy\n")
 		sites.WriteString(proxyBlock("\t", "", r.Upstream, r.UpstreamTLS, r.TLSInsecure))
 		if r.Service {
