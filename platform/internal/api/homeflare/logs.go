@@ -17,6 +17,7 @@ import (
 func registerLogs(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/logs", d.Require(auth.WorkersScriptsRead, h.queryLogs))
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/logs/live", d.Require(auth.WorkersScriptsRead, h.liveLogs))
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/metrics", d.Require(auth.WorkersScriptsRead, h.metrics))
 }
 
 // logFilter reads ?q=&outcome=a,b&level=a,b&type=a,b&method=GET.
@@ -107,4 +108,28 @@ func (h *handlers) liveLogs(w http.ResponseWriter, r *http.Request, _ auth.Princ
 			_ = rc.Flush()
 		}
 	}
+}
+
+var metricRanges = map[string][2]time.Duration{
+	"1h":  {time.Hour, 2 * time.Minute},
+	"24h": {24 * time.Hour, 30 * time.Minute},
+	"7d":  {7 * 24 * time.Hour, 4 * time.Hour},
+}
+
+// metrics: GET /apps/{app}/metrics?range=1h|24h|7d
+func (h *handlers) metrics(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	app, ok := h.logsApp(w, r)
+	if !ok {
+		return
+	}
+	rg, ok := metricRanges[r.URL.Query().Get("range")]
+	if !ok {
+		rg = metricRanges["24h"]
+	}
+	m, err := h.d.Telemetry.Metrics(app, rg[0], rg[1])
+	if err != nil {
+		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, m)
 }

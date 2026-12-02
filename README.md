@@ -59,6 +59,12 @@ The redirect applies to traffic from other devices. For the Homeflare machine it
 
 To start Homeflare at boot without logging in: `loginctl enable-linger $USER`.
 
+### Visitors' IP addresses
+
+Workers get the visitor's address in `CF-Connecting-IP` and `X-Real-IP`, as on Cloudflare, and the Logs tab shows it.
+- **Tunnel traffic:** Caddy takes the address Cloudflare sends from cloudflared and trusts it from there only, so other clients can't set their own.
+- **Direct traffic (LAN, Tailscale):** rootless Podman's default port forwarder replaces the address with the pod's own. Set `HOMEFLARE_PORT_FORWARDER=pasta` and re-run `install.sh` to switch it to pasta, which keeps it. This uses Podman's `rootless_port_forwarder` option, which is new and marked experimental. It applies to all of your rootless containers, and takes effect once they've all stopped (or after a reboot).
+
 ### DNS for the default domain
 
 Point `*.<HOMEFLARE_DOMAIN>` at the machine running Caddy. The simplest option is a grey-cloud (DNS only) wildcard A record in Cloudflare pointing to its LAN IP: every device on your network resolves it with no local DNS server, and it stays unreachable from outside. If it doesn't resolve at home, allow-list the domain in your router's DNS-rebinding protection.

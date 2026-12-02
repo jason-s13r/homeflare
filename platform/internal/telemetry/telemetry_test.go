@@ -232,3 +232,31 @@ func TestTailWebSocket(t *testing.T) {
 		t.Fatalf("message: %s", msg)
 	}
 }
+
+func TestMetrics(t *testing.T) {
+	s, c := newTestService(t)
+	now := c.t.UnixMilli()
+	ev := func(ago time.Duration, status int, outcome string, ms float64) Event {
+		return Event{ID: randomHex(4), App: "a", Type: "fetch", Outcome: outcome, Timestamp: now - ago.Milliseconds(),
+			Request: &Request{Method: "GET"}, Response: &Response{Status: status}, DurationMs: ms}
+	}
+	s.store([]Event{
+		ev(30*time.Minute, 200, "ok", 5), ev(30*time.Minute, 404, "ok", 1), ev(10*time.Minute, 500, "exception", 50),
+		ev(90*time.Minute, 200, "ok", 3), // previous hour
+		{ID: "c", App: "a", Type: "scheduled", Outcome: "ok", Timestamp: now - 5*time.Minute.Milliseconds()},
+	})
+	m, err := s.Metrics("a", time.Hour, 10*time.Minute)
+	if err != nil || len(m.Buckets) != 6 {
+		t.Fatalf("%+v %v", m, err)
+	}
+	if m.Totals.Requests != 3 || m.Totals.Errors != 1 || m.Totals.Scheduled != 1 || m.Totals.Status5xx != 1 || m.Previous.Requests != 1 {
+		t.Fatalf("totals %+v previous %+v", m.Totals, m.Previous)
+	}
+	b := m.Buckets[3] // 30-20 minutes ago
+	if b.Status2xx != 1 || b.Status4xx != 1 || b.P99Ms != 1 && b.P99Ms != 5 {
+		t.Fatalf("bucket %+v", b)
+	}
+	if m.Totals.P50Ms != 5 {
+		t.Fatalf("p50 %v", m.Totals.P50Ms)
+	}
+}

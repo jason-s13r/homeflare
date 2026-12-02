@@ -223,6 +223,47 @@ type appView struct {
 	Vars        []deploy.VarInfo   `json:"vars"`
 	Domains     []store.Hostname   `json:"domains"`
 	Runtime     *runtime.AppStatus `json:"runtime,omitempty"`
+	Bindings    []bindingView      `json:"bindings"`
+}
+
+// bindingView is one of the Worker's bindings, as the Overview lists them.
+type bindingView struct {
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	Target string `json:"target,omitempty"` // the database, bucket, namespace or class it points at
+}
+
+func bindingViews(st store.State, a store.App) []bindingView {
+	out := []bindingView{}
+	for _, b := range a.Bindings {
+		str := func(k string) string { s, _ := b[k].(string); return s }
+		v := bindingView{Name: str("name"), Type: str("type")}
+		switch v.Type {
+		case "plain_text", "json", "secret_text", "inherit":
+			continue // shown under Variables and Secrets
+		case "d1":
+			v.Target = str("id")
+			if db := st.FindD1(v.Target); db != nil {
+				v.Target = db.Name
+			}
+		case "r2_bucket":
+			v.Target = str("bucket_name")
+		case "kv_namespace":
+			v.Target = str("namespace_id")
+			if ns := st.FindKV(v.Target); ns != nil {
+				v.Target = ns.Title
+			}
+		case "durable_object_namespace":
+			v.Target = str("class_name")
+		case "queue":
+			v.Target = str("queue_name")
+		case "workflow":
+			v.Target = str("workflow_name")
+		}
+		out = append(out, v)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Type+out[i].Name < out[j].Type+out[j].Name })
+	return out
 }
 
 func (h *handlers) appView(r *http.Request, a store.App) appView {
@@ -232,6 +273,7 @@ func (h *handlers) appView(r *http.Request, a store.App) appView {
 		Deployments: a.Deployments, Secrets: []string{}, Domains: h.domains(a.Name),
 		Vars: deploy.ListVars(a),
 	}
+	h.d.Store.View(func(st store.State) { v.Bindings = bindingViews(st, a) })
 	if v.Deployments == nil {
 		v.Deployments = []store.Deployment{}
 	}
