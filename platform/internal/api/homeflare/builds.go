@@ -1,0 +1,311 @@
+package homeflare
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/jason-s13r/homeflare/platform/internal/api"
+	"github.com/jason-s13r/homeflare/platform/internal/auth"
+	"github.com/jason-s13r/homeflare/platform/internal/builds"
+	"github.com/jason-s13r/homeflare/platform/internal/deploy"
+	"github.com/jason-s13r/homeflare/platform/internal/store"
+)
+
+// Git deploys: a Worker's repository settings, its builds and their logs,
+// and the push webhook.
+
+func registerBuilds(mux *http.ServeMux, d *api.Deps, h *handlers) {
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/git", d.Require(auth.WorkersScriptsEdit, h.getGit))
+	mux.HandleFunc("PUT "+prefix+"/apps/{app}/git", d.Require(auth.WorkersScriptsEdit, h.putGit))
+	mux.HandleFunc("DELETE "+prefix+"/apps/{app}/git", d.Require(auth.WorkersScriptsEdit, h.deleteGit))
+	mux.HandleFunc("POST "+prefix+"/apps/{app}/git/webhook", h.webhook)
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/builds", d.Require(auth.WorkersScriptsRead, h.listBuilds))
+	mux.HandleFunc("POST "+prefix+"/apps/{app}/builds", d.Require(auth.WorkersScriptsEdit, h.startBuild))
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/builds/{id}", d.Require(auth.WorkersScriptsRead, h.getBuild))
+	mux.HandleFunc("POST "+prefix+"/apps/{app}/builds/{id}/cancel", d.Require(auth.WorkersScriptsEdit, h.cancelBuild))
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/builds/{id}/log", d.Require(auth.WorkersScriptsRead, h.buildLog))
+}
+
+func (h *handlers) builds(w http.ResponseWriter) *builds.Service {
+	if h.d.Builds == nil {
+		api.Fail(w, http.StatusNotImplemented, api.CodeUnsupported, "git builds are turned off on this Homeflare")
+	}
+	return h.d.Builds
+}
+
+type gitView struct {
+	Repo          string            `json:"repo"`
+	Branch        string            `json:"branch"`
+	RootDir       string            `json:"root_dir"`
+	BuildCommand  string            `json:"build_command"`
+	DeployCommand string            `json:"deploy_command"`
+	DefaultDeploy string            `json:"default_deploy_command"`
+	Vars          map[string]string `json:"vars"`
+	Poll          bool              `json:"poll"`
+	HasToken      bool              `json:"has_token"`
+	WebhookURL    string            `json:"webhook_url"`
+	WebhookSecret string            `json:"webhook_secret"`
+	ModifiedOn    time.Time         `json:"modified_on"`
+}
+
+func (h *handlers) gitView(r *http.Request, app string, g store.GitConfig) gitView {
+	vars := g.Vars
+	if vars == nil {
+		vars = map[string]string{}
+	}
+	return gitView{
+		Repo: g.Repo, Branch: g.Branch, RootDir: g.RootDir, BuildCommand: g.BuildCommand,
+		DeployCommand: g.DeployCommand, DefaultDeploy: builds.DefaultDeployCommand,
+		Vars: vars, Poll: g.Poll, HasToken: g.Token != nil, ModifiedOn: g.ModifiedOn,
+		WebhookURL:    h.apiBase(r) + prefix + "/apps/" + app + "/git/webhook",
+		WebhookSecret: h.d.Builds.WebhookSecret(app, g),
+	}
+}
+
+// apiBase is the API's public origin: https://api.<domain>.
+func (h *handlers) apiBase(r *http.Request) string {
+	if h.d.Config.Domain != "" {
+		return "https://api." + h.d.Config.Domain
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
+func (h *handlers) getGit(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	if h.builds(w) == nil {
+		return
+	}
+	app := r.PathValue("app")
+	var g *store.GitConfig
+	h.d.Store.View(func(st store.State) {
+		if a := st.FindApp(app); a != nil {
+			g = a.Git
+		}
+	})
+	if g == nil {
+		api.OK(w, http.StatusOK, nil)
+		return
+	}
+	api.OK(w, http.StatusOK, h.gitView(r, app, *g))
+}
+
+// putGit connects or updates the repository. {"build": true} also queues a
+// build of the branch's latest commit.
+func (h *handlers) putGit(w http.ResponseWriter, r *http.Request, p auth.Principal) {
+	svc := h.builds(w)
+	if svc == nil {
+		return
+	}
+	app := r.PathValue("app")
+	if err := deploy.ValidApp(app); err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	var req struct {
+		builds.ConfigInput
+		Build bool `json:"build"`
+	}
+	if !api.DecodeJSON(w, r, &req) {
+		return
+	}
+	g, err := svc.Connect(app, p.User.ID, req.ConfigInput)
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	// Check the repository and branch are reachable before saying it worked.
+	sha, herr := svc.Head(r.Context(), app)
+	var msgs []api.Message
+	if herr != nil {
+		msgs = append(msgs, api.Message{Code: 10102, Message: "Saved, but Homeflare couldn't read the branch: " + herr.Error()})
+	}
+	if req.Build {
+		if _, err := svc.Trigger(app, "manual", sha, "", ""); err != nil {
+			api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
+			return
+		}
+	}
+	api.OK(w, http.StatusOK, h.gitView(r, app, g), msgs...)
+}
+
+func (h *handlers) deleteGit(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	svc := h.builds(w)
+	if svc == nil {
+		return
+	}
+	if err := svc.Disconnect(r.PathValue("app")); err != nil {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, nil)
+}
+
+// webhook takes pushes from GitHub, Forgejo/Gitea or GitLab. It's
+// authenticated by the payload's signature rather than a token.
+func (h *handlers) webhook(w http.ResponseWriter, r *http.Request) {
+	svc := h.builds(w)
+	if svc == nil {
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 5<<20))
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	note, err := svc.Webhook(r.PathValue("app"), r.Header, body)
+	switch {
+	case errors.Is(err, builds.ErrNotConnected):
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, err.Error())
+	case errors.Is(err, builds.ErrBadSignature):
+		api.Fail(w, http.StatusUnauthorized, api.CodeAuthError, err.Error())
+	case err != nil:
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+	default:
+		api.OK(w, http.StatusOK, map[string]string{"result": note})
+	}
+}
+
+func (h *handlers) listBuilds(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	if h.d.Builds == nil {
+		api.OK(w, http.StatusOK, []store.Build{})
+		return
+	}
+	list := h.d.Builds.List(r.PathValue("app"))
+	if list == nil {
+		list = []store.Build{}
+	}
+	api.OK(w, http.StatusOK, list)
+}
+
+func (h *handlers) startBuild(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	svc := h.builds(w)
+	if svc == nil {
+		return
+	}
+	app := r.PathValue("app")
+	sha, err := svc.Head(r.Context(), app)
+	if errors.Is(err, builds.ErrNotConnected) {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	if err != nil {
+		h.d.Log.Warn("look up branch", "app", app, "err", err) // the build fetches the branch itself
+	}
+	b, err := svc.Trigger(app, "manual", sha, "", "")
+	if err != nil {
+		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, b)
+}
+
+func (h *handlers) getBuild(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	svc := h.builds(w)
+	if svc == nil {
+		return
+	}
+	b, err := svc.Get(r.PathValue("app"), r.PathValue("id"))
+	if err != nil {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, b)
+}
+
+func (h *handlers) cancelBuild(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	svc := h.builds(w)
+	if svc == nil {
+		return
+	}
+	if err := svc.Cancel(r.PathValue("app"), r.PathValue("id")); err != nil {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, nil)
+}
+
+// buildLog returns the log as text, or with ?follow=1 streams it as
+// server-sent events: "log" events carry new text, and a final "done" event
+// carries the build as JSON.
+func (h *handlers) buildLog(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	svc := h.builds(w)
+	if svc == nil {
+		return
+	}
+	app, id := r.PathValue("app"), r.PathValue("id")
+	if _, err := svc.Get(app, id); err != nil {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, err.Error())
+		return
+	}
+	path := filepath.Join(svc.BuildDir(id), "log")
+	if r.URL.Query().Get("follow") == "" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		f, err := os.Open(path)
+		if err != nil {
+			return // not started yet
+		}
+		defer f.Close()
+		_, _ = io.Copy(w, f)
+		return
+	}
+
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, "streaming unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	var offset int64
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+	send := func(event, data string) {
+		fmt.Fprintf(w, "event: %s\n", event)
+		// A bare \r would end an SSE line; progress bars use them.
+		data = strings.ReplaceAll(strings.ReplaceAll(data, "\r\n", "\n"), "\r", "\n")
+		for _, line := range strings.Split(data, "\n") {
+			fmt.Fprintf(w, "data: %s\n", line)
+		}
+		fmt.Fprint(w, "\n")
+	}
+	for {
+		b, _ := svc.Get(app, id)
+		if f, err := os.Open(path); err == nil {
+			if _, err := f.Seek(offset, io.SeekStart); err == nil {
+				chunk, _ := io.ReadAll(io.LimitReader(f, 1<<20))
+				if len(chunk) > 0 {
+					offset += int64(len(chunk))
+					send("log", string(chunk))
+				}
+			}
+			f.Close()
+		}
+		if b.FinishedOn != nil {
+			send("done", mustJSON(b))
+			flusher.Flush()
+			return
+		}
+		flusher.Flush()
+		select {
+		case <-r.Context().Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func mustJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}

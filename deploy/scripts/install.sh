@@ -70,6 +70,10 @@ info "Building $CADDY_IMAGE"
 podman build -t "$CADDY_IMAGE" "$DEPLOY_DIR/caddy"
 info "Building $PLATFORM_IMAGE"
 podman build -f "$REPO_DIR/platform/Containerfile" -t "$PLATFORM_IMAGE" "$REPO_DIR"
+if [ "$(env_get HOMEFLARE_BUILDS)" != off ]; then
+  info "Building $BUILDER_IMAGE (git builds)"
+  podman build -t "$BUILDER_IMAGE" "$DEPLOY_DIR/builder"
+fi
 
 # 3. Quadlets, in their own folder ($QUADLET_DIR)
 mkdir -p "$QUADLET_DIR"

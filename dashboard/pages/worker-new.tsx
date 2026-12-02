@@ -1,13 +1,14 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { Banner, Button, Checkbox, Input, LayerCard, Text } from "@cloudflare/kumo";
-import { ArrowLeftIcon, CodeIcon, FileHtmlIcon, HandWavingIcon, UploadSimpleIcon } from "@phosphor-icons/react";
-import { api, type FileChange } from "../api";
-import { notifyError, useLoad } from "../lib";
+import { ArrowLeftIcon, CodeIcon, FileHtmlIcon, GitBranchIcon, HandWavingIcon, UploadSimpleIcon } from "@phosphor-icons/react";
+import { api, type FileChange, type GitInput } from "../api";
+import { GitForm } from "../components/git-form";
+import { notifyError, toasts, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { bytes } from "./r2";
 
-type Kind = "hello" | "html" | "upload";
+type Kind = "git" | "hello" | "html" | "upload";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -42,6 +43,7 @@ const htmlPage = (name: string) => `<!doctype html>
 `;
 
 const kinds: { kind: Kind; icon: ReactNode; title: string; description: string }[] = [
+  { kind: "git", icon: <GitBranchIcon size={28} />, title: "Import a repository", description: "Build and deploy from git on every push. Any Wrangler project works." },
   { kind: "hello", icon: <HandWavingIcon size={28} />, title: "Start with Hello World", description: "A JavaScript Worker with a fetch handler, ready to edit in the browser." },
   { kind: "html", icon: <FileHtmlIcon size={28} />, title: "Static HTML page", description: "One index.html served as a static asset. Add more files in the editor." },
   { kind: "upload", icon: <UploadSimpleIcon size={28} />, title: "Upload static files", description: "Drop a folder of HTML, CSS, JS and images, such as a built single-page app." },
@@ -70,7 +72,7 @@ export function NewWorkerPage() {
           </>
         }
       />
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {kinds.map((k) => (
           <button
             key={k.kind}
@@ -84,27 +86,82 @@ export function NewWorkerPage() {
           </button>
         ))}
       </div>
-      {kind && <CreateForm key={kind} kind={kind} onCreated={(name) => navigate(`/workers/${name}?tab=${kind === "upload" ? "overview" : "editor"}`)} />}
+      {kind === "git" && <ImportForm onCreated={(name) => navigate(`/workers/${name}?tab=builds`)} />}
+      {kind && kind !== "git" && (
+        <CreateForm key={kind} kind={kind} onCreated={(name) => navigate(`/workers/${name}?tab=${kind === "upload" ? "overview" : "editor"}`)} />
+      )}
     </>
   );
 }
 
 type Picked = { path: string; file: File };
 
-function CreateForm({ kind, onCreated }: { kind: Kind; onCreated: (name: string) => void }) {
+function useNameCheck(name: string) {
   const apps = useLoad(api.apps);
+  return !name
+    ? undefined
+    : !/^[a-z0-9]([a-z0-9-]{0,43}[a-z0-9])?$/.test(name)
+      ? "Use lowercase letters, digits and hyphens, up to 45 characters, starting and ending with a letter or digit."
+      : apps.data?.some((a) => a.name === name && (a.current || a.git))
+        ? "A Worker with this name exists. Pick another name, or connect the repository from that Worker's Builds tab."
+        : undefined;
+}
+
+function NameInput({ name, setName, error, description = "Also its subdomain." }: { name: string; setName: (n: string) => void; error?: string; description?: string }) {
+  return (
+    <Input
+      className="w-full max-w-md font-mono"
+      label="Worker name"
+      description={description}
+      placeholder="my-worker"
+      value={name}
+      onChange={(e) => setName(e.target.value.toLowerCase())}
+      error={error}
+      autoFocus
+    />
+  );
+}
+
+function ImportForm({ onCreated }: { onCreated: (name: string) => void }) {
+  const [name, setName] = useState("");
+  const nameError = useNameCheck(name);
+  const [busy, setBusy] = useState(false);
+  const submit = async (input: GitInput) => {
+    if (!name || nameError) return;
+    setBusy(true);
+    try {
+      const res = await api.putGit(name, { ...input, build: true });
+      for (const m of res.messages) toasts.add({ title: "Connected", description: m.message, variant: "warning" });
+      onCreated(name);
+    } catch (e) {
+      notifyError(e, "Couldn't connect the repository");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <LayerCard className="mt-4">
+      <LayerCard.Primary>
+        <GitForm submitLabel="Connect and deploy" busy={busy} onSubmit={submit}>
+          <NameInput
+            name={name}
+            setName={setName}
+            error={nameError}
+            description="Also its subdomain. The Wrangler config's name must match it."
+          />
+        </GitForm>
+      </LayerCard.Primary>
+    </LayerCard>
+  );
+}
+
+function CreateForm({ kind, onCreated }: { kind: Kind; onCreated: (name: string) => void }) {
   const [name, setName] = useState("");
   const [spa, setSpa] = useState(true);
   const [picked, setPicked] = useState<Picked[]>([]);
   const [busy, setBusy] = useState(false);
 
-  const nameError = !name
-    ? undefined
-    : !/^[a-z0-9]([a-z0-9-]{0,43}[a-z0-9])?$/.test(name)
-      ? "Use lowercase letters, digits and hyphens, up to 45 characters, starting and ending with a letter or digit."
-      : apps.data?.some((a) => a.name === name && a.current)
-        ? "A Worker with this name exists. Pick another name, or edit that one in its Editor tab."
-        : undefined;
+  const nameError = useNameCheck(name);
   const ready = name && !nameError && (kind !== "upload" || picked.some((p) => p.path === "index.html" || p.path.endsWith(".html")));
 
   const create = async () => {
@@ -132,16 +189,7 @@ function CreateForm({ kind, onCreated }: { kind: Kind; onCreated: (name: string)
   return (
     <LayerCard className="mt-4">
       <LayerCard.Primary className="space-y-4">
-        <Input
-          className="w-full max-w-md font-mono"
-          label="Worker name"
-          description="Also its subdomain."
-          placeholder="my-worker"
-          value={name}
-          onChange={(e) => setName(e.target.value.toLowerCase())}
-          error={nameError}
-          autoFocus
-        />
+        <NameInput name={name} setName={setName} error={nameError} />
         {kind === "upload" && (
           <>
             <DropZone picked={picked} onPick={setPicked} />
