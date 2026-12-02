@@ -3,6 +3,7 @@ import { Badge, Empty, LayerCard } from "@cloudflare/kumo";
 import { ArrowRightIcon, CubeIcon, DatabaseIcon, GlobeHemisphereWestIcon, HouseIcon, KeyIcon, PackageIcon, StackIcon } from "@phosphor-icons/react";
 import type { App } from "../api";
 import { ago, fullDate, short } from "../lib";
+import { GitSource } from "./worker-deployments";
 import { Tiles, useMetrics } from "./worker-metrics";
 
 const bindingKinds: Record<string, { label: string; icon: React.ElementType; href?: (target: string) => string }> = {
@@ -52,11 +53,19 @@ export function OverviewTab({ app, onTab }: { app: App; onTab: (tab: string) => 
               <dt className="text-kumo-subtle">Deployed</dt>
               <dd title={fullDate(cur.created_on)}>{ago(cur.created_on)}</dd>
               <dt className="text-kumo-subtle">Source</dt>
-              <dd>{cur.source ?? "upload"}</dd>
+              <dd className="min-w-0">{cur.git ? <GitSource git={cur.git} /> : (cur.source ?? "upload")}</dd>
               {cur.env && (
                 <>
                   <dt className="text-kumo-subtle">Environment</dt>
                   <dd>{cur.env}</dd>
+                </>
+              )}
+              {app.git && (
+                <>
+                  <dt className="text-kumo-subtle">Repository</dt>
+                  <dd className="min-w-0 truncate font-mono text-xs">
+                    {app.git.repo.replace(/^https?:\/\//, "").replace(/\.git$/, "")} ({app.git.branch})
+                  </dd>
                 </>
               )}
               <dt className="text-kumo-subtle">Runtime</dt>

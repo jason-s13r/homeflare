@@ -36,6 +36,7 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	registerRuntime(mux, d, h)
 	registerStorage(mux, d, h)
 	registerSource(mux, d, h)
+	registerBuilds(mux, d, h)
 	mux.HandleFunc(prefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "No route for that URI")
 	})
@@ -227,6 +228,13 @@ type appView struct {
 	Domains     []store.Hostname   `json:"domains"`
 	Runtime     *runtime.AppStatus `json:"runtime,omitempty"`
 	Bindings    []bindingView      `json:"bindings"`
+	Git         *appGit            `json:"git,omitempty"`
+}
+
+// appGit is the connected repository, in brief.
+type appGit struct {
+	Repo   string `json:"repo"`
+	Branch string `json:"branch"`
 }
 
 // bindingView is one of the Worker's bindings, as the Overview lists them.
@@ -282,6 +290,9 @@ func (h *handlers) appView(r *http.Request, a store.App) appView {
 	}
 	if cur, ok := a.Current(); ok {
 		v.Current = &cur
+	}
+	if a.Git != nil {
+		v.Git = &appGit{Repo: a.Git.Repo, Branch: a.Git.Branch}
 	}
 	for name := range a.Secrets {
 		v.Secrets = append(v.Secrets, name)

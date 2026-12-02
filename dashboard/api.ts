@@ -52,6 +52,54 @@ export type Deployment = {
   env?: string;
   source?: string;
   warnings?: string[];
+  git?: GitRef;
+};
+
+export type GitRef = { build: string; branch: string; commit: string; message?: string };
+
+export type GitConfig = {
+  repo: string;
+  branch: string;
+  root_dir: string;
+  build_command: string;
+  deploy_command: string;
+  default_deploy_command: string;
+  vars: Record<string, string>;
+  poll: boolean;
+  has_token: boolean;
+  webhook_url: string;
+  webhook_secret: string;
+  modified_on: string;
+};
+
+export type GitInput = {
+  repo: string;
+  branch: string;
+  root_dir?: string;
+  build_command?: string;
+  deploy_command?: string;
+  vars?: Record<string, string>;
+  poll: boolean;
+  token?: string | null; // undefined keeps it, "" removes it
+  build?: boolean;
+};
+
+export type BuildStatus = "queued" | "running" | "success" | "failure" | "canceled";
+
+export type Build = {
+  id: string;
+  app: string;
+  trigger: "push" | "poll" | "manual";
+  branch: string;
+  commit?: string;
+  author?: string;
+  message?: string;
+  status: BuildStatus;
+  created_on: string;
+  started_on?: string;
+  finished_on?: string;
+  deployment?: string;
+  error?: string;
 };
 
 export type Exposure = "internal" | "public";
@@ -92,6 +140,7 @@ export type App = {
   domains: Domain[];
   runtime?: { app: string; active: boolean; state: string };
   bindings: { name: string; type: string; target?: string }[];
+  git?: { repo: string; branch: string };
 };
 
 export type MetricBucket = {
@@ -280,6 +329,14 @@ export const api = {
     request<unknown>("PUT", `/homeflare/v1/apps/${encodeURIComponent(app)}/source`, { files, ...opts }),
   metrics: (app: string, range: string) => get<Metrics>(`/homeflare/v1/apps/${encodeURIComponent(app)}/metrics?range=${range}`),
   logs: (app: string, f: LogFilter) => get<LogEvent[]>(`/homeflare/v1/apps/${encodeURIComponent(app)}/logs${logQuery(f)}`),
+  git: (app: string) => get<GitConfig | null>(`/homeflare/v1/apps/${encodeURIComponent(app)}/git`),
+  putGit: (app: string, body: GitInput) => request<GitConfig>("PUT", `/homeflare/v1/apps/${encodeURIComponent(app)}/git`, body),
+  deleteGit: (app: string) => request<null>("DELETE", `/homeflare/v1/apps/${encodeURIComponent(app)}/git`),
+  builds: (app: string) => get<Build[]>(`/homeflare/v1/apps/${encodeURIComponent(app)}/builds`),
+  startBuild: (app: string) => request<Build>("POST", `/homeflare/v1/apps/${encodeURIComponent(app)}/builds`),
+  cancelBuild: (app: string, id: string) => request<null>("POST", `/homeflare/v1/apps/${encodeURIComponent(app)}/builds/${id}/cancel`),
+  buildLogURL: (app: string, id: string, follow = false) =>
+    `/homeflare/v1/apps/${encodeURIComponent(app)}/builds/${id}/log${follow ? "?follow=1" : ""}`,
   liveLogsURL: (app: string, f: LogFilter) => `/homeflare/v1/apps/${encodeURIComponent(app)}/logs/live${logQuery(f)}`,
 
   putVar: (app: string, name: string, type: Var["type"], value: unknown) =>

@@ -84,12 +84,13 @@ Setup creates your user (username + password for the Dashboard) and an admin API
 `https://dash.<HOMEFLARE_DOMAIN>`, built with Cloudflare's [Kumo](https://github.com/cloudflare/kumo) design system:
 
 - **Workers**: every app with its runtime status, current version and URL.
-- **Create**: a new Worker from Hello World, a static HTML page, or an uploaded folder of static files (a built single-page app, say). It deploys straight away.
+- **Create**: a new Worker from a git repository, Hello World, a static HTML page, or an uploaded folder of static files (a built single-page app, say).
 - **Worker → Overview**: the last 24 hours at a glance, the active deployment, domains and bindings.
 - **Worker → Editor**: the current build's files in a code editor. Deploy (or Ctrl+S) makes a new build from your changes. A Worker deployed with Wrangler shows the bundle Wrangler uploaded, and its next `wrangler deploy` replaces any edits.
 - **Worker → Metrics**: requests by status code, error rate, duration (median and p99), exceptions and cron runs over the last hour, day or week.
 - **Worker → Runtime**: the Worker's celld fleet: where it stores its data, the systemd unit, each node (memory, CPU, cells, WebSockets) and `celld diagnose`'s checks.
-- **Worker → Deployments**: history with the build each came from; roll back to any of them.
+- **Worker → Deployments**: history with the build each came from (and the commit, for git deploys); roll back to any of them.
+- **Worker → Builds**: the connected repository and its build settings, a webhook to set up, and each build's status and log (live while it runs).
 - **Worker → Logs**: requests, cron runs and alarms with their console output and exceptions; search, filter by outcome and level, or follow live.
 - **Worker → Domains**: the default domain plus custom domains; add one, switch it between internal and public, remove it.
 - **Worker → Variables and Secrets**: plain text and JSON variables; secrets (values are never shown again). Changes redeploy the current build.
@@ -145,6 +146,24 @@ After a deploy or secret change, the app's runtime switches to the new version o
 Bindings: Durable Objects, D1, R2, KV, Queues (producers), Workflows, vars, secrets, static assets and version metadata. Anything else (Workers AI, service bindings, Hyperdrive, …) is rejected by name.
 
 Wrangler deploys are stored as builds like any other upload, so they show up in the Dashboard and can be rolled back.
+
+### From git
+
+Connect a repository from Create → Import a repository, or a Worker's Builds tab. Pushes to the branch then build and deploy the Worker, much like Cloudflare's Workers Builds:
+
+1. The repository is cloned at the pushed commit (shallow) and, from the root directory you set, dependencies are installed with whatever the lockfile says: npm, pnpm, yarn or bun.
+2. The build command runs, if there is one.
+3. The deploy command runs: `npx wrangler deploy` unless you set another. It deploys to this Homeflare with a token that only exists for the build, and the deployment records the commit.
+
+The Wrangler config's `name` has to match the Worker's name; a build for one Worker can't deploy another. Build variables are environment variables for the build and deploy commands (the Worker's own variables and secrets are set as usual). `WORKERS_CI`, `WORKERS_CI_BRANCH` and `WORKERS_CI_COMMIT_SHA` are set as on Cloudflare.
+
+Homeflare finds new commits two ways:
+- **Polling** (on by default): every 2 minutes it reads the branch's head over https. This needs nothing on the git host and works for repositories Homeflare can reach but which can't reach Homeflare.
+- **A push webhook**: the Builds tab shows a URL and secret for GitHub, Forgejo, Gitea or GitLab. The git host has to reach `api.<HOMEFLARE_DOMAIN>`, so for github.com the API hostname needs to be public.
+
+Private repositories need an access token with read access (a fine-grained GitHub token with Contents: read, or a Forgejo token with repository read). Give `user:token` if the host wants a specific username.
+
+Each build runs in its own `homeflare-builder` container (Node 24, git, corepack, and a compiler for native modules), started by the platform as a transient `homeflare-build-<id>` unit on the `homeflare` network. Package caches are kept in the `homeflare-build-cache` volume. Settings in `homeflare.env`: `HOMEFLARE_BUILD_POLL` (or `off`), `HOMEFLARE_BUILD_TIMEOUT` (default 20m), `HOMEFLARE_BUILD_MEMORY`, and `HOMEFLARE_BUILDS=off`.
 
 ### By uploading the project
 

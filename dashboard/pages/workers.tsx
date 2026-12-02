@@ -14,7 +14,7 @@ npx wrangler deploy`;
 export function WorkersPage({ domain }: { domain: string }) {
   const { data, error, loading } = useLoad(api.apps);
   const account = useLoad(api.account);
-  const apps = (data ?? []).filter((a) => a.current);
+  const apps = (data ?? []).filter((a) => a.current || a.git);
   const [, navigate] = useLocation();
 
   return (
@@ -82,7 +82,7 @@ function WorkerRow({ app }: { app: App }) {
         )}
       </Table.Cell>
       <Table.Cell>
-        <RuntimeBadge runtime={app.runtime} />
+        {app.current ? <RuntimeBadge runtime={app.runtime} /> : <Badge variant="info">First build</Badge>}
       </Table.Cell>
       <Table.Cell>
         <code className="font-mono text-sm text-kumo-subtle">{short(app.current?.id)}</code>

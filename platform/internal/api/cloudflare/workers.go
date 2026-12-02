@@ -109,7 +109,7 @@ func (h *handlers) getService(w http.ResponseWriter, r *http.Request, _ auth.Pri
 	})
 }
 
-func (h *handlers) putScript(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+func (h *handlers) putScript(w http.ResponseWriter, r *http.Request, p auth.Principal) {
 	if !h.scriptAccountOK(w, r) {
 		return
 	}
@@ -192,7 +192,26 @@ func (h *handlers) putScript(w http.ResponseWriter, r *http.Request, _ auth.Prin
 		}
 	}
 
-	res, err := h.d.Deploy.UploadDir(r.Context(), name, prep.Dir, "wrangler", prep.Apply)
+	// A git build's token deploys its own Worker, and the deployment
+	// records the commit.
+	source, after := "wrangler", prep.Apply
+	gitRef, err := h.d.Builds.Claim(p.Token.ID, name)
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	if gitRef != nil {
+		source = "git"
+		after = func(st *store.State, a *store.App) {
+			prep.Apply(st, a)
+			a.Deployments[len(a.Deployments)-1].Git = gitRef
+		}
+	}
+	res, err := h.d.Deploy.UploadDir(r.Context(), name, prep.Dir, source, after)
+	if err == nil && gitRef != nil {
+		h.d.Builds.Deployed(gitRef.Build, res.Deployment.ID)
+		res.Deployment.Git = gitRef
+	}
 	if err != nil {
 		var ue deploy.UserError
 		if errors.As(err, &ue) {

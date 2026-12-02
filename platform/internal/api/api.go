@@ -4,6 +4,7 @@ package api
 
 import (
 	"encoding/json"
+	"github.com/jason-s13r/homeflare/platform/internal/builds"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -28,6 +29,7 @@ type Deps struct {
 	Edge      *edge.Service
 	Workers   *workers.Builder   // script uploads (wrangler deploy)
 	Telemetry *telemetry.Service // logs and tail; nil when off
+	Builds    *builds.Service    // git builds; nil when off
 	Log       *slog.Logger
 	Now       func() time.Time
 }

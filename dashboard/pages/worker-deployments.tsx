@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Badge, Button, Dialog, Empty, Table } from "@cloudflare/kumo";
-import { ArrowCounterClockwiseIcon, WarningIcon } from "@phosphor-icons/react";
+import { ArrowCounterClockwiseIcon, GitCommitIcon, WarningIcon } from "@phosphor-icons/react";
 import { api, type App, type Deployment } from "../api";
 import { ago, fullDate, notifyError, short, toasts } from "../lib";
 import { Section } from "./worker";
@@ -9,6 +9,10 @@ const sourceLabel: Record<string, string> = {
   upload: "Upload",
   secrets: "Secret change",
   rollback: "Rollback",
+  wrangler: "Wrangler",
+  editor: "Editor",
+  dashboard: "Dashboard",
+  git: "Git",
 };
 
 export function DeploymentsTab({ app, onChange }: { app: App; onChange: () => void }) {
@@ -53,8 +57,8 @@ function Row({ app, dep, current, onChange }: { app: App; dep: Deployment; curre
           )}
         </span>
       </Table.Cell>
-      <Table.Cell>
-        {sourceLabel[dep.source ?? ""] ?? dep.source}
+      <Table.Cell className="max-w-0 md:max-w-sm">
+        {dep.git ? <GitSource git={dep.git} /> : sourceLabel[dep.source ?? ""] ?? dep.source}
         {dep.env && (
           <Badge variant="outline" className="ml-2">
             {dep.env}
@@ -69,6 +73,16 @@ function Row({ app, dep, current, onChange }: { app: App; dep: Deployment; curre
       </Table.Cell>
       <Table.Cell className="text-right">{!current && <RollbackButton app={app} dep={dep} onDone={onChange} />}</Table.Cell>
     </Table.Row>
+  );
+}
+
+export function GitSource({ git }: { git: NonNullable<Deployment["git"]> }) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5" title={`${git.branch} @ ${git.commit}\n${git.message ?? ""}`}>
+      <GitCommitIcon className="shrink-0 text-kumo-subtle" />
+      <code className="shrink-0 font-mono text-sm">{git.commit.slice(0, 7)}</code>
+      <span className="truncate">{git.message}</span>
+    </span>
   );
 }
 

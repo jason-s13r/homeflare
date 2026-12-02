@@ -21,6 +21,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/api/cloudflare"
 	"github.com/jason-s13r/homeflare/platform/internal/api/homeflare"
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
+	"github.com/jason-s13r/homeflare/platform/internal/builds"
 	"github.com/jason-s13r/homeflare/platform/internal/config"
 	"github.com/jason-s13r/homeflare/platform/internal/deploy"
 	"github.com/jason-s13r/homeflare/platform/internal/edge"
@@ -121,6 +122,13 @@ func run(log *slog.Logger) error {
 		Now:    time.Now,
 	}
 
+	if b, err := newBuilds(cfg, st, cipher, units != nil, log); err != nil {
+		return err
+	} else if b != nil {
+		deps.Builds = b
+		go b.Run(ctx)
+	}
+
 	go tel.Run(ctx)
 	if ln, err := net.Listen("tcp", cfg.AccessLogListen); err != nil {
 		log.Warn("can't receive Caddy's access log: requests won't show in Worker logs", "addr", cfg.AccessLogListen, "err", err)
@@ -176,6 +184,85 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	return nil
+}
+
+// newBuilds sets up git builds. Under systemd (the installed setup) each
+// build is a transient unit running the homeflare-builder image; otherwise
+// HOMEFLARE_BUILD_SCRIPT runs deploy/builder/build.sh directly.
+// HOMEFLARE_BUILDS=off turns them off.
+func newBuilds(cfg config.Config, st *store.Store, cipher *secrets.Cipher, systemd bool, log *slog.Logger) (*builds.Service, error) {
+	mode := os.Getenv("HOMEFLARE_BUILDS")
+	if mode == "" {
+		switch {
+		case os.Getenv("HOMEFLARE_BUILD_SCRIPT") != "":
+			mode = "local"
+		case systemd:
+			mode = "systemd"
+		default:
+			mode = "off"
+		}
+	}
+	dur := func(key string, def time.Duration) (time.Duration, error) {
+		v := os.Getenv(key)
+		if v == "" {
+			return def, nil
+		}
+		if v == "off" || v == "0" {
+			return 0, nil
+		}
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w", key, err)
+		}
+		return d, nil
+	}
+	poll, err := dur("HOMEFLARE_BUILD_POLL", 2*time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	timeout, err := dur("HOMEFLARE_BUILD_TIMEOUT", 20*time.Minute)
+	if err != nil || timeout <= 0 {
+		return nil, fmt.Errorf("HOMEFLARE_BUILD_TIMEOUT: %v", err)
+	}
+	svc := &builds.Service{
+		Store: st, Cipher: cipher, Log: log, Now: time.Now,
+		PollEvery: poll, Timeout: timeout, Keep: 30,
+		HTTP: &http.Client{Timeout: 30 * time.Second},
+	}
+	switch mode {
+	case "off":
+		log.Info("git builds are off")
+		return nil, nil
+	case "local":
+		script := getenv("HOMEFLARE_BUILD_SCRIPT", "deploy/builder/build.sh")
+		svc.Runner = builds.LocalRunner{Script: script}
+		svc.Dir = getenv("HOMEFLARE_BUILDS_DIR", filepath.Join(cfg.DataDir, "git-builds"))
+		_, port, _ := net.SplitHostPort(cfg.Listen)
+		svc.APIURL = getenv("HOMEFLARE_BUILD_API_URL", "http://127.0.0.1:"+port+"/client/v4")
+	case "systemd":
+		dir := getenv("HOMEFLARE_BUILDS_DIR", "/builds")
+		svc.Runner = builds.SystemdRunner{
+			Podman: getenv("HOMEFLARE_PODMAN", "/usr/bin/podman"), Image: getenv("HOMEFLARE_BUILDER_IMAGE", "localhost/homeflare-builder:latest"),
+			Volume: "homeflare-builds", MountAt: dir, Cache: "homeflare-build-cache", Network: "homeflare",
+			Memory: os.Getenv("HOMEFLARE_BUILD_MEMORY"),
+		}
+		svc.Dir = dir
+		svc.APIURL = getenv("HOMEFLARE_BUILD_API_URL", "http://homeflare:8787/client/v4")
+	default:
+		return nil, fmt.Errorf("HOMEFLARE_BUILDS=%q: use systemd, local or off", mode)
+	}
+	if err := os.MkdirAll(svc.Dir, 0o700); err != nil {
+		return nil, fmt.Errorf("builds directory: %w", err)
+	}
+	log.Info("git builds", "runner", mode, "dir", svc.Dir, "poll", poll)
+	return svc, nil
+}
+
+func getenv(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
 }
 
 // runtimeDropIn is the app runtime's own Quadlet settings: its fleet bucket

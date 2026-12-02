@@ -26,6 +26,53 @@ type State struct {
 	KV        []KVNamespace `json:"kv_namespaces,omitempty"`
 	Sessions  []Session     `json:"sessions,omitempty"`
 	SetupHash string        `json:"setup_hash,omitempty"`
+	// Builds are git builds, newest last, the latest few per app.
+	Builds []Build `json:"builds,omitempty"`
+}
+
+// GitConfig connects an app to a git repository (Settings → Build in
+// Cloudflare's dashboard).
+type GitConfig struct {
+	Repo          string            `json:"repo"`   // https clone URL
+	Branch        string            `json:"branch"` // production branch
+	RootDir       string            `json:"root_dir,omitempty"`
+	BuildCommand  string            `json:"build_command,omitempty"`
+	DeployCommand string            `json:"deploy_command,omitempty"` // default "npx wrangler deploy"
+	Vars          map[string]string `json:"vars,omitempty"`           // build variables
+	Poll          bool              `json:"poll"`                     // check the branch every few minutes
+	// Token is "user:token" or a bare token for private repos (sealed).
+	Token *Secret `json:"token,omitempty"`
+	// WebhookSecret signs push webhooks (sealed).
+	WebhookSecret Secret `json:"webhook_secret"`
+	// UserID is the user whose deploy tokens builds get.
+	UserID     string    `json:"user_id"`
+	ModifiedOn time.Time `json:"modified_on"`
+}
+
+// Build is one git build: clone, install, build command, deploy command.
+type Build struct {
+	ID         string     `json:"id"`
+	App        string     `json:"app"`
+	Trigger    string     `json:"trigger"` // push | poll | manual
+	Branch     string     `json:"branch"`
+	Commit     string     `json:"commit,omitempty"`
+	Author     string     `json:"author,omitempty"`
+	Message    string     `json:"message,omitempty"`
+	Status     string     `json:"status"` // queued | running | success | failure | canceled
+	CreatedOn  time.Time  `json:"created_on"`
+	StartedOn  *time.Time `json:"started_on,omitempty"`
+	FinishedOn *time.Time `json:"finished_on,omitempty"`
+	Deployment string     `json:"deployment,omitempty"`
+	Error      string     `json:"error,omitempty"`
+	TokenID    string     `json:"token_id,omitempty"` // the deploy token, deleted when the build ends
+}
+
+// GitRef ties a deployment to the git build that made it.
+type GitRef struct {
+	Build   string `json:"build"`
+	Branch  string `json:"branch"`
+	Commit  string `json:"commit"`
+	Message string `json:"message,omitempty"`
 }
 
 type Account struct {
@@ -129,7 +176,8 @@ type App struct {
 	AssetsConfig map[string]any    `json:"assets_config,omitempty"`
 	// Crons set through the schedules API (`wrangler deploy` triggers). When
 	// set, they replace the crons in the build's config.
-	Crons *[]string `json:"crons,omitempty"`
+	Crons *[]string  `json:"crons,omitempty"`
+	Git   *GitConfig `json:"git,omitempty"`
 }
 
 // MigrationTag is the tag of the last applied Durable Object migration.
@@ -234,6 +282,7 @@ type Deployment struct {
 	Env            string    `json:"env,omitempty"`
 	Source         string    `json:"source,omitempty"` // "upload", "secrets", "rollback", later "git:<sha>"
 	Warnings       []string  `json:"warnings,omitempty"`
+	Git            *GitRef   `json:"git,omitempty"`
 }
 
 // Store serialises access to State and persists every change.
