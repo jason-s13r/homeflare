@@ -203,6 +203,12 @@ type App struct {
 	// set, they replace the crons in the build's config.
 	Crons *[]string  `json:"crons,omitempty"`
 	Git   *GitConfig `json:"git,omitempty"`
+	// Stopped Workers keep their deployments but don't run; deploys don't
+	// start them.
+	Stopped bool `json:"stopped,omitempty"`
+	// Archived Workers have no runtime unit and their domains are offline;
+	// their fleet data, deployments and settings stay for Unarchive.
+	Archived bool `json:"archived,omitempty"`
 }
 
 // MigrationTag is the tag of the last applied Durable Object migration.

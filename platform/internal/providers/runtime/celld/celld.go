@@ -26,6 +26,9 @@ import (
 type Units interface {
 	Ensure(ctx context.Context, app string) error
 	State(ctx context.Context, app string) (string, error)
+	Stop(ctx context.Context, app string) error
+	Restart(ctx context.Context, app string) error
+	Remove(ctx context.Context, app string) error
 }
 
 type Runtime struct {
@@ -37,6 +40,58 @@ type Runtime struct {
 	Buckets interface {
 		EnsureBucket(ctx context.Context, bucket string) error
 	}
+	// Store deletes a removed app's fleet data (any bucket layout).
+	Store interface {
+		DeletePrefix(ctx context.Context, bucket, prefix string) (int, error)
+		DeleteBucket(ctx context.Context, bucket string) error
+	}
+	// PerAppBucket is true when each app has its own bucket, which goes
+	// with the app's data.
+	PerAppBucket bool
+}
+
+var _ runtime.Lifecycle = (*Runtime)(nil)
+
+func (r *Runtime) Stop(ctx context.Context, app string) error {
+	if r.Units == nil {
+		return nil
+	}
+	return r.Units.Stop(ctx, app)
+}
+
+func (r *Runtime) Restart(ctx context.Context, app string) error {
+	if r.Units == nil {
+		return nil
+	}
+	return r.Units.Restart(ctx, app)
+}
+
+func (r *Runtime) Remove(ctx context.Context, app string) error {
+	if r.Units == nil {
+		return nil
+	}
+	return r.Units.Remove(ctx, app)
+}
+
+// DeleteData removes the app's fleet: its bucket when it has one of its
+// own, otherwise everything under its prefix in the shared bucket.
+func (r *Runtime) DeleteData(ctx context.Context, app string) (int, error) {
+	if r.Store == nil {
+		return 0, fmt.Errorf("no S3 client to delete the fleet data with")
+	}
+	loc := strings.TrimPrefix(r.BucketFor(app), "s3://")
+	bucket, prefix, _ := strings.Cut(loc, "/")
+	if prefix != "" {
+		prefix = strings.TrimSuffix(prefix, "/") + "/"
+	}
+	n, err := r.Store.DeletePrefix(ctx, bucket, prefix)
+	if err != nil {
+		return n, err
+	}
+	if r.PerAppBucket && prefix == "" {
+		return n, r.Store.DeleteBucket(ctx, bucket)
+	}
+	return n, nil
 }
 
 // bucketName is the bucket in s3://name[/prefix].

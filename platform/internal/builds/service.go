@@ -183,16 +183,24 @@ func (s *Service) token(app string, g store.GitConfig) string {
 	return v
 }
 
+// ErrArchived: archived Workers don't build.
+var ErrArchived = errors.New("the Worker is archived: unarchive it to build")
+
 func (s *Service) config(app string) (store.GitConfig, error) {
 	var g *store.GitConfig
+	archived := false
 	s.Store.View(func(st store.State) {
 		if a := st.FindApp(app); a != nil && a.Git != nil {
+			archived = a.Archived
 			c := *a.Git
 			g = &c
 		}
 	})
 	if g == nil {
 		return store.GitConfig{}, ErrNotConnected
+	}
+	if archived {
+		return *g, ErrArchived
 	}
 	return *g, nil
 }
@@ -283,6 +291,20 @@ func (s *Service) loop(app string) {
 			return
 		}
 		s.run(*next)
+	}
+}
+
+// Forget cancels the app's builds and removes their logs, for a deleted
+// Worker. The store entries go with the app.
+func (s *Service) Forget(app string) {
+	if s == nil {
+		return
+	}
+	for _, b := range s.List(app) {
+		if b.FinishedOn == nil {
+			_ = s.Cancel(app, b.ID)
+		}
+		_ = os.RemoveAll(s.BuildDir(b.ID))
 	}
 }
 
@@ -610,7 +632,7 @@ func (s *Service) poll(ctx context.Context) {
 	var apps []string
 	s.Store.View(func(st store.State) {
 		for _, a := range st.Apps {
-			if a.Git != nil && a.Git.Poll {
+			if a.Git != nil && a.Git.Poll && !a.Archived {
 				apps = append(apps, a.Name)
 			}
 		}

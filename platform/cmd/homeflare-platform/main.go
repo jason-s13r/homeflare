@@ -85,7 +85,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("HOMEFLARE_SECRET_KEY: %w", err)
 	}
-	rt := &celld.Runtime{Bin: cfg.CelldBin, BucketFor: cfg.AppBucket, Units: units}
+	rt := &celld.Runtime{Bin: cfg.CelldBin, BucketFor: cfg.AppBucket, Units: units, Store: s3.FromEnv(), PerAppBucket: cfg.BucketPerApp()}
 	if cfg.BucketPerApp() {
 		rt.Buckets = s3.FromEnv()
 		log.Info("each app has its own fleet bucket", "pattern", cfg.Bucket)
@@ -141,7 +141,7 @@ func run(log *slog.Logger) error {
 			var apps []string
 			st.View(func(s store.State) {
 				for _, a := range s.Apps {
-					if _, ok := a.Current(); ok {
+					if _, ok := a.Current(); ok && !a.Stopped {
 						apps = append(apps, a.Name)
 					}
 				}

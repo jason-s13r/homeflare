@@ -254,3 +254,26 @@ func TestWebhookHostname(t *testing.T) {
 		t.Error("enable without a tunnel: want error")
 	}
 }
+
+func TestArchivedAppDomainsOffline(t *testing.T) {
+	s, p, _, in := newService(t)
+	ctx := context.Background()
+	s.Store.Update(func(st *store.State) error {
+		st.Apps = []store.App{{Name: "hello"}}
+		return nil
+	})
+	if _, err := s.Put(ctx, "www.example.com", "hello", Public, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.routes) != 1 || len(in.hosts) != 1 {
+		t.Fatalf("before: routes %v tunnel %v", p.routes, in.hosts)
+	}
+	s.Store.Update(func(st *store.State) error {
+		st.FindApp("hello").Archived = true
+		return nil
+	})
+	s.Apply(ctx)
+	if len(p.routes) != 0 || len(in.hosts) != 0 || len(s.List("hello")) != 1 {
+		t.Errorf("archived: routes %v tunnel %v listed %d", p.routes, in.hosts, len(s.List("hello")))
+	}
+}

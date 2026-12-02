@@ -155,7 +155,19 @@ func (s *Service) Redeploy(ctx context.Context, app, from, source string) (Resul
 	return s.run(ctx, app, dep.Build, dep.Env, source)
 }
 
+// ErrArchived refuses deploys to an archived Worker.
+var ErrArchived = errors.New("the Worker is archived: unarchive it to deploy")
+
 func (s *Service) run(ctx context.Context, app, build, env, source string) (Result, error) {
+	archived := false
+	s.Store.View(func(st store.State) {
+		if a := st.FindApp(app); a != nil {
+			archived = a.Archived
+		}
+	})
+	if archived {
+		return Result{}, UserError{ErrArchived}
+	}
 	dir, err := os.MkdirTemp("", "homeflare-build-*")
 	if err != nil {
 		return Result{}, err
@@ -212,7 +224,9 @@ func (s *Service) run(ctx context.Context, app, build, env, source string) (Resu
 		return Result{}, fmt.Errorf("record deployment: %w", err)
 	}
 	res := Result{Deployment: dep, App: saved, Routes: out.Routes, Warnings: out.Warnings}
-	if err := s.Runtime.Ensure(ctx, app); err != nil {
+	if saved.Stopped {
+		res.Warnings = append(res.Warnings, "The Worker is stopped: start it to serve this version.")
+	} else if err := s.Runtime.Ensure(ctx, app); err != nil {
 		s.Log.Error("start runtime", "app", app, "err", err)
 		res.StartErr = err
 	}

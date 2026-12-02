@@ -30,6 +30,8 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	mux.HandleFunc("GET "+prefix+"/apps/{app}", d.Require(auth.WorkersScriptsRead, h.getApp))
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/deployments", d.Require(auth.WorkersScriptsEdit, h.upload))
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/deployments/{id}/rollback", d.Require(auth.WorkersScriptsEdit, h.rollback))
+	mux.HandleFunc("POST "+prefix+"/apps/{app}/{action}", d.Require(auth.WorkersScriptsEdit, h.lifecycle))
+	mux.HandleFunc("DELETE "+prefix+"/apps/{app}", d.Require(auth.WorkersScriptsEdit, h.deleteApp))
 	registerDomains(mux, d, h)
 	registerVars(mux, d, h)
 	registerLogs(mux, d, h)
@@ -229,6 +231,8 @@ type appView struct {
 	Runtime     *runtime.AppStatus `json:"runtime,omitempty"`
 	Bindings    []bindingView      `json:"bindings"`
 	Git         *appGit            `json:"git,omitempty"`
+	Stopped     bool               `json:"stopped"`
+	Archived    bool               `json:"archived"`
 }
 
 // appGit is the connected repository, in brief.
@@ -294,6 +298,7 @@ func (h *handlers) appView(r *http.Request, a store.App) appView {
 	if a.Git != nil {
 		v.Git = &appGit{Repo: a.Git.Repo, Branch: a.Git.Branch}
 	}
+	v.Stopped, v.Archived = a.Stopped, a.Archived
 	for name := range a.Secrets {
 		v.Secrets = append(v.Secrets, name)
 	}
