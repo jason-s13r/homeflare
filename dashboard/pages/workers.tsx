@@ -1,6 +1,6 @@
-import { Link } from "wouter";
-import { Badge, Banner, CodeBlock, Empty, LayerCard, Loader, Table } from "@cloudflare/kumo";
-import { CodeIcon } from "@phosphor-icons/react";
+import { Link, useLocation } from "wouter";
+import { Badge, Banner, Button, CodeBlock, Empty, LayerCard, Loader, Table } from "@cloudflare/kumo";
+import { CodeIcon, PlusIcon } from "@phosphor-icons/react";
 import { api, type App } from "../api";
 import { ago, fullDate, short, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
@@ -15,10 +15,17 @@ export function WorkersPage({ domain }: { domain: string }) {
   const { data, error, loading } = useLoad(api.apps);
   const account = useLoad(api.account);
   const apps = (data ?? []).filter((a) => a.current);
+  const [, navigate] = useLocation();
 
   return (
     <>
-      <PageHeader title="Workers" description="Apps running on this Homeflare. Each one is its own celld fleet." />
+      <PageHeader title="Workers" description="Apps running on this Homeflare. Each one is its own celld fleet."
+        actions={
+          <Button variant="primary" icon={PlusIcon} onClick={() => navigate("/workers/new")}>
+            Create
+          </Button>
+        }
+      />
       {error && <Banner variant="error">{error.message}</Banner>}
       {loading && !data && <Loader />}
       {data && apps.length === 0 && (
@@ -27,7 +34,7 @@ export function WorkersPage({ domain }: { domain: string }) {
             <Empty
               icon={<CodeIcon size={40} className="text-kumo-inactive" />}
               title="No Workers yet"
-              description="Deploy a Wrangler project with Wrangler, pointed at this Homeflare. Create a token under API Tokens."
+              description="Create one here from a template or upload, or deploy a Wrangler project with Wrangler pointed at this Homeflare (make a token under API Tokens)."
               contents={
                 <div className="mt-2 w-full max-w-3xl text-left">
                   <CodeBlock lang="bash" code={deployCommand(domain, account.data?.id ?? "<account id>")} />

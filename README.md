@@ -84,7 +84,9 @@ Setup creates your user (username + password for the Dashboard) and an admin API
 `https://dash.<HOMEFLARE_DOMAIN>`, built with Cloudflare's [Kumo](https://github.com/cloudflare/kumo) design system:
 
 - **Workers**: every app with its runtime status, current version and URL.
+- **Create**: a new Worker from Hello World, a static HTML page, or an uploaded folder of static files (a built single-page app, say). It deploys straight away.
 - **Worker → Overview**: the last 24 hours at a glance, the active deployment, domains and bindings.
+- **Worker → Editor**: the current build's files in a code editor. Deploy (or Ctrl+S) makes a new build from your changes. A Worker deployed with Wrangler shows the bundle Wrangler uploaded, and its next `wrangler deploy` replaces any edits.
 - **Worker → Metrics**: requests by status code, error rate, duration (median and p99), exceptions and cron runs over the last hour, day or week.
 - **Worker → Runtime**: the Worker's celld fleet: where it stores its data, the systemd unit, each node (memory, CPU, cells, WebSockets) and `celld diagnose`'s checks.
 - **Worker → Deployments**: history with the build each came from; roll back to any of them.
