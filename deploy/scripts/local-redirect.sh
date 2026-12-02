@@ -48,6 +48,7 @@ table ip homeflare {
 		type nat hook output priority dstnat; policy accept;
 		ip daddr $edge_ip tcp dport 80 redirect to :$http_port
 		ip daddr $edge_ip tcp dport 443 redirect to :$https_port
+		ip daddr $edge_ip udp dport 443 redirect to :$https_port
 	}
 }
 EOF

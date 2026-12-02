@@ -50,7 +50,8 @@ Caddy listens on host ports 8880 (HTTP) and 8443 (HTTPS), since rootless Podman 
 ```sh
 sudo firewall-cmd --permanent --add-forward-port=port=80:proto=tcp:toport=8880
 sudo firewall-cmd --permanent --add-forward-port=port=443:proto=tcp:toport=8443
-sudo firewall-cmd --permanent --add-port=8880/tcp --add-port=8443/tcp
+sudo firewall-cmd --permanent --add-forward-port=port=443:proto=udp:toport=8443   # HTTP/3
+sudo firewall-cmd --permanent --add-port=8880/tcp --add-port=8443/tcp --add-port=8443/udp
 sudo firewall-cmd --reload
 ```
 

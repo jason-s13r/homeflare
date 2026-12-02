@@ -19,6 +19,8 @@ Network=homeflare.network
 # sets them from HOMEFLARE_HTTP_PORT / HOMEFLARE_HTTPS_PORT.
 PublishPort=8880:80
 PublishPort=8443:443
+# HTTP/3 (QUIC) is UDP on the same port.
+PublishPort=8443:443/udp
 
 [Install]
 WantedBy=default.target

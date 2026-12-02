@@ -69,6 +69,7 @@ export type Domain = {
   status: string;
   error?: string;
   note?: string;
+  warning?: string;
 };
 
 export type Status = {

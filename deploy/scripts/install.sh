@@ -92,6 +92,7 @@ http_port="$(env_get HOMEFLARE_HTTP_PORT)"; http_port="${http_port:-8880}"
 https_port="$(env_get HOMEFLARE_HTTPS_PORT)"; https_port="${https_port:-8443}"
 sed -e "s/^PublishPort=8880:80\$/PublishPort=${http_port}:80/" \
   -e "s/^PublishPort=8443:443\$/PublishPort=${https_port}:443/" \
+  -e "s|^PublishPort=8443:443/udp\$|PublishPort=${https_port}:443/udp|" \
   "$DEPLOY_DIR/quadlet/homeflare.pod" > "$QUADLET_DIR/homeflare.pod"
 chmod 644 "$QUADLET_DIR/homeflare.pod"
 if [ -n "$(env_get TUNNEL_TOKEN)" ]; then
@@ -117,12 +118,14 @@ done
 # Caddy is on high host ports; other devices reach it on 80/443 through a
 # firewall redirect.
 if command -v firewall-cmd >/dev/null &&
-  ! firewall-cmd --query-forward-port=port=443:proto=tcp:toport="$https_port" >/dev/null 2>&1; then
+  { ! firewall-cmd --query-forward-port=port=443:proto=tcp:toport="$https_port" >/dev/null 2>&1 ||
+    ! firewall-cmd --query-forward-port=port=443:proto=udp:toport="$https_port" >/dev/null 2>&1; }; then
   echo
   echo "hint: redirect ports 80/443 to Caddy ($http_port/$https_port) for other devices on your network:"
   echo "    sudo firewall-cmd --permanent --add-forward-port=port=80:proto=tcp:toport=$http_port"
   echo "    sudo firewall-cmd --permanent --add-forward-port=port=443:proto=tcp:toport=$https_port"
-  echo "    sudo firewall-cmd --permanent --add-port=$http_port/tcp --add-port=$https_port/tcp"
+  echo "    sudo firewall-cmd --permanent --add-forward-port=port=443:proto=udp:toport=$https_port"
+  echo "    sudo firewall-cmd --permanent --add-port=$http_port/tcp --add-port=$https_port/tcp --add-port=$https_port/udp"
   echo "    sudo firewall-cmd --reload"
   echo "    And for this machine's own connections: $SCRIPT_DIR/local-redirect.sh"
 fi

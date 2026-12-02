@@ -177,3 +177,36 @@ func TestFromRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestLevelsBelow(t *testing.T) {
+	cases := map[[2]string]int{
+		{"tessera.example.com", "example.com"}:     1,
+		{"tessera.lab.example.com", "example.com"}: 2,
+		{"a.b.c.example.com.", "example.com"}:      3,
+		{"example.com", "example.com"}:             0,
+		{"other.org", "example.com"}:               0,
+	}
+	for in, want := range cases {
+		if got := levelsBelow(in[0], in[1]); got != want {
+			t.Errorf("levelsBelow(%q, %q) = %d, want %d", in[0], in[1], got, want)
+		}
+	}
+}
+
+func TestDeepPublicNameWarns(t *testing.T) {
+	s, _, _, _ := newService(t)
+	ctx := context.Background()
+	h, err := s.Put(ctx, "tessera.lab.example.com", "tessera", Public, "manual")
+	if err != nil || h.Status != "active" || !strings.Contains(h.Warning, "Universal SSL") {
+		t.Fatalf("deep public: %+v %v", h, err)
+	}
+	// Internal names use Homeflare's own certificate, so depth doesn't matter.
+	h, err = s.Put(ctx, "tessera.lab.example.com", "tessera", Internal, "manual")
+	if err != nil || h.Warning != "" {
+		t.Fatalf("deep internal: %+v %v", h, err)
+	}
+	h, err = s.Put(ctx, "tessera.example.com", "tessera", Public, "manual")
+	if err != nil || h.Warning != "" {
+		t.Fatalf("shallow public: %+v %v", h, err)
+	}
+}

@@ -56,6 +56,9 @@ func (h *handlers) putDomain(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	if host.Status == "error" {
 		msgs = append(msgs, api.Message{Code: 10103, Message: host.Error})
 	}
+	if host.Warning != "" {
+		msgs = append(msgs, api.Message{Code: 10105, Message: host.Warning})
+	}
 	if host.Note != "" {
 		msgs = append(msgs, api.Message{Code: 10104, Message: host.Note})
 	}
