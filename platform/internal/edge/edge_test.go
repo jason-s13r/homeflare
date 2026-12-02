@@ -18,10 +18,14 @@ import (
 
 type fakeProxy struct {
 	routes []proxy.Route
+	rules  []proxy.Rule
 	err    error
 }
 
-func (f *fakeProxy) Apply(_ context.Context, r []proxy.Route) error { f.routes = r; return f.err }
+func (f *fakeProxy) Apply(_ context.Context, r []proxy.Route, rules []proxy.Rule) error {
+	f.routes, f.rules = r, rules
+	return f.err
+}
 
 type fakeDNS struct {
 	records map[string]dns.Record

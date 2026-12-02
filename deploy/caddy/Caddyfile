@@ -69,17 +69,25 @@ dash.{$HOMEFLARE_DOMAIN} {
 # One wildcard certificate via DNS-01, so app names stay out of CT logs.
 *.{$HOMEFLARE_DOMAIN} {
 	import worker_logs
+	# Redirects and path routes (Routes in the Dashboard) come first.
+	import /etc/caddy/edge/rules*.caddy
 	import route_app
 }
 
-# Custom domains served on the LAN (internal exposure), one site each.
+# Custom domains and services served on the LAN (internal exposure), one
+# site each.
 import /etc/caddy/edge/sites.caddy
+
+# Your own sites and snippets: ~/.config/homeflare/caddy.d/*.caddy. Homeflare
+# never edits them.
+import /etc/caddy/caddy.d/*.caddy
 
 # Public ingress from cloudflared (plain HTTP inside the homeflare network).
 # edge/public.caddy holds the platform's public custom domains; public.caddy
 # is a hand-managed map from hostname to app name.
 :8000 {
 	import worker_logs
+	import /etc/caddy/edge/rules*.caddy
 	import /etc/caddy/edge/public.caddy
 	import /etc/caddy/public.caddy
 	@public expression `{public_app} != ""`

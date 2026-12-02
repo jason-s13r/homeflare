@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -175,6 +176,8 @@ func (s *Service) Delete(ctx context.Context, name string) error {
 			}
 		}
 		st.Hostnames = kept
+		// Rules for a hostname that's gone go with it.
+		st.Rules = slices.DeleteFunc(st.Rules, func(r store.Rule) bool { return r.Host == name })
 		return nil
 	})
 	if err != nil {
@@ -282,20 +285,22 @@ func firstLabel(name string) string {
 	return name
 }
 
-// applyRoutes pushes all hostnames to the proxy and public ones to the tunnel.
-// Failures are logged and marked on the affected hostnames.
+// applyRoutes pushes all hostnames and rules to the proxy and public ones
+// to the tunnel. Failures are logged and marked on the affected hostnames.
 func (s *Service) applyRoutes(ctx context.Context) {
 	// Archived Workers' domains stay listed but aren't served.
 	var all []store.Hostname
+	var hooks *store.WebhookEndpoint
+	var rules []proxy.Rule
 	s.Store.View(func(st store.State) {
 		for _, h := range st.Hostnames {
-			if a := st.FindApp(h.App); a == nil || !a.Archived {
+			if a := st.FindApp(h.App); h.IsService() || a == nil || !a.Archived {
 				all = append(all, h)
 			}
 		}
+		hooks = st.Webhooks
+		rules = proxyRules(st)
 	})
-	var hooks *store.WebhookEndpoint
-	s.Store.View(func(st store.State) { hooks = st.Webhooks })
 	routes := make([]proxy.Route, 0, len(all)+1)
 	var public []string
 	if hooks != nil && hooks.Enabled && s.Platform != "" {
@@ -306,12 +311,16 @@ func (s *Service) applyRoutes(ctx context.Context) {
 		public = append(public, hooks.Host.Name)
 	}
 	for _, h := range all {
-		routes = append(routes, proxy.Route{Host: h.Name, Upstream: "homeflare-runtime-" + h.App + ":8080", Public: h.Exposure == Public})
+		r := proxy.Route{Host: h.Name, Upstream: "homeflare-runtime-" + h.App + ":8080", Public: h.Exposure == Public}
+		if h.IsService() {
+			r.Upstream, r.Service, r.UpstreamTLS, r.TLSInsecure = h.Upstream, true, h.UpstreamTLS, h.TLSInsecure
+		}
+		routes = append(routes, r)
 		if h.Exposure == Public {
 			public = append(public, h.Name)
 		}
 	}
-	if err := s.Proxy.Apply(ctx, routes); err != nil {
+	if err := s.Proxy.Apply(ctx, routes, rules); err != nil {
 		s.Log.Error("apply proxy routes", "err", err)
 		s.markAll(func(h *store.Hostname) bool { return true }, "proxy: "+err.Error())
 	} else {
@@ -325,6 +334,35 @@ func (s *Service) applyRoutes(ctx context.Context) {
 			s.clearErrors("tunnel: ")
 		}
 	}
+}
+
+// proxyRules turns the enabled rules into proxy rules, in order. Rules for
+// archived Workers' hosts or targets are left out.
+func proxyRules(st store.State) []proxy.Rule {
+	list := append([]store.Rule(nil), st.Rules...)
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Order < list[j].Order })
+	var out []proxy.Rule
+	for _, r := range list {
+		if !r.Enabled {
+			continue
+		}
+		pr := proxy.Rule{Host: r.Host, Path: r.Path}
+		switch r.Action {
+		case RuleRedirect:
+			pr.Redirect, pr.Status, pr.KeepURI = r.Target, r.Status, r.KeepURI
+		case RuleWorker:
+			if a := st.FindApp(r.Target); a == nil || a.Archived {
+				continue
+			}
+			pr.Upstream, pr.Worker = "homeflare-runtime-"+r.Target+":8080", true
+		case RuleUpstream:
+			pr.Upstream, pr.UpstreamTLS, pr.TLSInsecure = r.Target, r.UpstreamTLS, r.TLSInsecure
+		default:
+			continue
+		}
+		out = append(out, pr)
+	}
+	return out
 }
 
 // clearErrors resolves earlier proxy/tunnel errors once applying succeeds.

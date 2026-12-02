@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { Button, Sidebar, useSidebar } from "@cloudflare/kumo";
-import { ArchiveBoxIcon, HardDrivesIcon, ListIcon, CodeIcon, CubeIcon, DatabaseIcon, GitBranchIcon, KeyIcon, PackageIcon, SignOutIcon } from "@phosphor-icons/react";
+import { ArchiveBoxIcon, ArrowsSplitIcon, PlugsConnectedIcon, HardDrivesIcon, ListIcon, CodeIcon, CubeIcon, DatabaseIcon, GitBranchIcon, KeyIcon, PackageIcon, SignOutIcon } from "@phosphor-icons/react";
 import { api, type User } from "../api";
 import { notifyError } from "../lib";
 import { Logo } from "./logo";
@@ -50,6 +50,17 @@ export function Shell(props: { user: User; domain: string; onLogout: () => void;
             <Sidebar.Menu>
               <Sidebar.MenuButton icon={CodeIcon} active={is("/workers")} onClick={() => navigate("/workers")}>
                 Workers
+              </Sidebar.MenuButton>
+            </Sidebar.Menu>
+          </Sidebar.Group>
+          <Sidebar.Group>
+            <Sidebar.GroupLabel>Networking</Sidebar.GroupLabel>
+            <Sidebar.Menu>
+              <Sidebar.MenuButton icon={PlugsConnectedIcon} active={is("/services")} onClick={() => navigate("/services")}>
+                Services
+              </Sidebar.MenuButton>
+              <Sidebar.MenuButton icon={ArrowsSplitIcon} active={is("/routes")} onClick={() => navigate("/routes")}>
+                Routes
               </Sidebar.MenuButton>
             </Sidebar.Menu>
           </Sidebar.Group>
