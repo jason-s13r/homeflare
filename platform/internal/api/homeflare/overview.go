@@ -182,4 +182,3 @@ func (h *handlers) allBuilds(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	}
 	api.OK(w, http.StatusOK, nonNil(builds))
 }
-
