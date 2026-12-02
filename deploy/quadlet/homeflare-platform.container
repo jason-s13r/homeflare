@@ -32,11 +32,16 @@ Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user-bus
 # Service. Same level of access as the systemd bus above.
 Volume=%t/podman:/run/podman
 Environment=HOMEFLARE_PODMAN_SOCKET=/run/podman/podman.sock
+# Unit logs: the platform asks systemd to run journalctl on the host, writing
+# to a FIFO in this directory (%t/homeflare on the host).
+Volume=%t/homeflare:/run/homeflare-host
+Environment=HOMEFLARE_HOST_RUNTIME=%t/homeflare
 # SELinux would otherwise block the bus socket (e.g. on Fedora/Bazzite).
 SecurityLabelDisable=true
 
 [Service]
 Restart=always
+ExecStartPre=/usr/bin/mkdir -p %t/homeflare
 
 [Install]
 WantedBy=default.target

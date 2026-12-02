@@ -31,6 +31,8 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/providers/proxy/caddy"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/celld"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/s3"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/systemdbus"
+	"github.com/jason-s13r/homeflare/platform/internal/resources"
 	"github.com/jason-s13r/homeflare/platform/internal/secrets"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 	"github.com/jason-s13r/homeflare/platform/internal/telemetry"
@@ -134,6 +136,23 @@ func run(log *slog.Logger) error {
 	if sock := getenv("HOMEFLARE_PODMAN_SOCKET", "/run/podman/podman.sock"); sock != "" {
 		if _, err := os.Stat(sock); err == nil {
 			deps.Podman = podman.New(sock)
+		}
+	}
+
+	// Resource use of containers, user units and the machine, sampled
+	// every 10s; the last hour in memory, minute rollups on disk.
+	deps.Resources = &resources.Sampler{
+		Podman: deps.Podman, Units: os.Getenv("DBUS_SESSION_BUS_ADDRESS") != "",
+		Dir: filepath.Join(cfg.DataDir, "resources"), Retention: cfg.LogRetention,
+		ProcDir: getenv("HOMEFLARE_HOST_PROC", "/proc"), Log: log,
+	}
+	go deps.Resources.Run(ctx)
+	// Unit journals: journalctl runs on the host and writes to a FIFO in a
+	// directory shared with this container.
+	if dir := getenv("HOMEFLARE_RUNTIME_SHARE", "/run/homeflare-host"); dir != "" {
+		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+			systemdbus.FIFODir = dir
+			systemdbus.HostFIFODir = getenv("HOMEFLARE_HOST_RUNTIME", dir)
 		}
 	}
 

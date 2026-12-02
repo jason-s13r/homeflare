@@ -86,15 +86,16 @@ Setup creates your user (username + password for the Dashboard) and an admin API
 - **Account home**: search, your Workers, services and recently opened pages, then analytics across every Worker (requests, error rate, p99 duration, cron runs and alarms, build minutes, each against the period before), Worker health, the busiest Workers, and recent deployments and builds.
 - **Logs** and **Analytics**: the Logs and Metrics views across every Worker, with a Worker filter and a per-Worker breakdown.
 - **Builds**: git builds across every Worker.
+- **Processes**: the machine's CPU and memory, and every container and systemd user service on it with what it's using now, which Worker or service it runs, and pages with its history and output (below).
 - **Workers**: every app with its runtime status, current version and URL.
 - **Create**: a new Worker from a git repository, Hello World, a static HTML page, or an uploaded folder of static files (a built single-page app, say).
 - **Worker → Overview**: the last 24 hours at a glance, the active deployment, domains and bindings.
 - **Worker → Editor**: the current build's files in a code editor. Deploy (or Ctrl+S) makes a new build from your changes. A Worker deployed with Wrangler shows the bundle Wrangler uploaded, and its next `wrangler deploy` replaces any edits.
 - **Worker → Metrics**: requests by status code, error rate, duration (median and p99), exceptions and cron runs over the last hour, day or week.
-- **Worker → Runtime**: the Worker's celld fleet: where it stores its data, the systemd unit, each node (memory, CPU, cells, WebSockets) and `celld diagnose`'s checks.
+- **Worker → Runtime**: the Worker's celld fleet: where it stores its data, the systemd unit, each node (memory, CPU, cells, WebSockets) and `celld diagnose`'s checks, then its container's CPU, memory, network and disk use, and celld's own output.
 - **Worker → Deployments**: history with the build each came from (and the commit, for git deploys); roll back to any of them.
 - **Worker → Builds**: the connected repository and its build settings, a webhook to set up, and each build's status and log (live while it runs).
-- **Worker → Logs**: requests, cron runs and alarms with their console output and exceptions; search, filter by outcome and level, or follow live.
+- **Worker → Logs**: requests, cron runs and alarms with their console output, exceptions and trace; search, filter by outcome and level, or follow live.
 - **Worker → Domains**: the default domain plus custom domains; add one, switch it between internal and public, remove it.
 - **Worker → Settings**: restart, stop (stays stopped across reboots and deploys until started), archive (removes the runtime unit and takes the domains offline but keeps data, deployments and settings; unarchive brings it all back), and delete, optionally with the Worker's data.
 - **Worker → Variables and Secrets**: plain text and JSON variables; secrets (values are never shown again). Changes redeploy the current build.
@@ -261,7 +262,20 @@ Every request, cron run and Durable Object alarm becomes an event with its conso
 
 How it's put together: Caddy gives each request a trace id (its `tracing` directive) and streams its access log to the platform, and each runtime sends its traces and console output to the platform over OTLP, so the two join on the trace id. Events appear about a second after the request. They're kept on the platform's volume for 7 days (`HOMEFLARE_LOG_RETENTION`, e.g. `30d`).
 
+Each event keeps its trace: Caddy's request and celld's spans under it (Durable Object calls, storage, outbound fetches), drawn as a waterfall when you open the event.
+
 The platform gives each runtime its telemetry settings in a Quadlet drop-in (`homeflare-runtime@<app>.container.d/10-homeflare.conf`, with that app's token), and restarts a runtime once when they change. Runtimes reach the platform by the pod's name; `HOMEFLARE_TELEMETRY_URL` overrides that, and `off` turns it off.
+
+## Processes: containers, user services and the machine
+
+Homeflare also watches what else runs on the machine, whether or not it's behind a hostname:
+
+- **Resources**: every 10 seconds the platform reads each running container's CPU, memory, network and disk counters from Podman's API, each systemd user service's from systemd (its cgroup: `CPUUsageNSec`, `MemoryCurrent`, `IOReadBytes`…; network only with `IPAccounting=yes`), and the machine's CPU and memory from `/proc`. The last hour stays in memory at that resolution; minute averages and peaks are kept on the platform's volume as long as logs (`HOMEFLARE_LOG_RETENTION`).
+- **Output**: a container's stdout and stderr through Podman's API, and a user service's journal. The platform runs in a container, so for a journal it asks your systemd to run `journalctl --user` as a short-lived unit that writes to a file in `%t/homeflare` (mounted into the platform). Both can be followed live.
+
+A service page gets Resources and Output tabs when Homeflare knows what runs it: the container or user service you picked when adding it, or, for addresses typed by hand, the container with that name, pod or published port. A Worker's Runtime tab shows its `homeflare-runtime-<app>` container the same way.
+
+![A container's resources](docs/dashboard-process.png)
 
 ## Custom domains
 

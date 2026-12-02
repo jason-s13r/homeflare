@@ -222,10 +222,6 @@ func (s *Service) addSpans(spans []Span) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, sp := range spans {
-		// Outbound fetch() spans carry nothing the event needs.
-		if sp.Kind == 3 && sp.StatusCode != 2 {
-			continue
-		}
 		p := s.piece(sp.TraceID)
 		p.spans = append(p.spans, sp)
 	}

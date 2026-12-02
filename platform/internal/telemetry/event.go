@@ -27,7 +27,26 @@ type Event struct {
 	Cell       string      `json:"cell,omitempty"` // Durable Object class and id
 	Logs       []Log       `json:"logs"`
 	Exceptions []Exception `json:"exceptions"`
+	// Spans is the trace: Caddy's request (when there is one) and celld's
+	// spans under it, oldest first.
+	Spans []TraceSpan `json:"spans,omitempty"`
 }
+
+// TraceSpan is one span of an event's trace.
+type TraceSpan struct {
+	ID         string            `json:"id"`
+	Parent     string            `json:"parent,omitempty"`
+	Name       string            `json:"name"`
+	Kind       string            `json:"kind,omitempty"` // server | client | internal | producer | consumer
+	Start      float64           `json:"start"`          // unix milliseconds
+	DurationMs float64           `json:"duration_ms"`
+	Error      string            `json:"error,omitempty"`
+	Attrs      map[string]string `json:"attrs,omitempty"`
+}
+
+const maxSpans = 200
+
+var spanKinds = []string{"", "internal", "server", "client", "producer", "consumer"}
 
 type Request struct {
 	Method   string            `json:"method"`
@@ -57,6 +76,7 @@ type Exception struct {
 type access struct {
 	TS      float64 `json:"ts"`
 	TraceID string  `json:"traceID"`
+	SpanID  string  `json:"spanID"`
 	Request struct {
 		ClientIP string              `json:"client_ip"`
 		Proto    string              `json:"proto"`
@@ -189,6 +209,7 @@ func (p *pending) build(app string) (Event, bool) {
 		ev.Timestamp = p.first
 	}
 	ev.DurationMs = math.Round(ev.DurationMs*1000) / 1000
+	ev.Spans = p.trace()
 	ev.ID = ev.TraceID
 	if ev.ID == "" {
 		ev.ID = strconv.FormatUint(rand.Uint64(), 16)
@@ -224,8 +245,6 @@ func first(h map[string][]string, key string) string {
 	return ""
 }
 
-// flatHeaders keeps one value per header, lower-cased like Cloudflare's tail.
-// Caddy already redacts Cookie and Authorization.
 // ServicePrefix marks a Service's events: they're stored as "@<hostname>",
 // next to the Workers' own.
 const ServicePrefix = "@"
@@ -235,6 +254,7 @@ const ServicePrefix = "@"
 // (X-Emby-Token, X-Api-Key, X-Auth-Token…).
 var secretHeader = regexp.MustCompile(`(?i)(auth|token|key|secret|session|cookie|password|credential|signature)`)
 
+// flatHeaders keeps one value per header, lower-cased like Cloudflare's tail.
 func flatHeaders(h map[string][]string) map[string]string {
 	out := make(map[string]string, len(h))
 	for k, v := range h {
@@ -266,3 +286,64 @@ func parseException(msg string, ts int64) Exception {
 	ex.Message = msg
 	return ex
 }
+
+// trace lists the pieces' spans for the event, with Caddy's request as a
+// span of its own: celld continues Caddy's trace, so its entry span's parent
+// is Caddy's span id.
+func (p *pending) trace() []TraceSpan {
+	out := []TraceSpan{}
+	if a := p.access; a != nil && a.SpanID != "" {
+		start := a.TS*1000 - a.Duration*1000
+		out = append(out, TraceSpan{
+			ID: a.SpanID, Name: "caddy " + a.Request.Method + " " + a.Request.Host, Kind: "server",
+			Start: round3(start), DurationMs: round3(a.Duration * 1000),
+			Attrs: map[string]string{"http.status": strconv.Itoa(a.Status), "url.path": a.Request.URI},
+		})
+		if a.Status >= 500 {
+			out[0].Error = strconv.Itoa(a.Status)
+		}
+	}
+	for _, s := range p.spans {
+		if len(out) >= maxSpans {
+			break
+		}
+		ts := TraceSpan{
+			ID: s.SpanID, Parent: s.ParentSpanID, Name: s.Name,
+			Start: round3(float64(s.Start) / 1e6), DurationMs: round3(float64(s.End-s.Start) / 1e6),
+		}
+		if s.Kind > 0 && s.Kind < len(spanKinds) {
+			ts.Kind = spanKinds[s.Kind]
+		}
+		if s.StatusCode == 2 {
+			ts.Error = s.StatusMessage
+			if ts.Error == "" {
+				ts.Error = "error"
+			}
+		}
+		if len(s.Attrs) > 0 {
+			ts.Attrs = make(map[string]string, len(s.Attrs))
+			for k, v := range s.Attrs {
+				if k == "celld.parent_remote" {
+					continue
+				}
+				ts.Attrs[k] = v
+			}
+		}
+		out = append(out, ts)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(out, func(a, b TraceSpan) int {
+		switch {
+		case a.Start < b.Start:
+			return -1
+		case a.Start > b.Start:
+			return 1
+		}
+		return 0
+	})
+	return out
+}
+
+func round3(f float64) float64 { return math.Round(f*1000) / 1000 }

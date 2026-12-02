@@ -23,7 +23,13 @@ import {
   ListMagnifyingGlassIcon,
   MagnifyingGlassIcon,
 } from "@phosphor-icons/react";
-import { api, type App, type LogEvent, type LogFilter } from "../api";
+import {
+  api,
+  type App,
+  type LogEvent,
+  type LogFilter,
+  type TraceSpan,
+} from "../api";
 import { notifyError } from "../lib";
 import { Section } from "./worker";
 
@@ -434,6 +440,7 @@ function EventDetail({ ev }: { ev: LogEvent }) {
       ) : ev.app.startsWith("@") ? null : (
         <p className="mb-3 text-kumo-subtle">No console output.</p>
       )}
+      {ev.spans && ev.spans.length > 0 && <TraceView spans={ev.spans} />}
       <dl className="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-1 text-xs md:grid-cols-[8rem_1fr]">
         {ev.request && (
           <>
@@ -472,4 +479,70 @@ function EventDetail({ ev }: { ev: LogEvent }) {
       </dl>
     </div>
   );
+}
+
+// TraceView draws an event's spans as a waterfall: each on its own row,
+// indented under its parent, its bar placed in the trace's time.
+function TraceView({ spans }: { spans: TraceSpan[] }) {
+  const t0 = Math.min(...spans.map((s) => s.start));
+  const end = Math.max(...spans.map((s) => s.start + s.duration_ms));
+  const total = Math.max(end - t0, 0.001);
+  const ids = new Set(spans.map((s) => s.id));
+  const depth = (s: TraceSpan): number => {
+    let d = 0;
+    let p = s.parent;
+    for (let guard = 0; p && ids.has(p) && guard < 20; guard++) {
+      d++;
+      p = spans.find((x) => x.id === p)?.parent;
+    }
+    return d;
+  };
+  return (
+    <div className="mb-3 rounded-md border border-kumo-line bg-kumo-base text-xs">
+      <div className="flex justify-between border-b border-kumo-line px-3 py-1.5 text-kumo-subtle">
+        <span>Trace · {spans.length} spans</span>
+        <span className="tabular-nums">{formatDuration(total)}</span>
+      </div>
+      <div className="py-1">
+        {spans.map((s) => {
+          const left = ((s.start - t0) / total) * 100;
+          const width = Math.max((s.duration_ms / total) * 100, 0.4);
+          const attrs = Object.entries(s.attrs ?? {})
+            .map(([k, v]) => `${k}: ${v}`)
+            .join("\n");
+          return (
+            <div
+              key={s.id + s.start}
+              className="grid grid-cols-[minmax(9rem,16rem)_1fr_4.5rem] items-center gap-2 px-3 py-0.5 hover:bg-kumo-tint"
+              title={[s.name, s.error && `Error: ${s.error}`, attrs]
+                .filter(Boolean)
+                .join("\n")}
+            >
+              <span
+                className={`truncate font-mono ${s.error ? "text-kumo-danger" : ""}`}
+                style={{ paddingLeft: `${depth(s) * 0.75}rem` }}
+              >
+                {s.name}
+              </span>
+              <span className="relative h-3 rounded-sm bg-kumo-tint">
+                <span
+                  className={`absolute inset-y-0 rounded-sm ${s.error ? "bg-kumo-danger" : s.name.startsWith("caddy") ? "bg-kumo-inactive" : "bg-kumo-brand"}`}
+                  style={{ left: `${left}%`, width: `${width}%` }}
+                />
+              </span>
+              <span className="text-right tabular-nums text-kumo-subtle">
+                {formatDuration(s.duration_ms)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function formatDuration(ms: number) {
+  if (ms < 1) return `${Math.round(ms * 1000)} µs`;
+  if (ms < 1000) return `${ms < 10 ? ms.toFixed(2) : Math.round(ms)} ms`;
+  return `${(ms / 1000).toFixed(2)} s`;
 }

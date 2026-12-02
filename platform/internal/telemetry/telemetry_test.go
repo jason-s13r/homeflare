@@ -137,6 +137,13 @@ func TestAssembleStoreQuery(t *testing.T) {
 		hi.Logs[0].Level != "log" || hi.Request.Headers["user-agent"] == "" {
 		t.Fatalf("hi: %+v", hi)
 	}
+	if len(hi.Spans) != 2 || !strings.HasPrefix(hi.Spans[0].Name, "caddy GET") || hi.Spans[1].Name != "celld.fetch" ||
+		hi.Spans[1].Parent != hi.Spans[0].ID || hi.Spans[1].Start < hi.Spans[0].Start || hi.Spans[1].Attrs["celld.parent_remote"] != "" {
+		t.Fatalf("hi trace: %+v", hi.Spans)
+	}
+	if boom := events[1]; len(boom.Spans) != 2 || boom.Spans[0].Error != "500" || boom.Spans[1].Error == "" {
+		t.Fatalf("boom trace: %+v", boom.Spans)
+	}
 	if got, _ := s.Query("otelapp", Filter{Query: "KABOOM"}, 0, 10); len(got) != 1 {
 		t.Fatalf("search: %d", len(got))
 	}

@@ -1,0 +1,368 @@
+package homeflare
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jason-s13r/homeflare/platform/internal/api"
+	"github.com/jason-s13r/homeflare/platform/internal/auth"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/podman"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/systemdbus"
+	"github.com/jason-s13r/homeflare/platform/internal/resources"
+	"github.com/jason-s13r/homeflare/platform/internal/store"
+)
+
+// Processes: the containers and user service units on this machine, with
+// their output (Podman's logs, the unit's journal) and resource use.
+
+func registerProcesses(mux *http.ServeMux, d *api.Deps, h *handlers) {
+	mux.HandleFunc("GET "+prefix+"/processes", d.Require(auth.HomeflareAdmin, h.listProcesses))
+	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/logs", d.Require(auth.HomeflareAdmin, h.processLogs))
+	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/logs/live", d.Require(auth.HomeflareAdmin, h.processLiveLogs))
+	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/resources", d.Require(auth.HomeflareAdmin, h.processResources))
+	mux.HandleFunc("GET "+prefix+"/services/{name}/process", d.Require(auth.HomeflareAdmin, h.serviceProcessGet))
+}
+
+// serviceProcessGet says what runs a service: {"key", "kind", "name", "auto"},
+// or a null result when Homeflare can't tell.
+func (h *handlers) serviceProcessGet(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	name := strings.ToLower(r.PathValue("name"))
+	var svc *store.Hostname
+	h.d.Store.View(func(st store.State) {
+		if x := st.FindHostname(name); x != nil && x.IsService() {
+			c := *x
+			svc = &c
+		}
+	})
+	if svc == nil {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "no such service")
+		return
+	}
+	var containers []podman.Container
+	if h.d.Podman != nil && svc.Process == "" {
+		containers, _ = h.d.Podman.Containers(r.Context())
+	}
+	key := serviceProcess(*svc, containers)
+	if key == "" {
+		api.OK(w, http.StatusOK, nil)
+		return
+	}
+	kind, pname, _ := strings.Cut(key, ":")
+	api.OK(w, http.StatusOK, map[string]any{"key": key, "kind": kind, "name": pname, "auto": svc.Process == ""})
+}
+
+type processInfo struct {
+	Key         string            `json:"key"`
+	Kind        string            `json:"kind"` // container | unit
+	Name        string            `json:"name"`
+	Description string            `json:"description,omitempty"`
+	Image       string            `json:"image,omitempty"`
+	State       string            `json:"state"`
+	Pod         string            `json:"pod,omitempty"`
+	Unit        string            `json:"unit,omitempty"`
+	Homeflare   bool              `json:"homeflare,omitempty"` // one of Homeflare's own
+	Worker      string            `json:"worker,omitempty"`    // a Worker's runtime
+	Services    []string          `json:"services"`            // service hostnames it runs
+	Sample      *resources.Sample `json:"sample,omitempty"`
+}
+
+const runtimePrefix = "homeflare-runtime-"
+
+func (h *handlers) listProcesses(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	out := map[string]any{}
+	errs := map[string]string{}
+	var latest map[string]resources.Sample
+	if h.d.Resources != nil {
+		latest = h.d.Resources.Latest()
+		for k, v := range h.d.Resources.Errors() {
+			errs[k] = v
+		}
+	}
+	sample := func(key string) *resources.Sample {
+		if s, ok := latest[key]; ok {
+			return &s
+		}
+		return nil
+	}
+
+	var containers []podman.Container
+	if h.d.Podman == nil {
+		errs[resources.Container] = "Homeflare can't see Podman: run install.sh again to give the platform the Podman socket (podman.socket)."
+	} else if list, err := h.d.Podman.Containers(r.Context()); err != nil {
+		errs[resources.Container] = err.Error()
+	} else {
+		containers = list
+	}
+	services := h.serviceProcesses(containers)
+
+	procs := []processInfo{}
+	for _, c := range containers {
+		p := processInfo{Key: resources.Key(resources.Container, c.Name), Kind: resources.Container, Name: c.Name,
+			Image: c.Image, State: c.State, Pod: c.Pod, Unit: c.Unit, Services: []string{}}
+		p.Homeflare = strings.HasPrefix(c.Name, "homeflare-") || c.Pod == "homeflare"
+		if app, ok := strings.CutPrefix(c.Name, runtimePrefix); ok {
+			p.Worker = app
+		}
+		p.Services = append(p.Services, services[p.Key]...)
+		p.Sample = sample(p.Key)
+		procs = append(procs, p)
+	}
+	if units, err := systemdbus.UserServices(r.Context()); err != nil {
+		errs[resources.Unit] = err.Error()
+	} else {
+		for _, u := range units {
+			p := processInfo{Key: resources.Key(resources.Unit, u.Unit), Kind: resources.Unit, Name: u.Unit,
+				Description: u.Description, State: u.ActiveState, Services: []string{}}
+			p.Services = append(p.Services, services[p.Key]...)
+			p.Sample = sample(p.Key)
+			procs = append(procs, p)
+		}
+	}
+	out["processes"] = procs
+	host := map[string]any{"sample": sample(resources.Host)}
+	if h.d.Podman != nil {
+		if info, err := h.d.Podman.Host(r.Context()); err == nil {
+			host["info"] = info
+		}
+	}
+	out["host"] = host
+	out["errors"] = errs
+	out["sampling"] = h.d.Resources != nil
+	api.OK(w, http.StatusOK, out)
+}
+
+// serviceProcesses maps process keys to the service hostnames they run: a
+// service's own Process, else its upstream's container (by name, by pod
+// name, or by published port on host.containers.internal).
+func (h *handlers) serviceProcesses(containers []podman.Container) map[string][]string {
+	out := map[string][]string{}
+	if h.d.Edge == nil {
+		return out
+	}
+	for _, s := range h.d.Edge.Services() {
+		if key := serviceProcess(s, containers); key != "" {
+			out[key] = append(out[key], s.Name)
+		}
+	}
+	return out
+}
+
+func serviceProcess(s store.Hostname, containers []podman.Container) string {
+	if s.Process != "" {
+		return s.Process
+	}
+	host, portStr, err := net.SplitHostPort(s.Upstream)
+	if err != nil {
+		return ""
+	}
+	port, _ := strconv.Atoi(portStr)
+	var byPod string
+	for _, c := range containers {
+		switch {
+		case host == "host.containers.internal":
+			for _, p := range c.Ports {
+				// Pod members all show the pod's ports: take the one
+				// whose own port it is, or the first member.
+				if p.Host == port && (!c.PodPorts || byPod == "") {
+					if !c.PodPorts {
+						return resources.Key(resources.Container, c.Name)
+					}
+					byPod = c.Name
+				}
+			}
+		case host == c.Name:
+			return resources.Key(resources.Container, c.Name)
+		case host == c.Pod && byPod == "":
+			byPod = c.Name
+		}
+	}
+	if byPod != "" {
+		return resources.Key(resources.Container, byPod)
+	}
+	return ""
+}
+
+// process reads {kind}/{name}; ok is false after writing an error.
+func (h *handlers) process(w http.ResponseWriter, r *http.Request) (kind, name string, ok bool) {
+	kind, name = r.PathValue("kind"), r.PathValue("name")
+	switch kind {
+	case resources.Container:
+		if h.d.Podman == nil {
+			api.Fail(w, http.StatusNotImplemented, api.CodeUnsupported, "Homeflare can't see Podman: run install.sh again to give the platform the Podman socket")
+			return "", "", false
+		}
+	case resources.Unit:
+		if !strings.HasSuffix(name, ".service") {
+			api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "not a service unit")
+			return "", "", false
+		}
+	case resources.Host:
+	default:
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "no such kind of process")
+		return "", "", false
+	}
+	return kind, name, true
+}
+
+// processLogs: GET .../logs?tail=200&since=<unix ms>&until=<unix ms>, oldest first.
+func (h *handlers) processLogs(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	kind, name, ok := h.process(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	tail, _ := strconv.Atoi(q.Get("tail"))
+	if tail <= 0 || tail > 5000 {
+		tail = 300
+	}
+	var since, until time.Time
+	if ms, err := strconv.ParseInt(q.Get("since"), 10, 64); err == nil && ms > 0 {
+		since = time.UnixMilli(ms)
+	}
+	if ms, err := strconv.ParseInt(q.Get("until"), 10, 64); err == nil && ms > 0 {
+		until = time.UnixMilli(ms)
+	}
+	lines := []podman.LogLine{}
+	add := func(l podman.LogLine) { lines = append(lines, l) }
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	var err error
+	switch kind {
+	case resources.Container:
+		err = h.d.Podman.Logs(ctx, name, podman.LogOptions{Tail: tail, Since: since, Until: until}, add)
+	case resources.Unit:
+		err = systemdbus.Journal(ctx, name, tail, since, false, add)
+	default:
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "the machine has no logs here")
+		return
+	}
+	if errors.Is(err, podman.ErrNotFound) {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "no such container")
+		return
+	}
+	if err != nil {
+		api.Fail(w, http.StatusBadGateway, api.CodeInternal, err.Error())
+		return
+	}
+	if !until.IsZero() {
+		cut := until.UnixMilli()
+		kept := lines[:0]
+		for _, l := range lines {
+			if l.Time <= cut {
+				kept = append(kept, l)
+			}
+		}
+		lines = kept
+	}
+	if len(lines) > tail {
+		lines = lines[len(lines)-tail:]
+	}
+	api.OK(w, http.StatusOK, lines)
+}
+
+// processLiveLogs streams new lines as Server-Sent Events.
+func (h *handlers) processLiveLogs(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	kind, name, ok := h.process(w, r)
+	if !ok || kind == resources.Host {
+		if ok {
+			api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "the machine has no logs here")
+		}
+		return
+	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprint(w, ": connected\n\n")
+	_ = rc.Flush()
+
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	lines := make(chan podman.LogLine, 256)
+	done := make(chan error, 1)
+	go func() {
+		send := func(l podman.LogLine) {
+			select {
+			case lines <- l:
+			case <-ctx.Done():
+			}
+		}
+		var err error
+		if kind == resources.Container {
+			err = h.d.Podman.Logs(ctx, name, podman.LogOptions{Follow: true}, send)
+		} else {
+			err = systemdbus.Journal(ctx, name, 0, time.Time{}, true, send)
+		}
+		done <- err
+	}()
+	ping := time.NewTicker(20 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case err := <-done:
+			msg := "ended"
+			if err != nil && ctx.Err() == nil {
+				msg = err.Error()
+			}
+			b, _ := json.Marshal(map[string]string{"message": msg})
+			fmt.Fprintf(w, "event: end\ndata: %s\n\n", b)
+			_ = rc.Flush()
+			return
+		case l := <-lines:
+			b, _ := json.Marshal(l)
+			if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
+				return
+			}
+			_ = rc.Flush()
+		case <-ping.C:
+			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+				return
+			}
+			_ = rc.Flush()
+		}
+	}
+}
+
+var resourceRanges = map[string][2]time.Duration{
+	"15m": {15 * time.Minute, 10 * time.Second},
+	"1h":  {time.Hour, 30 * time.Second},
+	"24h": {24 * time.Hour, 15 * time.Minute},
+	"7d":  {7 * 24 * time.Hour, 2 * time.Hour},
+}
+
+// processResources: GET .../resources?range=15m|1h|24h|7d
+func (h *handlers) processResources(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	kind, name, ok := h.process(w, r)
+	if !ok {
+		return
+	}
+	if h.d.Resources == nil {
+		api.Fail(w, http.StatusNotImplemented, api.CodeUnsupported, "resource sampling is off on this platform")
+		return
+	}
+	rg, ok := resourceRanges[r.URL.Query().Get("range")]
+	if !ok {
+		rg = resourceRanges["1h"]
+	}
+	until := h.d.Now().UnixMilli()
+	since := until - rg[0].Milliseconds()
+	samples, err := h.d.Resources.Query(resources.Key(kind, name), since, until, rg[1].Milliseconds())
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	sort.Slice(samples, func(i, j int) bool { return samples[i].T < samples[j].T })
+	api.OK(w, http.StatusOK, map[string]any{"since": since, "until": until, "step_ms": rg[1].Milliseconds(), "samples": samples})
+}

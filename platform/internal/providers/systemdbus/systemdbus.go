@@ -3,6 +3,7 @@ package systemdbus
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strconv"
 
@@ -18,6 +19,9 @@ import (
 // HOMEFLARE_HOST_UID (Quadlet: Environment=HOMEFLARE_HOST_UID=%U) to send the
 // host uid instead.
 func Connect(ctx context.Context) (*sd.Conn, error) {
+	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") == "" {
+		return nil, errors.New("Homeflare can't reach your systemd user bus: run install.sh again to give the platform DBUS_SESSION_BUS_ADDRESS")
+	}
 	uid := os.Getenv("HOMEFLARE_HOST_UID")
 	if _, err := strconv.Atoi(uid); err != nil {
 		uid = strconv.Itoa(os.Getuid())

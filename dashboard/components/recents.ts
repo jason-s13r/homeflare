@@ -2,7 +2,12 @@ import { useEffect, useState } from "react";
 
 // Recents: the Dashboard pages you opened lately, kept in this browser.
 
-export type Recent = { path: string; section: string; title: string; at: number };
+export type Recent = {
+  path: string;
+  section: string;
+  title: string;
+  at: number;
+};
 
 const KEY = "homeflare:recents";
 const MAX = 8;
@@ -15,6 +20,13 @@ const sections: [RegExp, string, (m: RegExpMatchArray) => string][] = [
   [/^\/durable-objects$/, "Compute", () => "Durable Objects"],
   [/^\/logs$/, "Observability", () => "Logs"],
   [/^\/analytics$/, "Observability", () => "Analytics"],
+  [/^\/processes$/, "Observability", () => "Processes"],
+  [/^\/processes\/host\/host$/, "Processes", () => "This machine"],
+  [
+    /^\/processes\/[^/]+\/([^/]+)$/,
+    "Processes",
+    (m) => decodeURIComponent(m[1]),
+  ],
   [/^\/services\/([^/]+)$/, "Services", (m) => decodeURIComponent(m[1])],
   [/^\/services$/, "Networking", () => "Services"],
   [/^\/routes$/, "Networking", () => "Routes"],
@@ -41,7 +53,10 @@ export function recordVisit(path: string) {
   for (const [re, section, title] of sections) {
     const m = path.match(re);
     if (!m) continue;
-    const next = [{ path, section, title: title(m), at: Date.now() }, ...read().filter((r) => r.path !== path)].slice(0, MAX);
+    const next = [
+      { path, section, title: title(m), at: Date.now() },
+      ...read().filter((r) => r.path !== path),
+    ].slice(0, MAX);
     try {
       localStorage.setItem(KEY, JSON.stringify(next));
     } catch {

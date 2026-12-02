@@ -1,29 +1,45 @@
 import { Link } from "wouter";
 import { Badge, Banner, LayerCard, Loader, Table } from "@cloudflare/kumo";
-import { CheckCircleIcon, MinusCircleIcon, WarningCircleIcon, XCircleIcon } from "@phosphor-icons/react";
+import {
+  CheckCircleIcon,
+  MinusCircleIcon,
+  WarningCircleIcon,
+  XCircleIcon,
+} from "@phosphor-icons/react";
 import { api, type App, type RuntimeNode } from "../api";
 import { useLoad } from "../lib";
 import { bytes } from "./r2";
+import { OutputPanel, ResourcesPanel } from "../components/process-views";
 
 function Verdict({ v }: { v: string }) {
   switch (v) {
     case "ok":
       return <CheckCircleIcon className="text-kumo-success" aria-label="OK" />;
     case "skip":
-      return <MinusCircleIcon className="text-kumo-subtle" aria-label="Skipped" />;
+      return (
+        <MinusCircleIcon className="text-kumo-subtle" aria-label="Skipped" />
+      );
     case "warn":
-      return <WarningCircleIcon className="text-kumo-warning" aria-label="Warning" />;
+      return (
+        <WarningCircleIcon className="text-kumo-warning" aria-label="Warning" />
+      );
     default:
       return <XCircleIcon className="text-kumo-danger" aria-label="Failed" />;
   }
 }
 
-function Card(props: { title: string; description?: string; children: React.ReactNode }) {
+function Card(props: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
   return (
     <LayerCard className="mb-4 p-0">
       <LayerCard.Secondary>
         <div className="font-medium">{props.title}</div>
-        {props.description && <div className="text-sm text-kumo-subtle">{props.description}</div>}
+        {props.description && (
+          <div className="text-sm text-kumo-subtle">{props.description}</div>
+        )}
       </LayerCard.Secondary>
       <LayerCard.Primary className="p-0">{props.children}</LayerCard.Primary>
     </LayerCard>
@@ -35,38 +51,77 @@ function NodeRow({ n }: { n: RuntimeNode }) {
   return (
     <Table.Row>
       <Table.Cell>
-        <div className="font-mono text-xs">{n.id.replace(/^node_/, "").slice(0, 12)}</div>
-        {n.address && <div className="text-xs text-kumo-subtle">{n.address}</div>}
+        <div className="font-mono text-xs">
+          {n.id.replace(/^node_/, "").slice(0, 12)}
+        </div>
+        {n.address && (
+          <div className="text-xs text-kumo-subtle">{n.address}</div>
+        )}
       </Table.Cell>
-      <Table.Cell>{n.live ? <Badge variant="green">Live</Badge> : <Badge variant="outline">{n.detail || n.verdict}</Badge>}</Table.Cell>
-      <Table.Cell className="tabular-nums">{s.rss_bytes ? bytes(Number(s.rss_bytes)) : "—"}</Table.Cell>
-      <Table.Cell className="tabular-nums">{s.cpu_percent ? `${s.cpu_percent}%` : "—"}</Table.Cell>
+      <Table.Cell>
+        {n.live ? (
+          <Badge variant="green">Live</Badge>
+        ) : (
+          <Badge variant="outline">{n.detail || n.verdict}</Badge>
+        )}
+      </Table.Cell>
+      <Table.Cell className="tabular-nums">
+        {s.rss_bytes ? bytes(Number(s.rss_bytes)) : "—"}
+      </Table.Cell>
+      <Table.Cell className="tabular-nums">
+        {s.cpu_percent ? `${s.cpu_percent}%` : "—"}
+      </Table.Cell>
       <Table.Cell className="tabular-nums">{s.owned_cells ?? "—"}</Table.Cell>
       <Table.Cell className="tabular-nums">{s.websockets ?? "—"}</Table.Cell>
-      <Table.Cell>{s.pressured === "true" ? <Badge variant="orange">Pressured</Badge> : s.pressured ? "No" : "—"}</Table.Cell>
+      <Table.Cell>
+        {s.pressured === "true" ? (
+          <Badge variant="orange">Pressured</Badge>
+        ) : s.pressured ? (
+          "No"
+        ) : (
+          "—"
+        )}
+      </Table.Cell>
     </Table.Row>
   );
 }
 
 export function RuntimeTab({ app }: { app: App }) {
-  const { data: rt, error, loading, reload } = useLoad(() => api.runtimeInfo(app.name), [app.name]);
+  const {
+    data: rt,
+    error,
+    loading,
+    reload,
+  } = useLoad(() => api.runtimeInfo(app.name), [app.name]);
   if (error) return <Banner variant="error">{error.message}</Banner>;
   if (!rt) return <Loader />;
   const nodes = rt.nodes ?? [];
   return (
     <>
-      <Card title="Fleet" description="This Worker runs as its own celld fleet.">
+      <Card
+        title="Fleet"
+        description="This Worker runs as its own celld fleet."
+      >
         <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-2 px-4 py-3 text-sm md:grid-cols-[10rem_1fr]">
           <dt className="text-kumo-subtle">Storage</dt>
           <dd className="break-all">
-            <span className="font-mono">{rt.bucket}</span> <span className="text-kumo-subtle">({rt.bucket_scope})</span>{" "}
-            <Link href={`/storage?app=${app.name}`} className="text-kumo-link hover:underline">
+            <span className="font-mono">{rt.bucket}</span>{" "}
+            <span className="text-kumo-subtle">({rt.bucket_scope})</span>{" "}
+            <Link
+              href={`/storage?app=${app.name}`}
+              className="text-kumo-link hover:underline"
+            >
               Browse
             </Link>
           </dd>
           <dt className="text-kumo-subtle">systemd unit</dt>
           <dd className="font-mono">
-            {rt.unit} {rt.status && <span className="font-sans text-kumo-subtle">({rt.status.state})</span>}
+            {rt.unit}{" "}
+            {rt.status && (
+              <span className="font-sans text-kumo-subtle">
+                ({rt.status.state})
+              </span>
+            )}
           </dd>
           {rt.runtime_version && (
             <>
@@ -77,15 +132,24 @@ export function RuntimeTab({ app }: { app: App }) {
           <dt className="text-kumo-subtle">Durable Objects</dt>
           <dd>
             {rt.durable_objects?.length
-              ? rt.durable_objects.map((d) => `${d.class}: ${d.instances.toLocaleString()}`).join(" · ")
+              ? rt.durable_objects
+                  .map((d) => `${d.class}: ${d.instances.toLocaleString()}`)
+                  .join(" · ")
               : "None stored"}
           </dd>
         </dl>
       </Card>
 
-      <Card title="Nodes" description="From celld diagnose: each node's lease, probed directly.">
+      <Card
+        title="Nodes"
+        description="From celld diagnose: each node's lease, probed directly."
+      >
         {nodes.length === 0 ? (
-          <p className="px-4 py-3 text-sm text-kumo-subtle">{loading ? "Checking…" : "No nodes hold a lease: the runtime isn't running."}</p>
+          <p className="px-4 py-3 text-sm text-kumo-subtle">
+            {loading
+              ? "Checking…"
+              : "No nodes hold a lease: the runtime isn't running."}
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <Table>
@@ -110,8 +174,13 @@ export function RuntimeTab({ app }: { app: App }) {
         )}
       </Card>
 
-      <Card title="Checks" description="Storage reachability and the fleet's leases.">
-        {rt.diagnose_error && <Banner variant="error">{rt.diagnose_error}</Banner>}
+      <Card
+        title="Checks"
+        description="Storage reachability and the fleet's leases."
+      >
+        {rt.diagnose_error && (
+          <Banner variant="error">{rt.diagnose_error}</Banner>
+        )}
         <ul className="divide-y divide-kumo-line text-sm">
           {(rt.checks ?? []).map((c) => (
             <li key={c.check} className="flex items-start gap-2 px-4 py-2.5">
@@ -120,17 +189,40 @@ export function RuntimeTab({ app }: { app: App }) {
               </span>
               <span className="min-w-0">
                 <span className="break-all font-mono text-xs">{c.check}</span>
-                {c.detail && <span className="block text-xs text-kumo-subtle">{c.detail}</span>}
+                {c.detail && (
+                  <span className="block text-xs text-kumo-subtle">
+                    {c.detail}
+                  </span>
+                )}
               </span>
             </li>
           ))}
         </ul>
         <div className="border-t border-kumo-line px-4 py-2 text-right">
-          <button type="button" onClick={reload} className="text-sm text-kumo-link hover:underline">
+          <button
+            type="button"
+            onClick={reload}
+            className="text-sm text-kumo-link hover:underline"
+          >
             Check again
           </button>
         </div>
       </Card>
+
+      <h2 className="mb-3 mt-8 text-base font-semibold">Resources</h2>
+      <ResourcesPanel
+        kind="container"
+        name={`homeflare-runtime-${app.name}`}
+        note={`The homeflare-runtime-${app.name} container, sampled every 10 seconds`}
+      />
+      <div className="mt-6">
+        <OutputPanel
+          kind="container"
+          name={`homeflare-runtime-${app.name}`}
+          title="celld output"
+          description="What the runtime itself writes (startup, leases, errors). Your Worker's console output is on the Logs tab."
+        />
+      </div>
     </>
   );
 }

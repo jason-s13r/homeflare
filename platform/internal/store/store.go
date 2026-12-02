@@ -149,6 +149,10 @@ type Hostname struct {
 	UpstreamTLS bool   `json:"upstream_tls,omitempty"`
 	TLSInsecure bool   `json:"tls_insecure,omitempty"`
 	Description string `json:"description,omitempty"`
+	// Process is what runs the service on this machine, for its output and
+	// resource use: "container:<name>" or "unit:<name>.service". Empty
+	// means Homeflare works it out from the upstream where it can.
+	Process string `json:"process,omitempty"`
 }
 
 // IsService reports whether the hostname points at an upstream rather than a Worker.
