@@ -10,9 +10,11 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/api"
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
+	"github.com/jason-s13r/homeflare/platform/internal/d1sql"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 )
 
@@ -37,6 +39,8 @@ func registerStorage(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+d1+"/{database}", d.Require(auth.D1Read, h.getD1))
 	mux.HandleFunc("DELETE "+d1+"/{database}", d.Require(auth.D1Edit, h.deleteD1))
 	mux.HandleFunc("POST "+d1+"/{database}/query", d.Require(auth.D1Edit, h.queryD1))
+	mux.HandleFunc("POST "+d1+"/{database}/raw", d.Require(auth.D1Edit, h.queryD1))
+	registerD1Transfers(mux, d, h)
 
 	r2 := acct + "/r2/buckets"
 	mux.HandleFunc("GET "+r2, d.Require(auth.R2Read, h.listR2))
@@ -148,44 +152,95 @@ func (h *handlers) deleteD1(w http.ResponseWriter, r *http.Request, _ auth.Princ
 }
 
 // queryD1 runs SQL through the owning Worker's fleet (celld d1 execute).
-// celld returns the rows of every statement together, so the result is one
-// entry holding them all.
+// Parameters are inlined as SQL literals (celld takes SQL only). celld
+// returns the rows of every statement together, so one statement list gives
+// one result entry; a {"batch": [...]} body gives one entry per query.
+//
+// /raw answers the same with each result as {columns, rows}.
 func (h *handlers) queryD1(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
 	db, ok := h.findD1(w, r)
 	if !ok {
 		return
 	}
-	var req struct {
+	type query struct {
 		SQL    string `json:"sql"`
 		Params []any  `json:"params"`
+	}
+	var req struct {
+		query
+		Batch []query `json:"batch"`
 	}
 	if !api.DecodeJSON(w, r, &req) {
 		return
 	}
-	if len(req.Params) > 0 {
-		api.Fail(w, http.StatusBadRequest, api.CodeUnsupported, "Query parameters aren't supported on Homeflare yet; inline the values")
-		return
+	queries := req.Batch
+	if len(queries) == 0 {
+		queries = []query{req.query}
 	}
-	if strings.TrimSpace(req.SQL) == "" {
-		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "No SQL to run")
-		return
+	var sqls []string
+	for _, q := range queries {
+		if strings.TrimSpace(q.SQL) == "" {
+			api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "No SQL to run")
+			return
+		}
+		sql, err := d1sql.Bind(q.SQL, q.Params)
+		if err != nil {
+			api.Fail(w, http.StatusBadRequest, codeD1Error, err.Error())
+			return
+		}
+		sqls = append(sqls, sql)
 	}
 	if db.App == "" {
 		api.Fail(w, http.StatusBadRequest, codeD1Error, "The database "+db.Name+" isn't bound to a deployed Worker yet. On Homeflare a D1 database lives with the Worker that binds it: deploy that Worker, then run this again.")
 		return
 	}
-	rows, err := h.d.Deploy.D1Execute(r.Context(), db.App, db.Name, req.SQL)
-	if err != nil {
-		api.Fail(w, http.StatusBadRequest, codeD1Error, err.Error())
-		return
+	raw := strings.HasSuffix(r.URL.Path, "/raw")
+	out := []map[string]any{}
+	for _, sql := range sqls {
+		start := time.Now()
+		rows, err := h.d.Deploy.D1Execute(r.Context(), db.App, db.Name, sql)
+		if err != nil {
+			api.Fail(w, http.StatusBadRequest, codeD1Error, err.Error())
+			return
+		}
+		var results any = rows
+		if raw {
+			results = rawResults(rows)
+		}
+		out = append(out, map[string]any{
+			"results": results, "success": true,
+			"meta": map[string]any{
+				"duration": float64(time.Since(start).Microseconds()) / 1000, "changes": 0, "last_row_id": 0, "changed_db": false,
+				"size_after": 0, "rows_read": 0, "rows_written": 0,
+			},
+		})
 	}
-	api.OK(w, http.StatusOK, []map[string]any{{
-		"results": rows, "success": true,
-		"meta": map[string]any{
-			"duration": 0, "changes": 0, "last_row_id": 0, "changed_db": false,
-			"size_after": 0, "rows_read": 0, "rows_written": 0,
-		},
-	}})
+	api.OK(w, http.StatusOK, out)
+}
+
+// rawResults turns rows into D1's {columns, rows} form. celld returns each
+// row's columns sorted by name, so that's the column order.
+func rawResults(rows []map[string]any) map[string]any {
+	cols := []string{}
+	seen := map[string]bool{}
+	for _, row := range rows {
+		for k := range row {
+			if !seen[k] {
+				seen[k] = true
+				cols = append(cols, k)
+			}
+		}
+	}
+	sort.Strings(cols)
+	out := make([][]any, len(rows))
+	for i, row := range rows {
+		vals := make([]any, len(cols))
+		for j, c := range cols {
+			vals[j] = row[c]
+		}
+		out[i] = vals
+	}
+	return map[string]any{"columns": cols, "rows": out}
 }
 
 func r2View(b store.R2Bucket) map[string]any {

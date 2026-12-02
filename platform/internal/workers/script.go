@@ -215,6 +215,13 @@ func (b *Builder) Prepare(app string, prev store.App, st store.State, meta Metad
 					st.R2 = append(st.R2, store.R2Bucket{Name: name, App: app, CreatedOn: now})
 				}
 			}
+			for _, id := range conv.kv {
+				if ns := st.FindKV(id); ns != nil {
+					ns.App = app
+				} else {
+					st.KV = append(st.KV, store.KVNamespace{ID: id, Title: id, App: app, CreatedOn: now})
+				}
+			}
 		},
 	}, nil
 }
@@ -227,6 +234,7 @@ type converted struct {
 	assetsBinding string
 	d1            []string // database UUIDs
 	r2            []string // bucket names
+	kv            []string // namespace ids
 }
 
 func convertBindings(app string, prev store.App, st store.State, meta Metadata) (converted, error) {
@@ -303,7 +311,12 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 			r2s = append(r2s, map[string]any{"binding": name, "bucket_name": bucket})
 			c.r2 = append(c.r2, bucket)
 		case "kv_namespace":
-			kvs = append(kvs, map[string]any{"binding": name, "id": str("namespace_id")})
+			id := str("namespace_id")
+			if ns := st.FindKV(id); ns != nil && ns.App != "" && ns.App != app {
+				return c, fmt.Errorf("binding %q: KV namespace %q belongs to the Worker %q; on Homeflare a namespace lives with one Worker", name, ns.Title, ns.App)
+			}
+			kvs = append(kvs, map[string]any{"binding": name, "id": id})
+			c.kv = append(c.kv, id)
 		case "workflow":
 			if s := str("script_name"); s != "" && s != app {
 				return c, fmt.Errorf("binding %q: Workflows of another Worker (%s) aren't supported on Homeflare", name, s)

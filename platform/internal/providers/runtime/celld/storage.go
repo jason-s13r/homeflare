@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -25,7 +26,7 @@ func (r *Runtime) run(ctx context.Context, stdin io.Reader, stdout io.Writer, ar
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		msg := d1Error(stderr.String(), err)
-		if strings.HasPrefix(msg, "no object ") {
+		if strings.HasPrefix(msg, "no object ") || strings.HasPrefix(msg, "no key ") {
 			return fmt.Errorf("%w: %s", runtime.ErrNotFound, msg)
 		}
 		return errors.New(msg)
@@ -144,4 +145,71 @@ func (r *Runtime) Cells(ctx context.Context, app string, limit int) ([]runtime.C
 		}
 	}
 	return cells, nil
+}
+
+var _ runtime.KV = (*Runtime)(nil)
+
+// KV goes through a running node: the namespace is a cell in the app's fleet.
+
+func (r *Runtime) KVList(ctx context.Context, app, namespace, prefix, after string, limit int) ([]runtime.KVKey, string, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 1000
+	}
+	args := []string{"kv", "list", namespace, "--json", "--limit", strconv.Itoa(limit), "--bucket", r.BucketFor(app)}
+	if prefix != "" {
+		args = append(args, "--prefix", prefix)
+	}
+	if after != "" {
+		args = append(args, "--after", after)
+	}
+	var out bytes.Buffer
+	if err := r.run(ctx, nil, &out, args...); err != nil {
+		return nil, "", err
+	}
+	keys := []runtime.KVKey{}
+	dec := json.NewDecoder(&out)
+	for dec.More() {
+		var k runtime.KVKey
+		if err := dec.Decode(&k); err != nil {
+			return nil, "", fmt.Errorf("celld kv list: unexpected output: %w", err)
+		}
+		keys = append(keys, k)
+	}
+	cursor := ""
+	if len(keys) == limit {
+		cursor = keys[len(keys)-1].Name
+	}
+	return keys, cursor, nil
+}
+
+func (r *Runtime) KVGet(ctx context.Context, app, namespace, key string, w io.Writer) error {
+	return r.run(ctx, nil, w, "kv", "get", namespace, key, "--bucket", r.BucketFor(app))
+}
+
+// KVPut writes through `celld kv bulk put`, whose file format is Wrangler's.
+func (r *Runtime) KVPut(ctx context.Context, app, namespace string, puts []runtime.KVPut) error {
+	if len(puts) == 0 {
+		return nil
+	}
+	f, err := os.CreateTemp("", "homeflare-kv-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	err = json.NewEncoder(f).Encode(puts)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return r.run(ctx, nil, io.Discard, "kv", "bulk", "put", namespace, f.Name(), "--bucket", r.BucketFor(app))
+}
+
+func (r *Runtime) KVDelete(ctx context.Context, app, namespace string, keys ...string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	args := append([]string{"kv", "delete", namespace}, keys...)
+	return r.run(ctx, nil, io.Discard, append(args, "--bucket", r.BucketFor(app))...)
 }

@@ -14,6 +14,8 @@ const (
 	D1Edit             Permission = "d1:write"
 	R2Read             Permission = "r2:read"
 	R2Edit             Permission = "r2:write"
+	KVRead             Permission = "kv:read"
+	KVEdit             Permission = "kv:write"
 	HomeflareAdmin     Permission = "homeflare:admin"
 )
 
@@ -43,9 +45,11 @@ var PermissionGroups = []PermissionGroup{
 	{ID: "a1b6f3c0e1d24f7f9a2b3c4d5e6f7009", Name: "D1 Write", Scopes: []string{scopeAccount}, grants: []Permission{D1Read, D1Edit, AccountRead}},
 	{ID: "a1b6f3c0e1d24f7f9a2b3c4d5e6f700a", Name: "Workers R2 Storage Read", Scopes: []string{scopeAccount}, grants: []Permission{R2Read, AccountRead}},
 	{ID: "a1b6f3c0e1d24f7f9a2b3c4d5e6f700b", Name: "Workers R2 Storage Write", Scopes: []string{scopeAccount}, grants: []Permission{R2Read, R2Edit, AccountRead}},
+	{ID: "a1b6f3c0e1d24f7f9a2b3c4d5e6f700c", Name: "Workers KV Storage Read", Scopes: []string{scopeAccount}, grants: []Permission{KVRead, AccountRead}},
+	{ID: "a1b6f3c0e1d24f7f9a2b3c4d5e6f700d", Name: "Workers KV Storage Write", Scopes: []string{scopeAccount}, grants: []Permission{KVRead, KVEdit, AccountRead}},
 	{ID: "a1b6f3c0e1d24f7f9a2b3c4d5e6f7007", Name: "Homeflare Admin", Scopes: []string{scopeAccount, scopeUser}, grants: []Permission{
 		UserRead, TokensRead, TokensWrite, AccountRead, WorkersScriptsRead, WorkersScriptsEdit,
-		D1Read, D1Edit, R2Read, R2Edit, HomeflareAdmin,
+		D1Read, D1Edit, R2Read, R2Edit, KVRead, KVEdit, HomeflareAdmin,
 	}},
 }
 
