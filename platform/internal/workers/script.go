@@ -52,6 +52,9 @@ type Prepared struct {
 	Apply func(st *store.State, a *store.App)
 	// Secrets are secret_text bindings in the upload, to store before deploying.
 	Secrets map[string]string
+	// Vars are the app's variables after this upload (keep_vars applied), to
+	// store before deploying.
+	Vars map[string]store.Var
 }
 
 // Builder turns uploads into projects.
@@ -191,9 +194,9 @@ func (b *Builder) Prepare(app string, prev store.App, st store.State, meta Metad
 	return &Prepared{
 		Dir:     dir,
 		Secrets: conv.secrets,
+		Vars:    conv.vars,
 		Apply: func(st *store.State, a *store.App) {
 			a.Bindings = conv.bindings
-			a.Vars = conv.vars
 			a.Migrations = migrations
 			if assetFiles != nil {
 				a.Assets = assetFiles
@@ -352,16 +355,6 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 			}
 		}
 		c.config["vars"] = vars
-	}
-	// Record vars as bindings too, so Wrangler's settings lookups see them.
-	for k, v := range c.vars {
-		bd := map[string]any{"name": k, "type": v.Type}
-		if v.Type == "json" {
-			bd["json"] = json.RawMessage(v.JSON)
-		} else {
-			bd["text"] = v.Text
-		}
-		c.bindings = append(c.bindings, bd)
 	}
 	return c, nil
 }

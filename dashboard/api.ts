@@ -77,6 +77,8 @@ export type Status = {
   edge: { domains: boolean; dns: boolean; tunnel: boolean };
 };
 
+export type Var = { name: string; type: "plain_text" | "json"; value: string };
+
 export type App = {
   name: string;
   created_on: string;
@@ -85,6 +87,7 @@ export type App = {
   current?: Deployment;
   deployments: Deployment[];
   secrets: string[];
+  vars: Var[];
   domains: Domain[];
   runtime?: { app: string; active: boolean; state: string };
 };
@@ -142,6 +145,11 @@ export const api = {
   putDomain: (hostname: string, app: string, exposure?: Exposure) =>
     request<Domain>("PUT", `/homeflare/v1/domains/${encodeURIComponent(hostname)}`, { app, exposure }),
   deleteDomain: (hostname: string) => request<{ hostname: string }>("DELETE", `/homeflare/v1/domains/${encodeURIComponent(hostname)}`),
+
+  putVar: (app: string, name: string, type: Var["type"], value: unknown) =>
+    request<Record<string, never>>("PUT", `/homeflare/v1/apps/${encodeURIComponent(app)}/vars/${encodeURIComponent(name)}`, { type, value }),
+  deleteVar: (app: string, name: string) =>
+    request<Record<string, never>>("DELETE", `/homeflare/v1/apps/${encodeURIComponent(app)}/vars/${encodeURIComponent(name)}`),
 
   tokens: () => get<Token[]>("/client/v4/user/tokens"),
   permissionGroups: () => get<PermissionGroup[]>("/client/v4/user/tokens/permission_groups"),

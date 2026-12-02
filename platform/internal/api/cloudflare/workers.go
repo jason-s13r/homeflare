@@ -169,7 +169,7 @@ func (h *handlers) putScript(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	}
 	defer os.RemoveAll(prep.Dir)
 
-	if len(prep.Secrets) > 0 {
+	{
 		sealed := workers.SealSecrets(h.d.Deploy.Cipher, name, prep.Secrets, h.d.Now())
 		err := h.d.Store.Update(func(s *store.State) error {
 			a := s.FindApp(name)
@@ -183,6 +183,7 @@ func (h *handlers) putScript(w http.ResponseWriter, r *http.Request, _ auth.Prin
 			for k, v := range sealed {
 				a.Secrets[k] = v
 			}
+			a.Vars = prep.Vars
 			return nil
 		})
 		if err != nil {
@@ -350,9 +351,15 @@ func (h *handlers) scriptSettings(w http.ResponseWriter, r *http.Request, _ auth
 	if !ok {
 		return
 	}
-	bindings := app.Bindings
-	if bindings == nil {
-		bindings = []map[string]any{}
+	bindings := append([]map[string]any{}, app.Bindings...)
+	for _, v := range deploy.ListVars(app) {
+		bd := map[string]any{"name": v.Name, "type": v.Type}
+		if v.Type == "json" {
+			bd["json"] = v.JSON
+		} else {
+			bd["text"] = v.Text
+		}
+		bindings = append(bindings, bd)
 	}
 	api.OK(w, http.StatusOK, map[string]any{
 		"bindings": bindings, "logpush": false, "placement": map[string]any{},

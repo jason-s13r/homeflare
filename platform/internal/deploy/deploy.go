@@ -8,6 +8,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -175,14 +176,16 @@ func (s *Service) run(ctx context.Context, app, build, env, source string) (Resu
 		return Result{}, err
 	}
 	var crons *[]string
+	var vars map[string]any
 	s.Store.View(func(st store.State) {
 		if a := st.FindApp(app); a != nil {
 			crons = a.Crons
+			vars = varValues(a.Vars)
 		}
 	})
 	id := auth.NewID()
 	out, err := s.Runtime.Deploy(ctx, runtime.DeployRequest{
-		App: app, ProjectDir: dir, Env: env, VersionID: id, Secrets: secretValues, Crons: crons,
+		App: app, ProjectDir: dir, Env: env, VersionID: id, Secrets: secretValues, Crons: crons, Vars: vars,
 	})
 	if err != nil {
 		return Result{}, UserError{err}
@@ -356,6 +359,9 @@ func (s *Service) PutSecret(ctx context.Context, app, name, value string) (*Resu
 	}
 	sealed := s.Cipher.Seal(app, name, value)
 	return s.changeSecrets(ctx, app, func(a *store.App) error {
+		if _, clash := a.Vars[name]; clash {
+			return UserError{fmt.Errorf("%q is already a variable; delete the variable first", name)}
+		}
 		if a.Secrets == nil {
 			a.Secrets = map[string]store.Secret{}
 		}
@@ -374,7 +380,96 @@ func (s *Service) DeleteSecret(ctx context.Context, app, name string) (*Result, 
 	})
 }
 
+// varValues turns the app's vars into what the runtime gets: text as is,
+// JSON as JSON text (celld vars are strings).
+func varValues(vars map[string]store.Var) map[string]any {
+	if len(vars) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(vars))
+	for k, v := range vars {
+		if v.Type == "json" {
+			out[k] = string(v.JSON)
+		} else {
+			out[k] = v.Text
+		}
+	}
+	return out
+}
+
+// VarInfo is a variable as the API shows it.
+type VarInfo struct {
+	Name  string          `json:"name"`
+	Type  string          `json:"type"` // plain_text | json
+	Text  string          `json:"text,omitempty"`
+	JSON  json.RawMessage `json:"json,omitempty"`
+	Value string          `json:"value"` // text, or the JSON as text
+}
+
+func ListVars(a store.App) []VarInfo {
+	out := []VarInfo{}
+	for name, v := range a.Vars {
+		vi := VarInfo{Name: name, Type: v.Type, Text: v.Text, JSON: v.JSON, Value: v.Text}
+		if v.Type == "json" {
+			vi.Value = string(v.JSON)
+		}
+		out = append(out, vi)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// PutVar sets a variable on the app. Variables apply to every deployment
+// (like secrets), so setting one redeploys the current build.
+func (s *Service) PutVar(ctx context.Context, app, name string, v store.Var) (*Result, error) {
+	if err := ValidApp(app); err != nil {
+		return nil, UserError{err}
+	}
+	if !validSecretName(name) {
+		return nil, UserError{fmt.Errorf("invalid variable name %q (letters, digits and _; not starting with a digit)", name)}
+	}
+	switch v.Type {
+	case "plain_text":
+		v.JSON = nil
+	case "json":
+		var anyv any
+		if err := json.Unmarshal(v.JSON, &anyv); err != nil {
+			return nil, UserError{fmt.Errorf("variable %q: invalid JSON: %v", name, err)}
+		}
+		compact, _ := json.Marshal(anyv)
+		v.JSON, v.Text = compact, ""
+	default:
+		return nil, UserError{fmt.Errorf("variable type must be plain_text or json")}
+	}
+	return s.changeApp(ctx, app, "vars", func(a *store.App) error {
+		if _, clash := a.Secrets[name]; clash {
+			return UserError{fmt.Errorf("%q is already a secret; delete the secret first", name)}
+		}
+		if a.Vars == nil {
+			a.Vars = map[string]store.Var{}
+		}
+		a.Vars[name] = v
+		return nil
+	})
+}
+
+func (s *Service) DeleteVar(ctx context.Context, app, name string) (*Result, error) {
+	return s.changeApp(ctx, app, "vars", func(a *store.App) error {
+		if _, ok := a.Vars[name]; !ok {
+			return fmt.Errorf("variable %w", ErrNotFound)
+		}
+		delete(a.Vars, name)
+		return nil
+	})
+}
+
 func (s *Service) changeSecrets(ctx context.Context, app string, change func(*store.App) error) (*Result, error) {
+	return s.changeApp(ctx, app, "secrets", change)
+}
+
+// changeApp applies a settings change and, if the app is deployed,
+// redeploys its current build so the change takes effect.
+func (s *Service) changeApp(ctx context.Context, app, source string, change func(*store.App) error) (*Result, error) {
 	deployed := false
 	err := s.Store.Update(func(st *store.State) error {
 		a := st.FindApp(app)
@@ -395,9 +490,9 @@ func (s *Service) changeSecrets(ctx context.Context, app string, change func(*st
 	if !deployed {
 		return nil, nil
 	}
-	res, err := s.Redeploy(ctx, app, "", "secrets")
+	res, err := s.Redeploy(ctx, app, "", source)
 	if err != nil {
-		return nil, fmt.Errorf("secret saved, but redeploying failed: %w", err)
+		return nil, fmt.Errorf("saved, but redeploying failed: %w", err)
 	}
 	return &res, nil
 }

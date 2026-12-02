@@ -79,7 +79,7 @@ Setup creates your user (username + password for the Dashboard) and an admin API
 - **Workers**: every app with its runtime status, current version and URL.
 - **Worker → Deployments**: history with the build each came from; roll back to any of them.
 - **Worker → Domains**: the default domain plus custom domains; add one, switch it between internal and public, remove it.
-- **Worker → Variables and Secrets**: add, replace and delete secrets (values are never shown again).
+- **Worker → Variables and Secrets**: plain text and JSON variables; secrets (values are never shown again). Changes redeploy the current build.
 - **API Tokens**: create scoped tokens, see when they were last used, revoke them.
 
 The Dashboard signs in with a session cookie and uses the same API as everything else.
@@ -137,6 +137,18 @@ tar -czf - -C examples/hello-worker . | curl -X POST --data-binary @- \
 The platform reads `wrangler.jsonc`, `wrangler.json` or `wrangler.toml`, adapts it for celld (takes `routes` for custom domains; strips `account_id`, `observability` and similar with warnings; rejects bindings that need Cloudflare's network such as Workers AI), deploys it, and starts `homeflare-runtime@hello` if needed. The app is then at `https://hello.homeflare.example.com`. The project has to bundle on its own: a monorepo package that imports workspace packages is easier to deploy with Wrangler.
 
 Every deployment keeps its build, so any of them can be rolled back to (Dashboard, `wrangler rollback`, or `POST /homeflare/v1/apps/<app>/deployments/<id>/rollback`).
+
+### Variables
+
+Set them under **Worker → Variables and Secrets** (plain text or JSON), or through the API:
+
+```sh
+curl -X PUT -H "Authorization: Bearer $HOMEFLARE_TOKEN" -H 'content-type: application/json' \
+  -d '{"type": "plain_text", "value": "off"}' \
+  https://api.homeflare.example.com/homeflare/v1/apps/tessera/vars/TIP_URL
+```
+
+Variables belong to the app and apply to every deployment, like secrets, so changing one redeploys the current build. Variables in the project's own config are the defaults, and the app's override them. A `wrangler deploy` replaces the app's variables with the config's `vars`, unless the config sets `keep_vars: true`, in which case the Dashboard's ones stay.
 
 ### Secrets
 
