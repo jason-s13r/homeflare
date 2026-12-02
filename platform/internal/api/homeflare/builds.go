@@ -15,6 +15,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
 	"github.com/jason-s13r/homeflare/platform/internal/builds"
 	"github.com/jason-s13r/homeflare/platform/internal/deploy"
+	"github.com/jason-s13r/homeflare/platform/internal/edge"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 )
 
@@ -26,6 +27,8 @@ func registerBuilds(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("PUT "+prefix+"/apps/{app}/git", d.Require(auth.WorkersScriptsEdit, h.putGit))
 	mux.HandleFunc("DELETE "+prefix+"/apps/{app}/git", d.Require(auth.WorkersScriptsEdit, h.deleteGit))
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/git/webhook", h.webhook)
+	mux.HandleFunc("GET "+prefix+"/settings/webhooks", d.Require(auth.WorkersScriptsRead, h.getWebhooks))
+	mux.HandleFunc("PUT "+prefix+"/settings/webhooks", d.Require(auth.HomeflareAdmin, h.putWebhooks))
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/builds", d.Require(auth.WorkersScriptsRead, h.listBuilds))
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/builds", d.Require(auth.WorkersScriptsEdit, h.startBuild))
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/builds/{id}", d.Require(auth.WorkersScriptsRead, h.getBuild))
@@ -64,9 +67,68 @@ func (h *handlers) gitView(r *http.Request, app string, g store.GitConfig) gitVi
 		Repo: g.Repo, Branch: g.Branch, RootDir: g.RootDir, BuildCommand: g.BuildCommand,
 		DeployCommand: g.DeployCommand, DefaultDeploy: builds.DefaultDeployCommand,
 		Vars: vars, Poll: g.Poll, HasToken: g.Token != nil, ModifiedOn: g.ModifiedOn,
-		WebhookURL:    h.apiBase(r) + prefix + "/apps/" + app + "/git/webhook",
+		WebhookURL:    h.webhookBase(r) + prefix + "/apps/" + app + "/git/webhook",
 		WebhookSecret: h.d.Builds.WebhookSecret(app, g),
 	}
+}
+
+// webhookBase is where git hosts send webhooks: the public webhook
+// hostname when it's on, otherwise the API's own origin.
+func (h *handlers) webhookBase(r *http.Request) string {
+	if h.d.Edge != nil {
+		if w := h.d.Edge.Webhooks(); w.Enabled {
+			return "https://" + w.Host.Name
+		}
+	}
+	return h.apiBase(r)
+}
+
+type webhooksView struct {
+	Enabled  bool   `json:"enabled"`
+	Hostname string `json:"hostname"`
+	Status   string `json:"status,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Note     string `json:"note,omitempty"`
+	Warning  string `json:"warning,omitempty"`
+	// Tunnel is false when there's no Cloudflare Tunnel to publish through.
+	Tunnel bool   `json:"tunnel"`
+	APIURL string `json:"api_url"` // where webhooks go while this is off
+	Path   string `json:"path"`
+}
+
+func (h *handlers) webhooksView(r *http.Request) webhooksView {
+	v := webhooksView{APIURL: h.apiBase(r), Path: edge.WebhookPath}
+	if h.d.Edge == nil {
+		return v
+	}
+	w := h.d.Edge.Webhooks()
+	v.Enabled, v.Hostname, v.Tunnel = w.Enabled, w.Host.Name, h.d.Edge.CanPublish()
+	v.Status, v.Error, v.Note, v.Warning = w.Host.Status, w.Host.Error, w.Host.Note, w.Host.Warning
+	return v
+}
+
+func (h *handlers) getWebhooks(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	api.OK(w, http.StatusOK, h.webhooksView(r))
+}
+
+// putWebhooks: {"enabled": true, "hostname": "hooks.example.com"}.
+func (h *handlers) putWebhooks(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	var req struct {
+		Enabled  bool   `json:"enabled"`
+		Hostname string `json:"hostname"`
+	}
+	if !api.DecodeJSON(w, r, &req) {
+		return
+	}
+	if h.d.Edge == nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeUnsupported, "custom domains aren't set up on this Homeflare (HOMEFLARE_EDGE_DIR)")
+		return
+	}
+	if _, err := h.d.Edge.SetWebhooks(r.Context(), req.Hostname, req.Enabled); err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, h.webhooksView(r))
 }
 
 // apiBase is the API's public origin: https://api.<domain>.

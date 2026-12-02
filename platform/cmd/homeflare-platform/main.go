@@ -311,6 +311,10 @@ func newEdge(cfg config.Config, st *store.Store, systemd bool, log *slog.Logger)
 	svc := &edge.Service{
 		Store: st, Proxy: px, Domain: cfg.Domain, EdgeIP: cfg.EdgeIP, Log: log, Now: time.Now,
 	}
+	// Caddy shares the pod's network, so it reaches the platform on localhost.
+	if _, port, err := net.SplitHostPort(cfg.Listen); err == nil {
+		svc.Platform = "localhost:" + port
+	}
 	if cfg.CFAPIToken != "" {
 		svc.DNS = &dnscf.Client{Token: cfg.CFAPIToken, BaseURL: cfg.CloudflareAPI}
 	}

@@ -11,6 +11,10 @@ type Route struct {
 	// Public routes arrive through the tunnel (plain HTTP); internal routes are
 	// served directly with TLS.
 	Public bool
+	// Paths and Methods, when set, limit a public route to those requests;
+	// anything else on the hostname gets a 404.
+	Paths   []string
+	Methods []string
 }
 
 type Proxy interface {

@@ -210,3 +210,47 @@ func TestDeepPublicNameWarns(t *testing.T) {
 		t.Fatalf("shallow public: %+v %v", h, err)
 	}
 }
+
+func TestWebhookHostname(t *testing.T) {
+	s, p, d, in := newService(t)
+	s.Platform = "localhost:8787"
+	ctx := context.Background()
+
+	if _, err := s.SetWebhooks(ctx, "", true); err == nil {
+		t.Fatal("enable without a hostname: want error")
+	}
+	w, err := s.SetWebhooks(ctx, "Hooks.Example.com", true)
+	if err != nil || !w.Enabled || w.Host.Name != "hooks.example.com" || w.Host.Status != "active" {
+		t.Fatalf("enable = %+v, %v", w, err)
+	}
+	if rec := onlyRecord(t, d); rec.Type != "CNAME" || !rec.Proxied {
+		t.Errorf("record = %+v", rec)
+	}
+	if len(in.hosts) != 1 || in.hosts[0] != "hooks.example.com" {
+		t.Errorf("tunnel = %v", in.hosts)
+	}
+	if len(p.routes) != 1 || p.routes[0].Upstream != "localhost:8787" || p.routes[0].Paths[0] != WebhookPath || p.routes[0].Methods[0] != "POST" {
+		t.Errorf("routes = %+v", p.routes)
+	}
+	// A Worker can't take the name.
+	if _, err := s.Put(ctx, "hooks.example.com", "hello", Public, "manual"); err == nil {
+		t.Error("Worker domain on the webhook hostname: want error")
+	}
+	// Off removes the record, route and tunnel hostname but keeps the name.
+	w, err = s.SetWebhooks(ctx, "", false)
+	if err != nil || w.Enabled || w.Host.Name != "hooks.example.com" {
+		t.Fatalf("disable = %+v, %v", w, err)
+	}
+	if len(d.records) != 0 || len(p.routes) != 0 || len(in.hosts) != 0 {
+		t.Errorf("after disable: records %v routes %v tunnel %v", d.records, p.routes, in.hosts)
+	}
+	// Back on, under the remembered name.
+	if w, err = s.SetWebhooks(ctx, "", true); err != nil || w.Host.Name != "hooks.example.com" || len(d.records) != 1 {
+		t.Fatalf("re-enable = %+v, %v", w, err)
+	}
+	// Without a tunnel it can't be turned on.
+	s.Ingress = nil
+	if _, err := s.SetWebhooks(ctx, "other.example.com", true); err == nil {
+		t.Error("enable without a tunnel: want error")
+	}
+}

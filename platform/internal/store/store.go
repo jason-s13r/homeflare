@@ -28,6 +28,15 @@ type State struct {
 	SetupHash string        `json:"setup_hash,omitempty"`
 	// Builds are git builds, newest last, the latest few per app.
 	Builds []Build `json:"builds,omitempty"`
+	// Webhooks is the public hostname for git webhooks, if one is set.
+	Webhooks *WebhookEndpoint `json:"webhooks,omitempty"`
+}
+
+// WebhookEndpoint is a public hostname, through the tunnel, that passes
+// only git webhook requests to the platform. Host.App is empty.
+type WebhookEndpoint struct {
+	Enabled bool     `json:"enabled"`
+	Host    Hostname `json:"host"`
 }
 
 // GitConfig connects an app to a git repository (Settings → Build in

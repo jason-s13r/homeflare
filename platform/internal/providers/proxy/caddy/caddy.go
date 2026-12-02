@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 
 	"github.com/jason-s13r/homeflare/platform/internal/providers/proxy"
 )
@@ -35,6 +36,7 @@ var _ proxy.Proxy = (*Caddy)(nil)
 var (
 	hostRe     = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 	upstreamRe = regexp.MustCompile(`^[a-z0-9-]+:[0-9]{1,5}$`)
+	matchRe    = regexp.MustCompile(`^[A-Za-z0-9/*._-]+$`)
 )
 
 func (c *Caddy) Apply(ctx context.Context, routes []proxy.Route) error {
@@ -52,7 +54,19 @@ func (c *Caddy) Apply(ctx context.Context, routes []proxy.Route) error {
 			return fmt.Errorf("refusing to write route %q -> %q", r.Host, r.Upstream)
 		}
 		if r.Public {
-			fmt.Fprintf(&public, "@hf_public_%d host %s\nhandle @hf_public_%d {\n\treverse_proxy %s {\n\t\timport client_ip\n\t}\n}\n", i, r.Host, i, r.Upstream)
+			for _, v := range append(append([]string(nil), r.Paths...), r.Methods...) {
+				if !matchRe.MatchString(v) {
+					return fmt.Errorf("refusing to write route %q with matcher %q", r.Host, v)
+				}
+			}
+			fmt.Fprintf(&public, "@hf_public_%d {\n\thost %s\n", i, r.Host)
+			if len(r.Paths) > 0 {
+				fmt.Fprintf(&public, "\tpath %s\n", strings.Join(r.Paths, " "))
+			}
+			if len(r.Methods) > 0 {
+				fmt.Fprintf(&public, "\tmethod %s\n", strings.Join(r.Methods, " "))
+			}
+			fmt.Fprintf(&public, "}\nhandle @hf_public_%d {\n\treverse_proxy %s {\n\t\timport client_ip\n\t}\n}\n", i, r.Upstream)
 			continue
 		}
 		fmt.Fprintf(&sites, "\n%s {\n\timport worker_logs\n\treverse_proxy %s {\n\t\timport client_ip\n\t}\n\thandle_errors 502 {\n\t\trespond \"App not running\" 503\n\t}\n}\n", r.Host, r.Upstream)

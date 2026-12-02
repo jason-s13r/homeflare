@@ -15,6 +15,7 @@ import {
 import { api, type App, type Build, type BuildStatus, type GitConfig, type GitInput } from "../api";
 import { ago, fullDate, notifyError, short, toasts, useLoad } from "../lib";
 import { GitForm } from "../components/git-form";
+import { WebhookEndpoint } from "../components/webhook-endpoint";
 import { Section } from "./worker";
 
 export const statusBadge: Record<BuildStatus, { label: string; variant: "success" | "error" | "info" | "secondary"; icon: typeof CheckCircleIcon }> = {
@@ -111,7 +112,7 @@ export function BuildsTab({ app, onDeployed }: { app: App; onDeployed: () => voi
           </div>
         </Section>
       ) : (
-        <RepoSummary app={app} cfg={cfg} onEdit={() => setEditing(true)} onBuild={buildNow} onDisconnected={git.reload} />
+        <RepoSummary app={app} cfg={cfg} onEdit={() => setEditing(true)} onBuild={buildNow} onDisconnected={git.reload} onEndpoint={git.reload} />
       )}
 
       {cfg && (
@@ -130,7 +131,21 @@ export function BuildsTab({ app, onDeployed }: { app: App; onDeployed: () => voi
   );
 }
 
-function RepoSummary({ app, cfg, onEdit, onBuild, onDisconnected }: { app: App; cfg: GitConfig; onEdit: () => void; onBuild: () => void; onDisconnected: () => void }) {
+function RepoSummary({
+  app,
+  cfg,
+  onEdit,
+  onBuild,
+  onDisconnected,
+  onEndpoint,
+}: {
+  app: App;
+  cfg: GitConfig;
+  onEdit: () => void;
+  onBuild: () => void;
+  onDisconnected: () => void;
+  onEndpoint: () => void;
+}) {
   const [hook, setHook] = useState(false);
   const web = cfg.repo.replace(/\.git$/, "");
   return (
@@ -186,11 +201,11 @@ function RepoSummary({ app, cfg, onEdit, onBuild, onDisconnected }: { app: App; 
           <div className="mt-3 space-y-3">
             <p className="text-kumo-subtle">
               In the repository's settings, add a webhook for push events with this URL and secret, content type <code>application/json</code>. GitHub,
-              Forgejo, Gitea and GitLab all work. The URL must be reachable from the git host: for github.com that means a public hostname for{" "}
-              <code>api.</code>, otherwise rely on polling.
+              Forgejo, Gitea and GitLab all work.
             </p>
             <Copyable label="Payload URL" value={cfg.webhook_url} />
             <Copyable label="Secret" value={cfg.webhook_secret} secret />
+            <WebhookEndpoint onChange={onEndpoint} />
           </div>
         )}
       </div>
