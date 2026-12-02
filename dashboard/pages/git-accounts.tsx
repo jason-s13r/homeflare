@@ -28,15 +28,15 @@ const tokenHelp: Record<
 > = {
   github: () => ({
     url: "https://github.com/settings/personal-access-tokens/new",
-    text: "A fine-grained token: pick the repositories (or all), with Contents: Read-only. Add Webhooks: Read and write if Homeflare should set up webhooks later.",
+    text: "A fine-grained token: pick the repositories (or all), with Contents: Read-only. Add Webhooks: Read and write if Homeflare should create push webhooks.",
   }),
   forgejo: (base) => ({
     url: `${base || "https://<your server>"}/user/settings/applications`,
-    text: "An access token with read:repository and read:user.",
+    text: "An access token with read:repository and read:user (write:repository too if Homeflare should create push webhooks).",
   }),
   gitlab: (base) => ({
     url: `${base || "https://gitlab.com"}/-/user_settings/personal_access_tokens`,
-    text: "A personal access token with read_api and read_repository.",
+    text: "A personal access token with read_api and read_repository (api instead of read_api if Homeflare should create push webhooks).",
   }),
 };
 

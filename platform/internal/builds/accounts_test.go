@@ -3,6 +3,8 @@ package builds
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -127,5 +129,95 @@ func TestNormalizeBase(t *testing.T) {
 		if got != c.want || (c.want == "") != (err != nil) {
 			t.Errorf("normalizeBase(%s, %q) = %q, %v", c.provider, c.in, got, err)
 		}
+	}
+}
+
+func TestRepoPath(t *testing.T) {
+	gh := store.GitAccount{Provider: GitHub, BaseURL: "https://github.com"}
+	fj := store.GitAccount{Provider: Forgejo, BaseURL: "https://git.example.com/forgejo"}
+	for _, c := range []struct {
+		a          store.GitAccount
+		repo, want string
+	}{
+		{gh, "https://github.com/jason/app.git", "jason/app"},
+		{gh, "https://github.com/jason/app", "jason/app"},
+		{fj, "https://git.example.com/forgejo/jason/app.git", "jason/app"},
+		{gh, "https://gitlab.com/jason/app.git", ""},
+		{gh, "https://github.com/jason", ""},
+	} {
+		got, err := repoPath(c.a, c.repo)
+		if got != c.want || (c.want == "") != (err != nil) {
+			t.Errorf("repoPath(%s) = %q, %v", c.repo, got, err)
+		}
+	}
+}
+
+func TestSetupWebhook(t *testing.T) {
+	ctx := context.Background()
+	for _, provider := range []string{GitHub, Forgejo, GitLab} {
+		t.Run(provider, func(t *testing.T) {
+			var created []map[string]any
+			var deleted []string
+			host := fakeHost(t, provider)
+			defer host.Close()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				p := strings.TrimPrefix(strings.TrimPrefix(r.URL.EscapedPath(), "/api/v1"), "/api/v4")
+				hooks := map[string]string{GitHub: "/repos/jason/app/hooks", Forgejo: "/repos/jason/app/hooks", GitLab: "/projects/jason%2Fapp/hooks"}[provider]
+				switch {
+				case r.Method == http.MethodPost && p == hooks:
+					var body map[string]any
+					json.NewDecoder(r.Body).Decode(&body)
+					created = append(created, body)
+					w.WriteHeader(http.StatusCreated)
+					w.Write([]byte(`{"id": ` + map[int]string{1: "11", 2: "12"}[len(created)] + `}`))
+				case r.Method == http.MethodDelete && strings.HasPrefix(p, hooks+"/"):
+					deleted = append(deleted, strings.TrimPrefix(p, hooks+"/"))
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					host.Config.Handler.ServeHTTP(w, r)
+				}
+			}))
+			defer srv.Close()
+			s := accountService(t)
+			base := srv.URL
+			if provider == GitHub {
+				old := githubAPI
+				githubAPI, base = srv.URL, ""
+				defer func() { githubAPI = old }()
+			}
+			a, err := s.AddAccount(ctx, AccountInput{Provider: provider, BaseURL: base, Token: "tok"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			repo := a.BaseURL + "/jason/app.git"
+			if _, err := s.Connect("app", "u", ConfigInput{Repo: repo, Branch: "main", AccountID: a.ID}); err != nil {
+				t.Fatal(err)
+			}
+			g, err := s.SetupWebhook(ctx, "app", "https://hooks.example.com/homeflare/v1/apps/app/git/webhook")
+			if err != nil || g.WebhookID != "11" || len(created) != 1 {
+				t.Fatalf("SetupWebhook = %+v, %v (created %v)", g, err, created)
+			}
+			secret := s.WebhookSecret("app", g)
+			if !strings.Contains(fmt.Sprint(created[0]), secret) {
+				t.Errorf("hook body lacks the secret: %v", created[0])
+			}
+			// Again replaces it; removing deletes it.
+			if g, err = s.SetupWebhook(ctx, "app", "https://other/x"); err != nil || g.WebhookID != "12" || strings.Join(deleted, ",") != "11" {
+				t.Errorf("recreate = %+v, %v, deleted %v", g, err, deleted)
+			}
+			if err := s.RemoveWebhook(ctx, "app"); err != nil || strings.Join(deleted, ",") != "11,12" {
+				t.Errorf("RemoveWebhook = %v, deleted %v", err, deleted)
+			}
+			g, _ = s.config("app")
+			if g.WebhookID != "" {
+				t.Error("webhook id kept after removal")
+			}
+		})
+	}
+	// Without an account it explains.
+	s := accountService(t)
+	s.Connect("plain", "u", ConfigInput{Repo: "https://github.com/a/b.git"})
+	if _, err := s.SetupWebhook(ctx, "plain", "https://x/y"); !errors.Is(err, ErrNoAccount) {
+		t.Errorf("no account: %v", err)
 	}
 }

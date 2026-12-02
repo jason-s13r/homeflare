@@ -56,6 +56,10 @@ type GitConfig struct {
 	// AccountID is the git account the repository was picked from; its
 	// token is used when Token isn't set.
 	AccountID string `json:"account_id,omitempty"`
+	// Webhook is the push webhook Homeflare created on the git host through
+	// the account, and the URL it sends to.
+	WebhookID  string `json:"webhook_id,omitempty"`
+	WebhookURL string `json:"webhook_url,omitempty"`
 	// WebhookSecret signs push webhooks (sealed).
 	WebhookSecret Secret `json:"webhook_secret"`
 	// UserID is the user whose deploy tokens builds get.

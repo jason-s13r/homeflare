@@ -68,6 +68,8 @@ export type GitConfig = {
   poll: boolean;
   has_token: boolean;
   account_id?: string;
+  hook_created: boolean;
+  hook_stale: boolean;
   webhook_url: string;
   webhook_secret: string;
   modified_on: string;
@@ -368,6 +370,8 @@ export const api = {
   webhookSettings: () => get<WebhookSettings>("/homeflare/v1/settings/webhooks"),
   putWebhookSettings: (body: { enabled: boolean; hostname: string }) =>
     request<WebhookSettings>("PUT", "/homeflare/v1/settings/webhooks", body).then((r) => r.result),
+  setupHook: (app: string) => request<GitConfig>("POST", `/homeflare/v1/apps/${encodeURIComponent(app)}/git/hook`).then((r) => r.result),
+  removeHook: (app: string) => request<null>("DELETE", `/homeflare/v1/apps/${encodeURIComponent(app)}/git/hook`),
   builds: (app: string) => get<Build[]>(`/homeflare/v1/apps/${encodeURIComponent(app)}/builds`),
   startBuild: (app: string) => request<Build>("POST", `/homeflare/v1/apps/${encodeURIComponent(app)}/builds`),
   cancelBuild: (app: string, id: string) => request<null>("POST", `/homeflare/v1/apps/${encodeURIComponent(app)}/builds/${id}/cancel`),

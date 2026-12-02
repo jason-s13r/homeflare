@@ -54,6 +54,9 @@ func (h *handlers) lifecycle(w http.ResponseWriter, r *http.Request, _ auth.Prin
 func (h *handlers) deleteApp(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
 	app := r.PathValue("app")
 	withData := r.URL.Query().Get("data") == "true"
+	if h.d.Builds != nil {
+		_ = h.d.Builds.RemoveWebhook(r.Context(), app)
+	}
 	h.d.Builds.Forget(app)
 	res, err := h.d.Deploy.Delete(r.Context(), app, withData)
 	if errors.Is(err, deploy.ErrNotFound) {
