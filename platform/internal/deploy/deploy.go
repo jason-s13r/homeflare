@@ -189,15 +189,18 @@ func (s *Service) run(ctx context.Context, app, build, env, source string) (Resu
 	}
 	var crons *[]string
 	var vars map[string]any
+	var consumers []map[string]any
 	s.Store.View(func(st store.State) {
 		if a := st.FindApp(app); a != nil {
 			crons = a.Crons
 			vars = varValues(a.Vars)
 		}
+		consumers = st.QueueConsumers(app)
 	})
 	id := auth.NewID()
 	out, err := s.Runtime.Deploy(ctx, runtime.DeployRequest{
 		App: app, ProjectDir: dir, Env: env, VersionID: id, Secrets: secretValues, Crons: crons, Vars: vars,
+		QueueConsumers: consumers,
 	})
 	if err != nil {
 		return Result{}, UserError{err}

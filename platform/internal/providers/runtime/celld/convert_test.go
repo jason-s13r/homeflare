@@ -92,3 +92,41 @@ func TestConvertNonStringVarsBecomeJSON(t *testing.T) {
 		t.Fatalf("vars = %#v", vars)
 	}
 }
+
+func TestConvertVarsAndQueueConsumers(t *testing.T) {
+	c := cfg(map[string]any{
+		"name": "palm-staging", "main": "index.ts",
+		"vars": map[string]any{"MODE": "config", "KEEP": "yes"},
+		"queues": map[string]any{
+			"producers": []any{map[string]any{"binding": "QUEUE", "queue": "palm-staging"}},
+			"consumers": []any{
+				map[string]any{"queue": "palm-staging", "max_batch_size": 10},
+				map[string]any{"queue": "other"},
+			},
+		},
+	})
+	out, err := Convert(c, Options{
+		Vars:           map[string]any{"MODE": "dashboard"},
+		QueueConsumers: []map[string]any{{"queue": "palm-staging", "max_batch_size": 1, "max_retries": 5}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vars := out.Config["vars"].(map[string]any)
+	if vars["MODE"] != "dashboard" || vars["KEEP"] != "yes" {
+		t.Errorf("vars = %#v", vars)
+	}
+	q := out.Config["queues"].(map[string]any)
+	cons := q["consumers"].([]any)
+	if len(cons) != 2 || q["producers"] == nil {
+		t.Fatalf("queues = %#v", q)
+	}
+	got := map[string]map[string]any{}
+	for _, c := range cons {
+		m := c.(map[string]any)
+		got[m["queue"].(string)] = m
+	}
+	if got["palm-staging"]["max_batch_size"] != 1 || got["palm-staging"]["max_retries"] != 5 || got["other"] == nil {
+		t.Errorf("consumers = %#v", cons)
+	}
+}

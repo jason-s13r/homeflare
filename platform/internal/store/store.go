@@ -24,6 +24,7 @@ type State struct {
 	D1        []D1Database  `json:"d1_databases,omitempty"`
 	R2        []R2Bucket    `json:"r2_buckets,omitempty"`
 	KV        []KVNamespace `json:"kv_namespaces,omitempty"`
+	Queues    []Queue       `json:"queues,omitempty"`
 	Sessions  []Session     `json:"sessions,omitempty"`
 	SetupHash string        `json:"setup_hash,omitempty"`
 	// Builds are git builds, newest last, the latest few per app.
@@ -326,6 +327,81 @@ type KVNamespace struct {
 	Title     string    `json:"title"`
 	App       string    `json:"app,omitempty"`
 	CreatedOn time.Time `json:"created_on"`
+}
+
+// Queue is a Cloudflare Queues queue. On celld it's a cell in the fleet of
+// the app that produces to or consumes it, so one Worker owns it.
+type Queue struct {
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	App        string         `json:"app,omitempty"`
+	Consumer   *QueueConsumer `json:"consumer,omitempty"` // celld allows one per queue
+	CreatedOn  time.Time      `json:"created_on"`
+	ModifiedOn time.Time      `json:"modified_on"`
+}
+
+// QueueConsumer is a Worker that receives a queue's batches. Settings use
+// Cloudflare's API names; unset ones take celld's defaults.
+type QueueConsumer struct {
+	ID              string    `json:"id"`
+	Script          string    `json:"script"`
+	BatchSize       *int      `json:"batch_size,omitempty"`
+	MaxRetries      *int      `json:"max_retries,omitempty"`
+	MaxWaitTimeMs   *int      `json:"max_wait_time_ms,omitempty"`
+	MaxConcurrency  *int      `json:"max_concurrency,omitempty"`
+	RetryDelay      *int      `json:"retry_delay,omitempty"`
+	DeadLetterQueue string    `json:"dead_letter_queue,omitempty"`
+	CreatedOn       time.Time `json:"created_on"`
+}
+
+// WranglerConfig is the consumer as a Wrangler queues.consumers entry.
+func (c QueueConsumer) WranglerConfig(queue string) map[string]any {
+	out := map[string]any{"queue": queue}
+	set := func(k string, v *int) {
+		if v != nil {
+			out[k] = *v
+		}
+	}
+	set("max_batch_size", c.BatchSize)
+	set("max_retries", c.MaxRetries)
+	set("max_concurrency", c.MaxConcurrency)
+	set("retry_delay", c.RetryDelay)
+	if c.MaxWaitTimeMs != nil {
+		out["max_batch_timeout"] = (*c.MaxWaitTimeMs + 999) / 1000
+	}
+	if c.DeadLetterQueue != "" {
+		out["dead_letter_queue"] = c.DeadLetterQueue
+	}
+	return out
+}
+
+func (s *State) FindQueue(name string) *Queue {
+	for i := range s.Queues {
+		if s.Queues[i].Name == name {
+			return &s.Queues[i]
+		}
+	}
+	return nil
+}
+
+func (s *State) FindQueueID(id string) *Queue {
+	for i := range s.Queues {
+		if s.Queues[i].ID == id {
+			return &s.Queues[i]
+		}
+	}
+	return nil
+}
+
+// QueueConsumers returns the Wrangler consumer entries for app's queues.
+func (s *State) QueueConsumers(app string) []map[string]any {
+	var out []map[string]any
+	for _, q := range s.Queues {
+		if q.Consumer != nil && q.Consumer.Script == app {
+			out = append(out, q.Consumer.WranglerConfig(q.Name))
+		}
+	}
+	return out
 }
 
 func (s *State) FindKV(id string) *KVNamespace {

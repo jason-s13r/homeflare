@@ -1,10 +1,13 @@
 package workers
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -203,6 +206,12 @@ func (b *Builder) Prepare(app string, prev store.App, st store.State, meta Metad
 				a.AssetsConfig = assetsConfig
 			}
 			now := b.Now()
+			for _, db := range conv.newD1 {
+				if st.FindD1(db.UUID) == nil {
+					db.CreatedOn = now
+					st.D1 = append(st.D1, db)
+				}
+			}
 			for _, id := range conv.d1 {
 				if db := st.FindD1(id); db != nil {
 					db.App = app
@@ -222,6 +231,13 @@ func (b *Builder) Prepare(app string, prev store.App, st store.State, meta Metad
 					st.KV = append(st.KV, store.KVNamespace{ID: id, Title: id, App: app, CreatedOn: now})
 				}
 			}
+			for _, name := range conv.queues {
+				if q := st.FindQueue(name); q != nil {
+					q.App = app
+				} else {
+					st.Queues = append(st.Queues, store.Queue{ID: newQueueID(), Name: name, App: app, CreatedOn: now, ModifiedOn: now})
+				}
+			}
 		},
 	}, nil
 }
@@ -235,7 +251,11 @@ type converted struct {
 	d1            []string // database UUIDs
 	r2            []string // bucket names
 	kv            []string // namespace ids
+	queues        []string // queue names
+	newD1         []store.D1Database
 }
+
+var d1IDRe = regexp.MustCompile(`^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$`)
 
 func convertBindings(app string, prev store.App, st store.State, meta Metadata) (converted, error) {
 	c := converted{config: map[string]any{}, vars: map[string]store.Var{}, secrets: map[string]string{}}
@@ -295,7 +315,14 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 			id := str("id")
 			db := st.FindD1(id)
 			if db == nil {
-				return c, fmt.Errorf("binding %q: D1 database %q doesn't exist", name, id)
+				// An id from elsewhere (the project's Cloudflare account):
+				// on celld the database is a cell of this Worker's fleet,
+				// so register it under that id.
+				if !d1IDRe.MatchString(id) {
+					return c, fmt.Errorf("binding %q: D1 database %q doesn't exist", name, id)
+				}
+				db = &store.D1Database{UUID: id, Name: id}
+				c.newD1 = append(c.newD1, *db)
 			}
 			if db.App != "" && db.App != app {
 				return c, fmt.Errorf("binding %q: D1 database %q belongs to the Worker %q; on Homeflare a database's data lives with one Worker", name, db.Name, db.App)
@@ -323,7 +350,12 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 			}
 			workflows = append(workflows, map[string]any{"binding": name, "name": str("workflow_name"), "class_name": str("class_name")})
 		case "queue":
-			p := map[string]any{"binding": name, "queue": str("queue_name")}
+			qn := str("queue_name")
+			if q := st.FindQueue(qn); q != nil && q.App != "" && q.App != app {
+				return c, fmt.Errorf("binding %q: queue %q belongs to the Worker %q; on Homeflare a queue lives with one Worker", name, qn, q.App)
+			}
+			c.queues = append(c.queues, qn)
+			p := map[string]any{"binding": name, "queue": qn}
 			if d, ok := bd["delivery_delay"]; ok && d != nil {
 				p["delivery_delay"] = d
 			}
@@ -396,4 +428,11 @@ func SealSecrets(c *secrets.Cipher, app string, values map[string]string, now ti
 		out[k] = store.Secret{Ciphertext: c.Seal(app, k, v), ModifiedOn: now}
 	}
 	return out
+}
+
+// newQueueID makes a queue id like Cloudflare's (32 hex characters).
+func newQueueID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
