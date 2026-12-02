@@ -201,12 +201,17 @@ func (h *handlers) serviceCandidates(w http.ResponseWriter, r *http.Request, _ a
 			}
 			cc := candidateContainer{Container: c, Addresses: []candidateAddress{}}
 			onNet := slices.Contains(c.Networks, "homeflare")
+			// On a network a pod answers to its name; its members have none.
+			byName, shared := c.Name, ""
+			if c.PodPorts {
+				byName, shared = c.Pod, fmt.Sprintf("; shared by everything in pod %s", c.Pod)
+			}
 			for _, p := range c.Ports {
 				if onNet {
-					cc.Addresses = append(cc.Addresses, candidateAddress{Upstream: fmt.Sprintf("%s:%d", c.Name, p.Container), Note: "by name, on the homeflare network"})
+					cc.Addresses = append(cc.Addresses, candidateAddress{Upstream: fmt.Sprintf("%s:%d", byName, p.Container), Note: "by name, on the homeflare network" + shared})
 				}
 				if p.Host > 0 {
-					note := fmt.Sprintf("published port (container %d)", p.Container)
+					note := fmt.Sprintf("published port (container %d)%s", p.Container, shared)
 					if p.HostIP == "127.0.0.1" || p.HostIP == "::1" {
 						note += "; bound to localhost only, so Caddy may not reach it"
 					}

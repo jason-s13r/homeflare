@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -49,6 +50,9 @@ type Container struct {
 	Pod      string   `json:"pod,omitempty"`
 	Networks []string `json:"networks"`
 	Ports    []Port   `json:"ports"`
+	// PodPorts is set when Ports and Networks are the pod's: containers in
+	// a pod share its network, and the pod's infra container holds them.
+	PodPorts bool `json:"pod_ports,omitempty"`
 }
 
 // Containers lists the user's containers, running ones first.
@@ -87,38 +91,88 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 	if err := json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&raw); err != nil {
 		return nil, fmt.Errorf("podman: %w", err)
 	}
-	out := make([]Container, 0, len(raw))
-	for _, r := range raw {
-		if r.IsInfra || len(r.Names) == 0 {
-			continue
-		}
-		ct := Container{ID: r.ID, Name: strings.TrimPrefix(r.Names[0], "/"), Image: r.Image, State: r.State, Pod: r.PodName, Networks: r.Networks, Ports: []Port{}}
-		if ct.Networks == nil {
-			ct.Networks = []string{}
-		}
-		ct.Unit = r.Labels["PODMAN_SYSTEMD_UNIT"]
+	type portSpec struct {
+		HostIP        string
+		ContainerPort int
+		HostPort      int
+		Range         int
+		Protocol      string
+	}
+	toPorts := func(published []portSpec, exposed map[string][]string) []Port {
+		ports := []Port{}
 		seen := map[int]bool{}
-		for _, p := range r.Ports {
+		for _, p := range published {
 			if p.Protocol != "" && p.Protocol != "tcp" {
 				continue
 			}
-			n := max(p.Range, 1)
-			for i := range n {
-				ct.Ports = append(ct.Ports, Port{Container: p.ContainerPort + i, Host: p.HostPort + i, HostIP: p.HostIP, Protocol: "tcp"})
+			for i := range max(p.Range, 1) {
+				ports = append(ports, Port{Container: p.ContainerPort + i, Host: p.HostPort + i, HostIP: p.HostIP, Protocol: "tcp"})
 				seen[p.ContainerPort+i] = true
 			}
 		}
 		// Ports the image exposes but that aren't published are reachable by
 		// name from containers on the same network.
-		for spec := range r.ExposedPorts {
+		for spec := range exposed {
 			var port int
 			var proto string
 			if _, err := fmt.Sscanf(strings.Replace(spec, "/", " ", 1), "%d %s", &port, &proto); err != nil || proto != "tcp" || seen[port] {
 				continue
 			}
-			ct.Ports = append(ct.Ports, Port{Container: port, Protocol: "tcp"})
+			ports = append(ports, Port{Container: port, Protocol: "tcp"})
 		}
-		sort.Slice(ct.Ports, func(i, j int) bool { return ct.Ports[i].Container < ct.Ports[j].Container })
+		sort.Slice(ports, func(i, j int) bool { return ports[i].Container < ports[j].Container })
+		return ports
+	}
+	specs := func(r int) []portSpec {
+		var out []portSpec
+		for _, p := range raw[r].Ports {
+			out = append(out, portSpec{p.HostIP, p.ContainerPort, p.HostPort, p.Range, p.Protocol})
+		}
+		return out
+	}
+
+	// A pod's published ports and networks are on its infra container.
+	type podNet struct {
+		ports    []Port
+		networks []string
+	}
+	pods := map[string]podNet{}
+	for i, r := range raw {
+		if r.IsInfra && r.PodName != "" {
+			pods[r.PodName] = podNet{toPorts(specs(i), r.ExposedPorts), r.Networks}
+		}
+	}
+
+	out := make([]Container, 0, len(raw))
+	for i, r := range raw {
+		if r.IsInfra || len(r.Names) == 0 {
+			continue
+		}
+		ct := Container{ID: r.ID, Name: strings.TrimPrefix(r.Names[0], "/"), Image: r.Image, State: r.State, Pod: r.PodName, Networks: r.Networks}
+		ct.Unit = r.Labels["PODMAN_SYSTEMD_UNIT"]
+		ct.Ports = toPorts(specs(i), r.ExposedPorts)
+		if pod, ok := pods[r.PodName]; ok && r.PodName != "" {
+			// Members of a pod share its network: its published ports are
+			// theirs too (Podman can't say which member listens on which).
+			own := map[int]bool{}
+			for _, p := range ct.Ports {
+				own[p.Container] = true
+			}
+			for _, p := range pod.ports {
+				if !own[p.Container] || p.Host > 0 {
+					ct.Ports = slices.DeleteFunc(ct.Ports, func(x Port) bool { return x.Container == p.Container })
+					ct.Ports = append(ct.Ports, p)
+				}
+			}
+			sort.Slice(ct.Ports, func(i, j int) bool { return ct.Ports[i].Container < ct.Ports[j].Container })
+			if len(ct.Networks) == 0 {
+				ct.Networks = pod.networks
+			}
+			ct.PodPorts = true
+		}
+		if ct.Networks == nil {
+			ct.Networks = []string{}
+		}
 		out = append(out, ct)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
