@@ -159,7 +159,7 @@ The Wrangler config's `name` has to match the Worker's name; a build for one Wor
 
 Homeflare finds new commits two ways:
 - **Polling** (on by default): every 2 minutes it reads the branch's head over https. This needs nothing on the git host and works for repositories Homeflare can reach but which can't reach Homeflare.
-- **A push webhook**: the Builds tab shows a URL and secret for GitHub, Forgejo, Gitea or GitLab. The git host has to reach `api.<HOMEFLARE_DOMAIN>`, so for github.com the API hostname needs to be public.
+- **A push webhook**: the Builds tab shows a URL and secret for GitHub, Forgejo, Gitea or GitLab. A git host on your network can send it to `api.<HOMEFLARE_DOMAIN>`. For github.com and other hosts on the internet, switch on **Receive webhooks from the internet** under the webhook details and pick a hostname (one level below your zone, like `homeflare-hooks.example.com`, so Universal SSL covers it). Homeflare publishes it through the Cloudflare Tunnel with a DNS record, and Caddy passes only `POST /homeflare/v1/apps/<app>/git/webhook` on to the platform; everything else there is a 404, so the API and Dashboard stay private. Switching it off removes the record and the route. It needs `TUNNEL_TOKEN` and `CF_API_TOKEN`.
 
 Private repositories need an access token with read access (a fine-grained GitHub token with Contents: read, or a Forgejo token with repository read). Give `user:token` if the host wants a specific username.
 

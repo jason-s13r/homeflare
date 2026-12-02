@@ -84,6 +84,18 @@ export type GitInput = {
   build?: boolean;
 };
 
+export type WebhookSettings = {
+  enabled: boolean;
+  hostname: string;
+  status?: string;
+  error?: string;
+  note?: string;
+  warning?: string;
+  tunnel: boolean;
+  api_url: string;
+  path: string;
+};
+
 export type BuildStatus = "queued" | "running" | "success" | "failure" | "canceled";
 
 export type Build = {
@@ -332,6 +344,9 @@ export const api = {
   git: (app: string) => get<GitConfig | null>(`/homeflare/v1/apps/${encodeURIComponent(app)}/git`),
   putGit: (app: string, body: GitInput) => request<GitConfig>("PUT", `/homeflare/v1/apps/${encodeURIComponent(app)}/git`, body),
   deleteGit: (app: string) => request<null>("DELETE", `/homeflare/v1/apps/${encodeURIComponent(app)}/git`),
+  webhookSettings: () => get<WebhookSettings>("/homeflare/v1/settings/webhooks"),
+  putWebhookSettings: (body: { enabled: boolean; hostname: string }) =>
+    request<WebhookSettings>("PUT", "/homeflare/v1/settings/webhooks", body).then((r) => r.result),
   builds: (app: string) => get<Build[]>(`/homeflare/v1/apps/${encodeURIComponent(app)}/builds`),
   startBuild: (app: string) => request<Build>("POST", `/homeflare/v1/apps/${encodeURIComponent(app)}/builds`),
   cancelBuild: (app: string, id: string) => request<null>("POST", `/homeflare/v1/apps/${encodeURIComponent(app)}/builds/${id}/cancel`),

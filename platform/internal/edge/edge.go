@@ -46,8 +46,11 @@ type Service struct {
 	Ingress ingress.Ingress // optional: without it, hostnames can't be public
 	Domain  string          // default Worker domain, e.g. homeflare.example.com
 	EdgeIP  string          // where internal hostnames should resolve (Caddy's LAN IP)
-	Log     *slog.Logger
-	Now     func() time.Time
+	// Platform is the platform's address as Caddy reaches it (localhost:8787
+	// in the pod), for the public webhook hostname.
+	Platform string
+	Log      *slog.Logger
+	Now      func() time.Time
 
 	mu sync.Mutex // one change at a time
 }
@@ -96,6 +99,9 @@ func (s *Service) Put(ctx context.Context, name, app, exposure, source string) (
 	}
 	if exposure == Public && s.Ingress == nil {
 		return store.Hostname{}, ErrNoTunnel
+	}
+	if s.isWebhookHost(name) {
+		return store.Hostname{}, fmt.Errorf("%s is the webhook hostname", name)
 	}
 
 	s.mu.Lock()
@@ -281,8 +287,17 @@ func firstLabel(name string) string {
 func (s *Service) applyRoutes(ctx context.Context) {
 	var all []store.Hostname
 	s.Store.View(func(st store.State) { all = st.Hostnames })
-	routes := make([]proxy.Route, 0, len(all))
+	var hooks *store.WebhookEndpoint
+	s.Store.View(func(st store.State) { hooks = st.Webhooks })
+	routes := make([]proxy.Route, 0, len(all)+1)
 	var public []string
+	if hooks != nil && hooks.Enabled && s.Platform != "" {
+		routes = append(routes, proxy.Route{
+			Host: hooks.Host.Name, Upstream: s.Platform, Public: true,
+			Paths: []string{WebhookPath}, Methods: []string{"POST"},
+		})
+		public = append(public, hooks.Host.Name)
+	}
 	for _, h := range all {
 		routes = append(routes, proxy.Route{Host: h.Name, Upstream: "homeflare-runtime-" + h.App + ":8080", Public: h.Exposure == Public})
 		if h.Exposure == Public {
@@ -337,4 +352,86 @@ func (s *Service) saveStatus(h store.Hostname) {
 		}
 		return nil
 	})
+}
+
+// WebhookPath is the only path the public webhook hostname passes on.
+const WebhookPath = "/homeflare/v1/apps/*/git/webhook"
+
+func (s *Service) isWebhookHost(name string) bool {
+	found := false
+	s.Store.View(func(st store.State) { found = st.Webhooks != nil && st.Webhooks.Host.Name == name })
+	return found
+}
+
+// Webhooks is the public webhook hostname setting (zero if never set).
+func (s *Service) Webhooks() store.WebhookEndpoint {
+	var out store.WebhookEndpoint
+	s.Store.View(func(st store.State) {
+		if st.Webhooks != nil {
+			out = *st.Webhooks
+		}
+	})
+	return out
+}
+
+// CanPublish reports whether public hostnames are possible (a tunnel is set up).
+func (s *Service) CanPublish() bool { return s != nil && s.Ingress != nil }
+
+// SetWebhooks turns the public webhook hostname on or off, or renames it.
+// On, it gets a DNS record through the tunnel and a Caddy route that passes
+// only POSTs to WebhookPath to the platform. Off, the record and route go.
+func (s *Service) SetWebhooks(ctx context.Context, name string, enabled bool) (store.WebhookEndpoint, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur := s.Webhooks()
+	if name == "" {
+		name = cur.Host.Name
+	}
+	if name != "" {
+		n, err := s.Normalize(name)
+		if err != nil {
+			return cur, err
+		}
+		name = n
+	}
+	if enabled {
+		if name == "" {
+			return cur, errors.New("choose a hostname for webhooks")
+		}
+		if s.Ingress == nil {
+			return cur, ErrNoTunnel
+		}
+		var taken bool
+		s.Store.View(func(st store.State) { taken = st.FindHostname(name) != nil })
+		if taken {
+			return cur, fmt.Errorf("%s is already a Worker's domain", name)
+		}
+	}
+	// The old record goes when the endpoint is turned off or renamed.
+	if cur.Host.DNSRecordID != "" && s.DNS != nil && (!enabled || cur.Host.Name != name) {
+		if err := s.DNS.Delete(ctx, dns.Ref{ZoneID: cur.Host.ZoneID, ID: cur.Host.DNSRecordID}); err != nil {
+			return cur, fmt.Errorf("delete DNS record for %s: %w", cur.Host.Name, err)
+		}
+		cur.Host.ZoneID, cur.Host.ZoneName, cur.Host.DNSRecordID = "", "", ""
+	}
+	now := s.Now()
+	h := cur.Host
+	if h.Name != name {
+		h = store.Hostname{ID: auth.NewID(), Name: name, CreatedOn: now}
+	}
+	h.Exposure, h.Source, h.ModifiedOn = Public, "webhooks", now
+	if enabled {
+		h = s.syncDNS(ctx, h)
+	} else {
+		h.Status, h.Error, h.Note, h.Warning = "disabled", "", "", ""
+	}
+	out := store.WebhookEndpoint{Enabled: enabled, Host: h}
+	if err := s.Store.Update(func(st *store.State) error {
+		st.Webhooks = &out
+		return nil
+	}); err != nil {
+		return cur, err
+	}
+	s.applyRoutes(ctx)
+	return out, nil
 }
