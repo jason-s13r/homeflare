@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -231,6 +232,21 @@ func TestTailWebSocket(t *testing.T) {
 	if !strings.Contains(string(msg), `"outcome":"exception"`) || !strings.Contains(string(msg), `"scriptName":"otelapp"`) {
 		t.Fatalf("message: %s", msg)
 	}
+	waitStored(t, s, "otelapp")
+}
+
+// waitStored waits for flush's background write of app's events, so the
+// test's temporary directory isn't removed while it's being written.
+func waitStored(t *testing.T, s *Service, app string) {
+	t.Helper()
+	for range 200 {
+		if files, _ := filepath.Glob(filepath.Join(s.Dir, app, "*.jsonl")); len(files) > 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	s.writeMu.Lock() // a write in progress finishes first
+	s.writeMu.Unlock()
 }
 
 func TestMetrics(t *testing.T) {
