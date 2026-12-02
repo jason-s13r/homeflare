@@ -63,11 +63,11 @@ type gitView struct {
 	AccountID     string            `json:"account_id,omitempty"`
 	// HookCreated is set when Homeflare created the webhook on the git
 	// host; HookStale when it sends somewhere other than WebhookURL now.
-	HookCreated bool `json:"hook_created"`
-	HookStale   bool `json:"hook_stale"`
-	WebhookURL    string            `json:"webhook_url"`
-	WebhookSecret string            `json:"webhook_secret"`
-	ModifiedOn    time.Time         `json:"modified_on"`
+	HookCreated   bool      `json:"hook_created"`
+	HookStale     bool      `json:"hook_stale"`
+	WebhookURL    string    `json:"webhook_url"`
+	WebhookSecret string    `json:"webhook_secret"`
+	ModifiedOn    time.Time `json:"modified_on"`
 }
 
 func (h *handlers) gitView(r *http.Request, app string, g store.GitConfig) gitView {
