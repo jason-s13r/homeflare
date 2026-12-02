@@ -1,20 +1,51 @@
 import { useState, type FormEvent } from "react";
-import { Badge, Banner, Button, Dialog, Empty, Input, Radio, Table, Tooltip } from "@cloudflare/kumo";
-import { GlobeHemisphereWestIcon, HouseIcon, PlusIcon, TrashIcon, WarningIcon } from "@phosphor-icons/react";
+import {
+  Badge,
+  Banner,
+  Button,
+  Dialog,
+  Empty,
+  Input,
+  Radio,
+  Select,
+  Table,
+  Tooltip,
+} from "@cloudflare/kumo";
+import {
+  GlobeHemisphereWestIcon,
+  HouseIcon,
+  PlusIcon,
+  TrashIcon,
+  WarningIcon,
+} from "@phosphor-icons/react";
 import { api, type App, type Domain, type Exposure, type Status } from "../api";
 import { notifyError, toasts, useLoad } from "../lib";
 import { Section } from "./worker";
 
 const hostname = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
-export function DomainsTab({ app, onChange }: { app: App; onChange: () => void }) {
+export function DomainsTab({
+  app,
+  onChange,
+}: {
+  app: App;
+  onChange: () => void;
+}) {
   const status = useLoad(api.status);
   const edge = status.data?.edge;
   return (
     <>
-      <Section title="Default domain" description="Every Worker gets one, reachable on your network.">
+      <Section
+        title="Default domain"
+        description="Every Worker gets one, reachable on your network."
+      >
         <div className="flex items-center gap-3 px-4 py-3">
-          <a href={app.url} target="_blank" rel="noreferrer" className="font-mono text-sm text-kumo-link hover:underline">
+          <a
+            href={app.url}
+            target="_blank"
+            rel="noreferrer"
+            className="font-mono text-sm text-kumo-link hover:underline"
+          >
             {app.url.replace(/^https:\/\//, "")}
           </a>
           <ExposureBadge exposure="internal" />
@@ -23,14 +54,32 @@ export function DomainsTab({ app, onChange }: { app: App; onChange: () => void }
       <Section
         title="Custom domains"
         description="Internal domains are served on your network. Public domains go through the Cloudflare Tunnel. Routes in the Worker's Wrangler config are added on deploy."
-        actions={edge?.domains && <AddDomain app={app} status={status.data!} onDone={onChange} />}
+        actions={
+          edge?.domains && (
+            <AddDomain app={app} status={status.data!} onDone={onChange} />
+          )
+        }
       >
-        {status.error && <Banner variant="error">{status.error.message}</Banner>}
+        {status.error && (
+          <Banner variant="error">{status.error.message}</Banner>
+        )}
         {edge && !edge.domains && (
-          <Banner variant="default">Custom domains are off. Set HOMEFLARE_EDGE_DIR on the platform to turn them on.</Banner>
+          <Banner variant="default">
+            Custom domains are off. Set HOMEFLARE_EDGE_DIR on the platform to
+            turn them on.
+          </Banner>
         )}
         {app.domains.length === 0 ? (
-          <Empty size="sm" icon={<GlobeHemisphereWestIcon size={32} className="text-kumo-inactive" />} title="No custom domains" />
+          <Empty
+            size="sm"
+            icon={
+              <GlobeHemisphereWestIcon
+                size={32}
+                className="text-kumo-inactive"
+              />
+            }
+            title="No custom domains"
+          />
         ) : (
           <Table>
             <Table.Header>
@@ -46,7 +95,12 @@ export function DomainsTab({ app, onChange }: { app: App; onChange: () => void }
               {app.domains.map((d) => (
                 <Table.Row key={d.id}>
                   <Table.Cell>
-                    <a href={`https://${d.name}`} target="_blank" rel="noreferrer" className="font-mono text-sm text-kumo-link hover:underline">
+                    <a
+                      href={`https://${d.name}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-sm text-kumo-link hover:underline"
+                    >
                       {d.name}
                     </a>
                     {d.warning && (
@@ -55,7 +109,11 @@ export function DomainsTab({ app, onChange }: { app: App; onChange: () => void }
                         <span>{d.warning}</span>
                       </div>
                     )}
-                    {d.note && <div className="mt-1 max-w-md text-xs text-kumo-subtle">{d.note}</div>}
+                    {d.note && (
+                      <div className="mt-1 max-w-md text-xs text-kumo-subtle">
+                        {d.note}
+                      </div>
+                    )}
                   </Table.Cell>
                   <Table.Cell>
                     <ExposureBadge exposure={d.exposure} />
@@ -63,10 +121,18 @@ export function DomainsTab({ app, onChange }: { app: App; onChange: () => void }
                   <Table.Cell>
                     <DomainStatus domain={d} />
                   </Table.Cell>
-                  <Table.Cell className="text-sm text-kumo-subtle">{d.source === "route" ? "Wrangler config" : "Dashboard"}</Table.Cell>
+                  <Table.Cell className="text-sm text-kumo-subtle">
+                    {d.source === "route" ? "Wrangler config" : "Dashboard"}
+                  </Table.Cell>
                   <Table.Cell>
                     <div className="flex items-center justify-end gap-1">
-                      {edge && <SwitchExposure domain={d} tunnel={edge.tunnel} onDone={onChange} />}
+                      {edge && (
+                        <SwitchExposure
+                          domain={d}
+                          tunnel={edge.tunnel}
+                          onDone={onChange}
+                        />
+                      )}
                       <RemoveDomain domain={d} onDone={onChange} />
                     </div>
                   </Table.Cell>
@@ -104,19 +170,50 @@ function DomainStatus({ domain }: { domain: Domain }) {
       </Tooltip>
     );
   }
-  return <Badge variant="outline">{domain.status === "active" ? "Active" : domain.status || "Pending"}</Badge>;
+  return (
+    <Badge variant="outline">
+      {domain.status === "active" ? "Active" : domain.status || "Pending"}
+    </Badge>
+  );
 }
 
 function messagesNote(messages: { code: number; message: string }[]) {
   return messages.map((m) => m.message).join(" ");
 }
 
-function AddDomain({ app, status, onDone }: { app: App; status: Status; onDone: () => void }) {
+function AddDomain({
+  app,
+  status,
+  onDone,
+}: {
+  app: App;
+  status: Status;
+  onDone: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  const [zone, setZone] = useState("");
+  const [sub, setSub] = useState(app.name);
   const [exposure, setExposure] = useState<Exposure>("internal");
   const [busy, setBusy] = useState(false);
-  const host = name.trim().toLowerCase().replace(/\.$/, "");
+  // Domains Homeflare knows (its own, the resolver's, Cloudflare's), to pick
+  // from like Cloudflare's "Connect domain".
+  const zones = useLoad(
+    () => (open ? api.zones() : Promise.resolve(undefined)),
+    [open],
+  );
+  const choices = (zones.data?.domains ?? []).filter(
+    (d) => d.builtin || d.cloudflare || d.resolver,
+  );
+  // Start on the first domain other than Homeflare's own (whose
+  // <app>.<domain> name the Worker already has).
+  const chosen = zone || (choices.find((d) => !d.builtin)?.name ?? "other");
+  const picking = chosen !== "other";
+  const host = (
+    picking ? (sub.trim() ? `${sub.trim()}.${chosen}` : chosen) : name.trim()
+  )
+    .toLowerCase()
+    .replace(/\.$/, "");
   const invalid = host !== "" && !hostname.test(host);
 
   const submit = async (e: FormEvent) => {
@@ -128,10 +225,15 @@ function AddDomain({ app, status, onDone }: { app: App; status: Status; onDone: 
       toasts.add({
         title: "Domain added",
         description: `${host} now serves ${app.name}.${note ? " " + note : ""}`,
-        variant: res.result.status === "error" || res.result.warning ? "warning" : "success",
+        variant:
+          res.result.status === "error" || res.result.warning
+            ? "warning"
+            : "success",
       });
       setOpen(false);
       setName("");
+      setZone("");
+      setSub(app.name);
       setExposure("internal");
       onDone();
     } catch (err) {
@@ -151,24 +253,69 @@ function AddDomain({ app, status, onDone }: { app: App; status: Status; onDone: 
         )}
       />
       <Dialog size="lg" className="p-6">
-        <Dialog.Title className="text-lg font-semibold">Add a custom domain</Dialog.Title>
+        <Dialog.Title className="text-lg font-semibold">
+          Add a custom domain
+        </Dialog.Title>
         <form onSubmit={submit} className="mt-4 flex flex-col gap-4">
-          <Input
-            label="Domain"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={`${app.name}.example.com`}
-            variant={invalid ? "error" : "default"}
-            error={invalid ? "Enter a hostname, like app.example.com." : undefined}
-            description={
-              status.edge.dns
-                ? "Homeflare creates the DNS record in Cloudflare."
-                : "DNS isn't managed here: point the hostname at Homeflare yourself."
-            }
-            required
-          />
-          <Radio.Group legend="Exposure" value={exposure} onValueChange={(v) => setExposure(v as Exposure)} appearance="card">
-            <Radio.Item value="internal" label="Internal" description="Served on your network only, with a certificate from Let's Encrypt." />
+          {choices.length > 0 && (
+            <Select
+              label="Domain"
+              className="w-full"
+              items={{
+                ...Object.fromEntries(
+                  choices.map((d) => [
+                    d.name,
+                    d.name +
+                      (d.builtin
+                        ? " (Homeflare's)"
+                        : d.cloudflare
+                          ? ""
+                          : " (this network only)"),
+                  ]),
+                ),
+                other: "Another hostname…",
+              }}
+              value={chosen}
+              onValueChange={(v) => setZone(String(v))}
+            />
+          )}
+          {picking && (
+            <Input
+              label="Subdomain"
+              value={sub}
+              onChange={(e) => setSub(e.target.value)}
+              description={`${host}. Leave empty for ${chosen} itself.`}
+            />
+          )}
+          {!picking && (
+            <Input
+              label={choices.length > 0 ? "Hostname" : "Domain"}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={`${app.name}.example.com`}
+              variant={invalid ? "error" : "default"}
+              error={
+                invalid ? "Enter a hostname, like app.example.com." : undefined
+              }
+              description={
+                status.edge.dns
+                  ? "Homeflare creates the DNS record in Cloudflare."
+                  : "DNS isn't managed here: point the hostname at Homeflare yourself."
+              }
+              required
+            />
+          )}
+          <Radio.Group
+            legend="Exposure"
+            value={exposure}
+            onValueChange={(v) => setExposure(v as Exposure)}
+            appearance="card"
+          >
+            <Radio.Item
+              value="internal"
+              label="Internal"
+              description="Served on your network only, with a certificate from Let's Encrypt."
+            />
             <Radio.Item
               value="public"
               label="Public"
@@ -182,7 +329,12 @@ function AddDomain({ app, status, onDone }: { app: App; status: Status; onDone: 
           </Radio.Group>
           <div className="flex justify-end gap-2">
             <Dialog.Close render={(p) => <Button {...p}>Cancel</Button>} />
-            <Button type="submit" variant="primary" loading={busy} disabled={!host || invalid}>
+            <Button
+              type="submit"
+              variant="primary"
+              loading={busy}
+              disabled={!host || invalid}
+            >
               Add domain
             </Button>
           </div>
@@ -192,7 +344,15 @@ function AddDomain({ app, status, onDone }: { app: App; status: Status; onDone: 
   );
 }
 
-function SwitchExposure({ domain, tunnel, onDone }: { domain: Domain; tunnel: boolean; onDone: () => void }) {
+function SwitchExposure({
+  domain,
+  tunnel,
+  onDone,
+}: {
+  domain: Domain;
+  tunnel: boolean;
+  onDone: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const target: Exposure = domain.exposure === "public" ? "internal" : "public";
@@ -206,7 +366,10 @@ function SwitchExposure({ domain, tunnel, onDone }: { domain: Domain; tunnel: bo
       toasts.add({
         title: target === "public" ? "Domain is public" : "Domain is internal",
         description: `${domain.name} updated.${note ? " " + note : ""}`,
-        variant: res.result.status === "error" || res.result.warning ? "warning" : "success",
+        variant:
+          res.result.status === "error" || res.result.warning
+            ? "warning"
+            : "success",
       });
       setOpen(false);
       onDone();
@@ -246,14 +409,24 @@ function SwitchExposure({ domain, tunnel, onDone }: { domain: Domain; tunnel: bo
   );
 }
 
-function RemoveDomain({ domain, onDone }: { domain: Domain; onDone: () => void }) {
+function RemoveDomain({
+  domain,
+  onDone,
+}: {
+  domain: Domain;
+  onDone: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const remove = async () => {
     setBusy(true);
     try {
       await api.deleteDomain(domain.name);
-      toasts.add({ title: "Domain removed", description: `${domain.name} no longer serves ${domain.app}.`, variant: "success" });
+      toasts.add({
+        title: "Domain removed",
+        description: `${domain.name} no longer serves ${domain.app}.`,
+        variant: "success",
+      });
       setOpen(false);
       onDone();
     } catch (e) {
@@ -265,13 +438,25 @@ function RemoveDomain({ domain, onDone }: { domain: Domain; onDone: () => void }
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger
-        render={(p) => <Button {...p} size="sm" variant="ghost" shape="square" icon={TrashIcon} aria-label={`Remove ${domain.name}`} />}
+        render={(p) => (
+          <Button
+            {...p}
+            size="sm"
+            variant="ghost"
+            shape="square"
+            icon={TrashIcon}
+            aria-label={`Remove ${domain.name}`}
+          />
+        )}
       />
       <Dialog size="sm" className="p-6">
-        <Dialog.Title className="text-lg font-semibold">Remove {domain.name}?</Dialog.Title>
+        <Dialog.Title className="text-lg font-semibold">
+          Remove {domain.name}?
+        </Dialog.Title>
         <Dialog.Description className="mt-2 text-kumo-subtle">
           Homeflare stops serving it and deletes the DNS record it created.
-          {domain.source === "route" && " It comes back on the next deploy while it's in the Wrangler config's routes."}
+          {domain.source === "route" &&
+            " It comes back on the next deploy while it's in the Wrangler config's routes."}
         </Dialog.Description>
         <div className="mt-6 flex justify-end gap-2">
           <Dialog.Close render={(p) => <Button {...p}>Cancel</Button>} />

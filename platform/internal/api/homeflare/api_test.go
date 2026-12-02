@@ -63,6 +63,7 @@ type env struct {
 	rt    *fakeRuntime
 	setup string
 	edge  string // generated Caddy snippets
+	deps  *api.Deps
 
 	buildDir string
 }
@@ -102,7 +103,7 @@ func newEnv(t *testing.T) *env {
 	Register(mux, d)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return &env{t: t, srv: srv, st: st, rt: rt, setup: setup, edge: edgeDir, buildDir: buildDir}
+	return &env{t: t, srv: srv, st: st, rt: rt, setup: setup, edge: edgeDir, buildDir: buildDir, deps: d}
 }
 
 type resp struct {

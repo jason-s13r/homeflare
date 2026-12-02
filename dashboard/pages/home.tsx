@@ -34,6 +34,8 @@ const pages: { title: string; section: string; path: string }[] = [
   { title: "Logs", section: "Observability", path: "/logs" },
   { title: "Analytics", section: "Observability", path: "/analytics" },
   { title: "Processes", section: "Observability", path: "/processes" },
+  { title: "Domains", section: "Networking", path: "/domains" },
+  { title: "DNS", section: "Networking", path: "/dns" },
   { title: "Services", section: "Networking", path: "/services" },
   { title: "Routes", section: "Networking", path: "/routes" },
   { title: "D1 SQL databases", section: "Storage", path: "/d1" },

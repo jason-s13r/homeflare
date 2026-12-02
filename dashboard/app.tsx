@@ -20,6 +20,7 @@ import {
 } from "./pages/observability";
 import { RoutesPage } from "./pages/routes";
 import { ProcessesPage, ProcessPage } from "./pages/processes";
+import { DNSPage, DomainPage, DomainsPage } from "./pages/dns";
 import type { ProcessKind } from "./api";
 import { D1DatabasePage, D1Page } from "./pages/d1";
 import { R2BucketPage, R2Page } from "./pages/r2";
@@ -98,6 +99,11 @@ export function App() {
             </Route>
             <Route path="/durable-objects" component={DurableObjectsPage} />
             <Route path="/storage" component={StoragePage} />
+            <Route path="/domains" component={DomainsPage} />
+            <Route path="/domains/:zone">
+              {(p) => <DomainPage zone={decodeURIComponent(p.zone)} />}
+            </Route>
+            <Route path="/dns" component={DNSPage} />
             <Route path="/services" component={ServicesPage} />
             <Route path="/services/:name">
               {(p) => <ServicePage name={p.name} />}

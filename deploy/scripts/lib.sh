@@ -14,6 +14,7 @@ BUILDER_IMAGE="localhost/homeflare-builder:latest"
 
 die() { echo "error: $*" >&2; exit 1; }
 info() { echo "==> $*"; }
+warn() { echo "warning: $*" >&2; }
 
 # Read KEY from the env file without sourcing it (values may contain shell characters).
 env_get() {

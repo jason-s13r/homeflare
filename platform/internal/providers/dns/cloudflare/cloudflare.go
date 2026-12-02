@@ -175,3 +175,28 @@ func (c *Client) do(ctx context.Context, method, path string, body, result any) 
 	}
 	return nil
 }
+
+// Zone is a domain in the Cloudflare account.
+type Zone struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Status      string   `json:"status"` // active | pending | …
+	NameServers []string `json:"name_servers,omitempty"`
+}
+
+// Zones lists the domains the token can read (Zone → Zone → Read). A token
+// scoped to some zones sees only those.
+func (c *Client) Zones(ctx context.Context) ([]Zone, error) {
+	var out []Zone
+	for page := 1; page <= 20; page++ {
+		var batch []Zone
+		if err := c.do(ctx, http.MethodGet, fmt.Sprintf("/zones?per_page=50&page=%d", page), nil, &batch); err != nil {
+			return nil, err
+		}
+		out = append(out, batch...)
+		if len(batch) < 50 {
+			break
+		}
+	}
+	return out, nil
+}

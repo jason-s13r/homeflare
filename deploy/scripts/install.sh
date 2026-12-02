@@ -160,6 +160,29 @@ elif [ -f "$forwarder_conf" ]; then
   rm -f "$forwarder_conf"
   forwarder_changed=1
 fi
+# Homeflare's resolver (CoreDNS), when HOMEFLARE_DNS=on.
+mkdir -p "$HOMEFLARE_CONFIG_DIR/dns/corefile.d"
+if [ "$(env_get HOMEFLARE_DNS)" = on ]; then
+  if [ -z "$(env_get HOMEFLARE_TAILSCALE_IP)" ] && command -v tailscale >/dev/null; then
+    ts_ip="$(tailscale ip -4 2>/dev/null | head -n1 || true)"
+    if [ -n "$ts_ip" ]; then
+      env_set HOMEFLARE_TAILSCALE_IP "$ts_ip"
+      info "Tailscale address for tailnet DNS: $ts_ip (HOMEFLARE_TAILSCALE_IP)"
+    fi
+  fi
+  [ -n "$(env_get HOMEFLARE_EDGE_IP)" ] || warn "HOMEFLARE_EDGE_IP is empty: the resolver has no LAN address to answer with"
+  # Until the platform writes the real config, CoreDNS restarts on a
+  # missing Corefile; a placeholder keeps it up.
+  if [ ! -f "$HOMEFLARE_CONFIG_DIR/dns/Corefile" ]; then
+    port="$(env_get HOMEFLARE_DNS_LAN_PORT)"
+    printf '# Replaced by the platform when it starts.\n.:%s {\n\tforward . 1.1.1.1 1.0.0.1\n}\n' "${port:-5300}" > "$HOMEFLARE_CONFIG_DIR/dns/Corefile"
+  fi
+  install -m 644 "$DEPLOY_DIR/quadlet/homeflare-dns.container" "$QUADLET_DIR/"
+  with_dns=1
+else
+  rm -f "$QUADLET_DIR/homeflare-dns.container"
+  with_dns=0
+fi
 # Offsite backups, when HOMEFLARE_BACKUP_BUCKET is set.
 user_units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 if [ -n "$(env_get HOMEFLARE_BACKUP_BUCKET)" ]; then
@@ -182,6 +205,16 @@ systemctl --user restart homeflare-pod.service
 [ "$storage" = rustfs ] && systemctl --user start homeflare-rustfs.service
 systemctl --user start homeflare-platform.service homeflare-caddy.service
 [ "$with_tunnel" = 1 ] && systemctl --user start homeflare-cloudflared.service
+if [ "$with_dns" = 1 ]; then
+  if systemctl --user is-active --quiet coredns.service; then
+    warn "Your own coredns.service is running and probably holds the resolver's ports. Homeflare's replaces it:"
+    echo "    systemctl --user disable --now coredns.service    # and remove its .container file"
+    echo "    systemctl --user restart homeflare-dns.service"
+  fi
+  systemctl --user restart homeflare-dns.service
+else
+  systemctl --user stop homeflare-dns.service 2>/dev/null || true
+fi
 if [ "$with_backup" = 1 ]; then
   systemctl --user enable --now homeflare-backup.timer
 else
@@ -206,6 +239,26 @@ if command -v firewall-cmd >/dev/null &&
   echo "    sudo firewall-cmd --permanent --add-port=$http_port/tcp --add-port=$https_port/tcp --add-port=$https_port/udp"
   echo "    sudo firewall-cmd --reload"
   echo "    And for this machine's own connections: $SCRIPT_DIR/local-redirect.sh"
+fi
+if [ "$with_dns" = 1 ] && command -v firewall-cmd >/dev/null; then
+  lan_ip="$(env_get HOMEFLARE_EDGE_IP)"; ts_ip="$(env_get HOMEFLARE_TAILSCALE_IP)"
+  lan_port="$(env_get HOMEFLARE_DNS_LAN_PORT)"; lan_port="${lan_port:-5300}"
+  ts_port="$(env_get HOMEFLARE_DNS_TAILNET_PORT)"; ts_port="${ts_port:-5301}"
+  if [ -n "$lan_ip" ] && ! firewall-cmd --list-rich-rules 2>/dev/null | grep -q "to-port=\"\?$lan_port"; then
+    echo
+    echo "hint: forward DNS (53) to the resolver: on the LAN address to $lan_port${ts_ip:+, on the Tailscale address to $ts_port}:"
+    echo "    LANZ=\$(firewall-cmd --get-zone-of-interface=<your LAN interface> || firewall-cmd --get-default-zone)"
+    [ -n "$ts_ip" ] && echo "    TSZ=\$(firewall-cmd --get-zone-of-interface=tailscale0 || firewall-cmd --get-default-zone)"
+    echo "    for p in udp tcp; do"
+    echo "      sudo firewall-cmd --permanent --zone=\"\$LANZ\" --add-rich-rule=\"rule family=ipv4 destination address=$lan_ip forward-port port=53 protocol=\$p to-port=$lan_port\""
+    echo "      sudo firewall-cmd --permanent --zone=\"\$LANZ\" --add-port=$lan_port/\$p"
+    if [ -n "$ts_ip" ]; then
+      echo "      sudo firewall-cmd --permanent --zone=\"\$TSZ\" --add-rich-rule=\"rule family=ipv4 destination address=$ts_ip forward-port port=53 protocol=\$p to-port=$ts_port\""
+      echo "      sudo firewall-cmd --permanent --zone=\"\$TSZ\" --add-port=$ts_port/\$p"
+    fi
+    echo "    done"
+    echo "    sudo firewall-cmd --reload"
+  fi
 fi
 if [ "${forwarder_changed:-0}" = 1 ]; then
   echo

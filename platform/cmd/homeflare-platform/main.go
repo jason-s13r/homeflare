@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/config"
 	"github.com/jason-s13r/homeflare/platform/internal/deploy"
 	"github.com/jason-s13r/homeflare/platform/internal/edge"
+	"github.com/jason-s13r/homeflare/platform/internal/localdns"
 	dnscf "github.com/jason-s13r/homeflare/platform/internal/providers/dns/cloudflare"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/ingress/cloudflared"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/podman"
@@ -112,6 +114,32 @@ func run(log *slog.Logger) error {
 	edgeSvc, err := newEdge(cfg, st, units != nil, log)
 	if err != nil {
 		return err
+	}
+	// Homeflare's resolver: CoreDNS answers its names on the LAN and the
+	// tailnet from files the platform writes (HOMEFLARE_DNS=on).
+	if dir := os.Getenv("HOMEFLARE_DNS_DIR"); dir != "" && os.Getenv("HOMEFLARE_DNS") == "on" {
+		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+			log.Warn("HOMEFLARE_DNS_DIR isn't a directory: the resolver is off", "dir", dir)
+		} else {
+			ldns := &localdns.Service{
+				Dir: dir, Domain: cfg.Domain, Store: st, Log: log,
+				LookupHost: os.Getenv("HOMEFLARE_DNS_LOOKUP_HOST"),
+				Networks: []localdns.Network{
+					{Name: localdns.LAN, IP: cfg.EdgeIP, Port: atoiDefault(os.Getenv("HOMEFLARE_DNS_LAN_PORT"), 5300)},
+					{Name: localdns.Tailnet, IP: os.Getenv("HOMEFLARE_TAILSCALE_IP"), Port: atoiDefault(os.Getenv("HOMEFLARE_DNS_TAILNET_PORT"), 5301)},
+				},
+			}
+			if units != nil {
+				ldns.Reloader = caddy.SystemdReloader{Unit: "homeflare-dns.service"}
+			}
+			deps.LocalDNS = ldns
+			if edgeSvc != nil {
+				edgeSvc.LocalDNS = ldns
+			} else if err := ldns.Write(ctx); err != nil {
+				log.Warn("write DNS config", "err", err)
+			}
+			log.Info("resolver on", "dir", dir, "lan", cfg.EdgeIP, "tailnet", os.Getenv("HOMEFLARE_TAILSCALE_IP"))
+		}
 	}
 	if edgeSvc != nil {
 		deps.Edge = edgeSvc
@@ -414,4 +442,11 @@ func dashboard(dir string) http.Handler {
 		}
 		files.ServeHTTP(w, r)
 	})
+}
+
+func atoiDefault(s string, def int) int {
+	if n, err := strconv.Atoi(s); err == nil && n > 0 && n < 65536 {
+		return n
+	}
+	return def
 }

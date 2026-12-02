@@ -1,0 +1,33 @@
+# Homeflare's resolver (HOMEFLARE_DNS=on): CoreDNS for the LAN and the
+# tailnet. Homeflare's names get this machine's address on the network the
+# query came in on; everything else is forwarded (Dashboard → DNS).
+#
+# The platform writes the config into ~/.config/homeflare/dns and reloads
+# this unit. Your own server blocks go in dns/corefile.d/*.conf.
+#
+# Rootless Podman can't use port 53, so the firewall forwards 53 on each
+# address to a port per network: 5300 for the LAN, 5301 for the tailnet
+# (install.sh prints the commands).
+[Unit]
+Description=Homeflare resolver (CoreDNS)
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=docker.io/coredns/coredns:1.15.0
+ContainerName=homeflare-dns
+Exec=-conf /etc/coredns/Corefile
+Volume=%h/.config/homeflare/dns:/etc/coredns:ro,z
+# Host networking, so CoreDNS sees each device's own address. It listens on
+# every address, so it starts whether or not Tailscale is up yet.
+Network=host
+
+[Service]
+Restart=always
+RestartSec=5
+# SIGUSR1 makes CoreDNS read its config again; a broken one is ignored and
+# the old one keeps serving.
+ExecReload=/usr/bin/podman kill --signal SIGUSR1 homeflare-dns
+
+[Install]
+WantedBy=default.target

@@ -50,8 +50,13 @@ type Service struct {
 	// Platform is the platform's address as Caddy reaches it (localhost:8787
 	// in the pod), for the public webhook hostname.
 	Platform string
-	Log      *slog.Logger
-	Now      func() time.Time
+	// LocalDNS, when set, answers the internal hostnames on the LAN and
+	// the tailnet (Homeflare's resolver).
+	LocalDNS interface {
+		SetHosts(ctx context.Context, hosts []string)
+	}
+	Log *slog.Logger
+	Now func() time.Time
 
 	mu sync.Mutex // one change at a time
 }
@@ -325,6 +330,15 @@ func (s *Service) applyRoutes(ctx context.Context) {
 		s.markAll(func(h *store.Hostname) bool { return true }, "proxy: "+err.Error())
 	} else {
 		s.clearErrors("proxy: ")
+	}
+	if s.LocalDNS != nil {
+		var internal []string
+		for _, h := range all {
+			if h.Exposure != Public {
+				internal = append(internal, h.Name)
+			}
+		}
+		s.LocalDNS.SetHosts(ctx, internal)
 	}
 	if s.Ingress != nil {
 		if err := s.Ingress.SetHostnames(ctx, public); err != nil {
