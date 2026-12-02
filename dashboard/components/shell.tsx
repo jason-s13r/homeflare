@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { Button, Sidebar, useSidebar } from "@cloudflare/kumo";
-import { ListIcon, CodeIcon, CubeIcon, DatabaseIcon, KeyIcon, PackageIcon, SignOutIcon } from "@phosphor-icons/react";
+import { HardDrivesIcon, ListIcon, CodeIcon, CubeIcon, DatabaseIcon, KeyIcon, PackageIcon, SignOutIcon } from "@phosphor-icons/react";
 import { api, type User } from "../api";
 import { notifyError } from "../lib";
 import { Logo } from "./logo";
@@ -64,6 +64,9 @@ export function Shell(props: { user: User; domain: string; onLogout: () => void;
               </Sidebar.MenuButton>
               <Sidebar.MenuButton icon={CubeIcon} active={is("/durable-objects")} onClick={() => navigate("/durable-objects")}>
                 Durable Objects
+              </Sidebar.MenuButton>
+              <Sidebar.MenuButton icon={HardDrivesIcon} active={is("/storage")} onClick={() => navigate("/storage")}>
+                Fleet storage
               </Sidebar.MenuButton>
             </Sidebar.Menu>
           </Sidebar.Group>

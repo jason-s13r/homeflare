@@ -181,6 +181,30 @@ async function raw<T>(method: string, path: string, body?: BodyInit, contentType
 const enc = encodeURIComponent;
 const encKey = (key: string) => key.split("/").map(enc).join("/");
 
+export type RuntimeNode = { id: string; address?: string; live: boolean; verdict: string; detail?: string; stats?: Record<string, string> };
+export type RuntimeInfo = {
+  bucket: string;
+  bucket_scope: string;
+  unit: string;
+  runtime_version?: string;
+  status?: { app: string; active: boolean; state: string };
+  checks?: { check: string; verdict: string; detail?: string }[];
+  nodes?: RuntimeNode[];
+  diagnose_error?: string;
+  durable_objects?: { class: string; instances: number }[];
+};
+export type StorageInfo = {
+  mode: "rustfs" | "bucket";
+  endpoint: string;
+  region: string;
+  bucket: string;
+  bucket_per_app: boolean;
+  access_key: string;
+  apps: { app: string; location: string; bucket: string; prefix?: string }[];
+  backup: { bucket?: string; endpoint?: string };
+};
+export type FleetListing = { objects: { key: string; size: number; last_modified: string }[]; prefixes: string[]; next?: string };
+
 export const api = {
   status: () => get<Status>("/homeflare/v1/status"),
   session: () => get<{ user: User; via: string }>("/homeflare/v1/session"),
@@ -243,6 +267,11 @@ export const api = {
   doObjects: (acct: string, id: string) =>
     get<{ id: string; hasStoredData: boolean }[]>(`/client/v4/accounts/${acct}/workers/durable_objects/namespaces/${enc(id)}/objects`),
 
+  runtimeInfo: (app: string) => get<RuntimeInfo>(`/homeflare/v1/apps/${encodeURIComponent(app)}/runtime`),
+  storage: () => get<StorageInfo>("/homeflare/v1/storage"),
+  fleetList: (app: string, prefix: string, token = "") =>
+    get<FleetListing>(`/homeflare/v1/storage/${encodeURIComponent(app)}/list?prefix=${encodeURIComponent(prefix)}${token ? `&token=${encodeURIComponent(token)}` : ""}`),
+  fleetObjectURL: (app: string, key: string) => `/homeflare/v1/storage/${encodeURIComponent(app)}/object?key=${encodeURIComponent(key)}`,
   metrics: (app: string, range: string) => get<Metrics>(`/homeflare/v1/apps/${encodeURIComponent(app)}/metrics?range=${range}`),
   logs: (app: string, f: LogFilter) => get<LogEvent[]>(`/homeflare/v1/apps/${encodeURIComponent(app)}/logs${logQuery(f)}`),
   liveLogsURL: (app: string, f: LogFilter) => `/homeflare/v1/apps/${encodeURIComponent(app)}/logs/live${logQuery(f)}`,

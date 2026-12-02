@@ -11,6 +11,7 @@ import { TokensPage } from "./pages/tokens";
 import { D1DatabasePage, D1Page } from "./pages/d1";
 import { R2BucketPage, R2Page } from "./pages/r2";
 import { DurableObjectsPage } from "./pages/durable-objects";
+import { StoragePage } from "./pages/storage";
 
 type Gate = { kind: "loading" } | { kind: "setup" } | { kind: "login" } | { kind: "in"; user: User; domain: string };
 
@@ -56,6 +57,7 @@ export function App() {
             <Route path="/r2" component={R2Page} />
             <Route path="/r2/:bucket">{(p) => <R2BucketPage bucket={p.bucket} />}</Route>
             <Route path="/durable-objects" component={DurableObjectsPage} />
+            <Route path="/storage" component={StoragePage} />
             <Route path="/tokens" component={TokensPage} />
             <Route>
               <Redirect to="/workers" />

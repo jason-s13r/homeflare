@@ -84,6 +84,9 @@ Setup creates your user (username + password for the Dashboard) and an admin API
 `https://dash.<HOMEFLARE_DOMAIN>`, built with Cloudflare's [Kumo](https://github.com/cloudflare/kumo) design system:
 
 - **Workers**: every app with its runtime status, current version and URL.
+- **Worker → Overview**: the last 24 hours at a glance, the active deployment, domains and bindings.
+- **Worker → Metrics**: requests by status code, error rate, duration (median and p99), exceptions and cron runs over the last hour, day or week.
+- **Worker → Runtime**: the Worker's celld fleet: where it stores its data, the systemd unit, each node (memory, CPU, cells, WebSockets) and `celld diagnose`'s checks.
 - **Worker → Deployments**: history with the build each came from; roll back to any of them.
 - **Worker → Logs**: requests, cron runs and alarms with their console output and exceptions; search, filter by outcome and level, or follow live.
 - **Worker → Domains**: the default domain plus custom domains; add one, switch it between internal and public, remove it.
@@ -91,11 +94,14 @@ Setup creates your user (username + password for the Dashboard) and an admin API
 - **D1 SQL databases**: each database's tables and rows, and a console to run SQL.
 - **R2 object storage**: browse a bucket by folder, upload, download and delete objects.
 - **Durable Objects**: each Worker's classes and their stored instances.
+- **Fleet storage**: the storage settings (RustFS or a bucket, the layout, the backup target) and a read-only browser over each Worker's fleet files.
 - **API Tokens**: create scoped tokens, see when they were last used, revoke them.
 
-The Dashboard signs in with a session cookie and uses the same API as everything else.
+It works on phones too: the sidebar becomes a drawer behind the menu button. The Dashboard signs in with a session cookie and uses the same API as everything else.
 
 ![Workers list](docs/dashboard-workers.png)
+
+![A Worker's metrics](docs/dashboard-metrics.png)
 
 ![A D1 database's tables](docs/dashboard-d1.png)
 
