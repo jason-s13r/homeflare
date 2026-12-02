@@ -27,6 +27,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/edge"
 	dnscf "github.com/jason-s13r/homeflare/platform/internal/providers/dns/cloudflare"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/ingress/cloudflared"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/podman"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/proxy/caddy"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/celld"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/s3"
@@ -127,6 +128,13 @@ func run(log *slog.Logger) error {
 	} else if b != nil {
 		deps.Builds = b
 		go b.Run(ctx)
+	}
+
+	// The user's Podman socket, for picking containers as service upstreams.
+	if sock := getenv("HOMEFLARE_PODMAN_SOCKET", "/run/podman/podman.sock"); sock != "" {
+		if _, err := os.Stat(sock); err == nil {
+			deps.Podman = podman.New(sock)
+		}
 	}
 
 	go tel.Run(ctx)

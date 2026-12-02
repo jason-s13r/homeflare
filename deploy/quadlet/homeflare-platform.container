@@ -1,8 +1,8 @@
 # Homeflare platform (control plane): Cloudflare-compatible API + Homeflare routes.
 # Served at https://api.<HOMEFLARE_DOMAIN> through Caddy.
 #
-# It manages homeflare-runtime@<app> units, so it gets the user's systemd bus and Quadlet
-# directory. Treat it as privileged: it controls this user's containers.
+# It manages homeflare-runtime@<app> units, so it gets the user's systemd bus, Quadlet
+# directory and Podman socket. Treat it as privileged: it controls this user's containers.
 [Unit]
 Description=Homeflare platform
 Wants=network-online.target
@@ -28,6 +28,10 @@ Environment=HOMEFLARE_EDGE_DIR=/edge
 # homeflare-build-<id> unit) that shares this volume for its log and results.
 Volume=homeflare-builds:/builds:z
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user-bus
+# Podman's API socket (podman.socket), to list your containers when adding a
+# Service. Same level of access as the systemd bus above.
+Volume=%t/podman:/run/podman
+Environment=HOMEFLARE_PODMAN_SOCKET=/run/podman/podman.sock
 # SELinux would otherwise block the bus socket (e.g. on Fedora/Bazzite).
 SecurityLabelDisable=true
 

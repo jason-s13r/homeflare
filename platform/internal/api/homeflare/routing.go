@@ -2,12 +2,16 @@ package homeflare
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/jason-s13r/homeflare/platform/internal/api"
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
 	"github.com/jason-s13r/homeflare/platform/internal/edge"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/podman"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/systemdbus"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 )
 
@@ -16,6 +20,7 @@ import (
 
 func registerRouting(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+prefix+"/services", d.Require(auth.HomeflareAdmin, h.listServices))
+	mux.HandleFunc("GET "+prefix+"/services/candidates", d.Require(auth.HomeflareAdmin, h.serviceCandidates))
 	mux.HandleFunc("PUT "+prefix+"/services/{name}", d.Require(auth.HomeflareAdmin, h.putService))
 	mux.HandleFunc("DELETE "+prefix+"/services/{name}", d.Require(auth.HomeflareAdmin, h.deleteService))
 	mux.HandleFunc("GET "+prefix+"/rules", d.Require(auth.HomeflareAdmin, h.listRules))
@@ -159,4 +164,68 @@ func (h *handlers) moveRule(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		return
 	}
 	api.OK(w, http.StatusOK, e.Rules())
+}
+
+// A candidate is something on this machine a service could point at.
+type candidateAddress struct {
+	Upstream string `json:"upstream"`
+	Note     string `json:"note"`
+	UsedBy   string `json:"used_by,omitempty"` // the service already pointing here
+}
+
+type candidateContainer struct {
+	podman.Container
+	Addresses []candidateAddress `json:"addresses"`
+}
+
+// serviceCandidates lists the user's containers (with addresses Caddy can
+// reach them at) and their own systemd user services, for the Add service
+// picker. Homeflare's own containers are left out.
+func (h *handlers) serviceCandidates(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	used := map[string]string{}
+	if h.d.Edge != nil {
+		for _, s := range h.d.Edge.Services() {
+			used[s.Upstream] = s.Name
+		}
+	}
+	out := map[string]any{"containers": []candidateContainer{}, "user_services": []systemdbus.UserService{}}
+	if h.d.Podman == nil {
+		out["podman_error"] = "Homeflare can't see Podman: run install.sh again to give the platform the Podman socket (podman.socket)."
+	} else if list, err := h.d.Podman.Containers(r.Context()); err != nil {
+		out["podman_error"] = err.Error()
+	} else {
+		var cs []candidateContainer
+		for _, c := range list {
+			if strings.HasPrefix(c.Name, "homeflare-") || c.Pod == "homeflare" {
+				continue
+			}
+			cc := candidateContainer{Container: c, Addresses: []candidateAddress{}}
+			onNet := slices.Contains(c.Networks, "homeflare")
+			for _, p := range c.Ports {
+				if onNet {
+					cc.Addresses = append(cc.Addresses, candidateAddress{Upstream: fmt.Sprintf("%s:%d", c.Name, p.Container), Note: "by name, on the homeflare network"})
+				}
+				if p.Host > 0 {
+					note := fmt.Sprintf("published port (container %d)", p.Container)
+					if p.HostIP == "127.0.0.1" || p.HostIP == "::1" {
+						note += "; bound to localhost only, so Caddy may not reach it"
+					}
+					cc.Addresses = append(cc.Addresses, candidateAddress{Upstream: fmt.Sprintf("host.containers.internal:%d", p.Host), Note: note})
+				}
+			}
+			for i := range cc.Addresses {
+				cc.Addresses[i].UsedBy = used[cc.Addresses[i].Upstream]
+			}
+			cs = append(cs, cc)
+		}
+		if cs != nil {
+			out["containers"] = cs
+		}
+	}
+	if units, err := systemdbus.UserServices(r.Context()); err != nil {
+		out["systemd_error"] = err.Error()
+	} else {
+		out["user_services"] = units
+	}
+	api.OK(w, http.StatusOK, out)
 }

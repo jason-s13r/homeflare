@@ -1,0 +1,8 @@
+[
+ {"Names":["jellyfin"],"Image":"docker.io/jellyfin/jellyfin:latest","Ports":[{"host_ip":"","container_port":8096,"host_port":8096,"range":1,"protocol":"tcp"},{"host_ip":"","container_port":7359,"host_port":7359,"range":1,"protocol":"udp"}],"Labels":{"PODMAN_SYSTEMD_UNIT":"jellyfin.service"},"Networks":["podman"],"PodName":""},
+ {"Names":["grafana"],"Image":"docker.io/grafana/grafana:11","Ports":[{"host_ip":"127.0.0.1","container_port":3000,"host_port":3001,"range":1,"protocol":"tcp"}],"Labels":{},"Networks":["podman"],"PodName":""},
+ {"Names":["paperless"],"Image":"ghcr.io/paperless-ngx/paperless-ngx","Ports":null,"Labels":{"PODMAN_SYSTEMD_UNIT":"paperless.service"},"Networks":["homeflare"],"PodName":""},
+ {"Names":["vaultwarden"],"Image":"docker.io/vaultwarden/server","Ports":[{"host_ip":"","container_port":80,"host_port":8222,"range":1,"protocol":"tcp"}],"Labels":{},"Networks":["homeflare","podman"],"PodName":""},
+ {"Names":["homeflare-caddy"],"Image":"localhost/homeflare-caddy","Ports":[{"host_ip":"","container_port":443,"host_port":8443,"range":1,"protocol":"tcp"}],"Labels":{},"Networks":["homeflare"],"PodName":"homeflare"},
+ {"Names":["homeflare-runtime-tessera"],"Image":"localhost/homeflare-runtime","Ports":null,"Labels":{},"Networks":["homeflare"],"PodName":""}
+]

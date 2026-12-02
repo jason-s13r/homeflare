@@ -1,0 +1,9 @@
+LISTEN 0      4096         0.0.0.0:8096       0.0.0.0:*    users:(("rootlessport",pid=2201,fd=10))
+LISTEN 0      4096       127.0.0.1:3001       0.0.0.0:*    users:(("rootlessport",pid=2290,fd=10))
+LISTEN 0      4096         0.0.0.0:8222       0.0.0.0:*    users:(("rootlessport",pid=2300,fd=10))
+LISTEN 0      128          0.0.0.0:8024       0.0.0.0:*    users:(("python3",pid=3101,fd=3))
+LISTEN 0      128             [::]:8024          [::]:*    users:(("python3",pid=3101,fd=4))
+LISTEN 0      511        127.0.0.1:11434      0.0.0.0:*    users:(("ollama",pid=3555,fd=3))
+LISTEN 0      4096   127.0.0.53%lo:53         0.0.0.0:*
+LISTEN 0      128                *:5900             *:*    users:(("krfb",pid=4100,fd=12))
+LISTEN 0      4096         0.0.0.0:8443       0.0.0.0:*    users:(("rootlessport",pid=2001,fd=10))

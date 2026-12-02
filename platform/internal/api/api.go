@@ -5,6 +5,7 @@ package api
 import (
 	"encoding/json"
 	"github.com/jason-s13r/homeflare/platform/internal/builds"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/podman"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -30,6 +31,7 @@ type Deps struct {
 	Workers   *workers.Builder   // script uploads (wrangler deploy)
 	Telemetry *telemetry.Service // logs and tail; nil when off
 	Builds    *builds.Service    // git builds; nil when off
+	Podman    *podman.Client     // the user's Podman socket; nil when not mounted
 	Log       *slog.Logger
 	Now       func() time.Time
 }
