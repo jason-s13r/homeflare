@@ -83,6 +83,9 @@ Setup creates your user (username + password for the Dashboard) and an admin API
 
 `https://dash.<HOMEFLARE_DOMAIN>`, built with Cloudflare's [Kumo](https://github.com/cloudflare/kumo) design system:
 
+- **Account home**: search, your Workers, services and recently opened pages, then analytics across every Worker (requests, error rate, p99 duration, cron runs and alarms, build minutes, each against the period before), Worker health, the busiest Workers, and recent deployments and builds.
+- **Logs** and **Analytics**: the Logs and Metrics views across every Worker, with a Worker filter and a per-Worker breakdown.
+- **Builds**: git builds across every Worker.
 - **Workers**: every app with its runtime status, current version and URL.
 - **Create**: a new Worker from a git repository, Hello World, a static HTML page, or an uploaded folder of static files (a built single-page app, say).
 - **Worker → Overview**: the last 24 hours at a glance, the active deployment, domains and bindings.

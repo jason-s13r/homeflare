@@ -40,10 +40,18 @@ type Metrics struct {
 	Totals   Totals   `json:"totals"`
 	// Previous covers the same length of time just before Since, for change.
 	Previous Totals `json:"previous"`
+	// Apps breaks Totals down by app, when several are counted.
+	Apps map[string]Totals `json:"apps,omitempty"`
 }
 
 // Metrics counts app's events from now-span to now in buckets of step.
 func (s *Service) Metrics(app string, span, step time.Duration) (Metrics, error) {
+	return s.MetricsAll([]string{app}, span, step)
+}
+
+// MetricsAll counts several apps' events together, with each app's totals
+// in Apps.
+func (s *Service) MetricsAll(apps []string, span, step time.Duration) (Metrics, error) {
 	now := s.Now()
 	until := now.UnixMilli()
 	since := now.Add(-span).UnixMilli()
@@ -55,7 +63,9 @@ func (s *Service) Metrics(app string, span, step time.Duration) (Metrics, error)
 	for i := range m.Buckets {
 		m.Buckets[i].T = since + int64(i)*step.Milliseconds()
 	}
-	err := s.scan(app, prevSince, until, func(ev Event) {
+	perApp := map[string]*Totals{}
+	perDurs := map[string][]float64{}
+	visit := func(ev Event) {
 		if ev.Timestamp < since {
 			addTotals(&m.Previous, ev)
 			if ev.Type == "fetch" {
@@ -69,6 +79,13 @@ func (s *Service) Metrics(app string, span, step time.Duration) (Metrics, error)
 		}
 		b := &m.Buckets[i]
 		addTotals(&m.Totals, ev)
+		if perApp[ev.App] == nil {
+			perApp[ev.App] = &Totals{}
+		}
+		addTotals(perApp[ev.App], ev)
+		if ev.Type == "fetch" {
+			perDurs[ev.App] = append(perDurs[ev.App], ev.DurationMs)
+		}
 		if ev.Outcome == "exception" {
 			b.Errors++
 		}
@@ -92,7 +109,20 @@ func (s *Service) Metrics(app string, span, step time.Duration) (Metrics, error)
 		case "scheduled", "alarm":
 			b.Scheduled++
 		}
-	})
+	}
+	var err error
+	for _, app := range apps {
+		if err = s.scan(app, prevSince, until, visit); err != nil {
+			break
+		}
+	}
+	if len(apps) > 1 {
+		m.Apps = map[string]Totals{}
+		for app, t := range perApp {
+			t.P50Ms, t.P99Ms = quantile(perDurs[app], 0.5), quantile(perDurs[app], 0.99)
+			m.Apps[app] = *t
+		}
+	}
 	for i := range m.Buckets {
 		m.Buckets[i].P50Ms, m.Buckets[i].P99Ms = quantile(durs[i], 0.5), quantile(durs[i], 0.99)
 	}

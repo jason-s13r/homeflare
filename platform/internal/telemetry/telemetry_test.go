@@ -260,3 +260,21 @@ func TestMetrics(t *testing.T) {
 		t.Fatalf("p50 %v", m.Totals.P50Ms)
 	}
 }
+
+func TestMetricsAndQueryAcrossApps(t *testing.T) {
+	s, c := newTestService(t)
+	now := c.t.UnixMilli()
+	ev := func(app string, ago time.Duration, status int) Event {
+		return Event{ID: randomHex(4), App: app, Type: "fetch", Outcome: "ok", Timestamp: now - ago.Milliseconds(),
+			Request: &Request{Method: "GET"}, Response: &Response{Status: status}, DurationMs: 2}
+	}
+	s.store([]Event{ev("a", 30*time.Minute, 200), ev("a", 20*time.Minute, 500), ev("b", 10*time.Minute, 200)})
+	m, err := s.MetricsAll([]string{"a", "b", "missing"}, time.Hour, 10*time.Minute)
+	if err != nil || m.Totals.Requests != 3 || m.Apps["a"].Requests != 2 || m.Apps["b"].Requests != 1 || m.Apps["a"].Status5xx != 1 {
+		t.Fatalf("MetricsAll = %+v, %v", m, err)
+	}
+	evs, err := s.QueryAll([]string{"a", "b"}, Filter{}, 0, 2)
+	if err != nil || len(evs) != 2 || evs[0].App != "b" || evs[1].App != "a" {
+		t.Fatalf("QueryAll = %+v, %v", evs, err)
+	}
+}

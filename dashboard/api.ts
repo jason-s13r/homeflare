@@ -128,6 +128,16 @@ export type Rule = {
 };
 export type RuleInput = Omit<Rule, "id" | "order" | "upstream_tls">;
 
+export type Overview = {
+  range: string;
+  workers: { total: number; running: number; starting: number; failed: number; stopped: number; archived: number; unknown: number };
+  counts: { domains: number; services: number; rules: number; d1: number; r2: number; kv: number; git_accounts: number };
+  builds: { count: number; failed: number; minutes: number; previous_minutes: number };
+  recent_deployments: (Deployment & { app: string })[];
+  recent_builds: Build[];
+  metrics?: Metrics;
+};
+
 export type BuildStatus = "queued" | "running" | "success" | "failure" | "canceled";
 
 export type Build = {
@@ -202,7 +212,7 @@ export type MetricBucket = {
   p99_ms: number;
 };
 export type MetricTotals = { requests: number; errors: number; scheduled: number; status_5xx: number; p50_ms: number; p99_ms: number };
-export type Metrics = { since: number; until: number; bucket_ms: number; buckets: MetricBucket[]; totals: MetricTotals; previous: MetricTotals };
+export type Metrics = { since: number; until: number; bucket_ms: number; buckets: MetricBucket[]; totals: MetricTotals; previous: MetricTotals; apps?: Record<string, MetricTotals> };
 
 export type PermissionGroup = { id: string; name: string; scopes: string[] };
 
@@ -238,7 +248,7 @@ export type LogEvent = {
   exceptions: { timestamp: number; name: string; message: string; stack?: string }[];
 };
 
-export type LogFilter = { q?: string; outcome?: string; level?: string; type?: string; before?: number; limit?: number };
+export type LogFilter = { apps?: string; q?: string; outcome?: string; level?: string; type?: string; before?: number; limit?: number };
 
 function logQuery(f: LogFilter) {
   const p = new URLSearchParams();
@@ -373,8 +383,12 @@ export const api = {
   source: (app: string) => get<{ deployment: string; source: string; files: SourceFile[] }>(`/homeflare/v1/apps/${encodeURIComponent(app)}/source`),
   putSource: (app: string, files: Record<string, FileChange>, opts: { fresh?: boolean; source?: "editor" | "dashboard" } = {}) =>
     request<unknown>("PUT", `/homeflare/v1/apps/${encodeURIComponent(app)}/source`, { files, ...opts }),
-  metrics: (app: string, range: string) => get<Metrics>(`/homeflare/v1/apps/${encodeURIComponent(app)}/metrics?range=${range}`),
-  logs: (app: string, f: LogFilter) => get<LogEvent[]>(`/homeflare/v1/apps/${encodeURIComponent(app)}/logs${logQuery(f)}`),
+  // app "" means every Worker.
+  metrics: (app: string, range: string) =>
+    get<Metrics>(`/homeflare/v1${app ? `/apps/${encodeURIComponent(app)}` : ""}/metrics?range=${range}`),
+  logs: (app: string, f: LogFilter) => get<LogEvent[]>(`/homeflare/v1${app ? `/apps/${encodeURIComponent(app)}` : ""}/logs${logQuery(f)}`),
+  overview: (range: string) => get<Overview>(`/homeflare/v1/overview?range=${range}`),
+  allBuilds: () => get<Build[]>("/homeflare/v1/builds"),
   git: (app: string) => get<GitConfig | null>(`/homeflare/v1/apps/${encodeURIComponent(app)}/git`),
   putGit: (app: string, body: GitInput) => request<GitConfig>("PUT", `/homeflare/v1/apps/${encodeURIComponent(app)}/git`, body),
   deleteGit: (app: string) => request<null>("DELETE", `/homeflare/v1/apps/${encodeURIComponent(app)}/git`),
@@ -438,7 +452,7 @@ export const api = {
   cancelBuild: (app: string, id: string) => request<null>("POST", `/homeflare/v1/apps/${encodeURIComponent(app)}/builds/${id}/cancel`),
   buildLogURL: (app: string, id: string, follow = false) =>
     `/homeflare/v1/apps/${encodeURIComponent(app)}/builds/${id}/log${follow ? "?follow=1" : ""}`,
-  liveLogsURL: (app: string, f: LogFilter) => `/homeflare/v1/apps/${encodeURIComponent(app)}/logs/live${logQuery(f)}`,
+  liveLogsURL: (app: string, f: LogFilter) => `/homeflare/v1${app ? `/apps/${encodeURIComponent(app)}` : ""}/logs/live${logQuery(f)}`,
 
   putVar: (app: string, name: string, type: Var["type"], value: unknown) =>
     request<Record<string, never>>("PUT", `/homeflare/v1/apps/${encodeURIComponent(app)}/vars/${encodeURIComponent(name)}`, { type, value }),
