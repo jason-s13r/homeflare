@@ -11,6 +11,7 @@ import { DomainsTab } from "./worker-domains";
 import { LogsTab } from "./worker-logs";
 import { OverviewTab } from "./worker-overview";
 import { MetricsTab } from "./worker-metrics";
+import { RuntimeTab } from "./worker-runtime";
 
 export function WorkerPage({ name }: { name: string }) {
   const { data: app, error, loading, reload } = useLoad(() => api.app(name), [name]);
@@ -57,6 +58,7 @@ export function WorkerPage({ name }: { name: string }) {
               { value: "logs", label: "Logs" },
               { value: "domains", label: "Domains" },
               { value: "settings", label: "Variables and Secrets" },
+              { value: "runtime", label: "Runtime" },
             ]}
           />
           </div>
@@ -66,6 +68,7 @@ export function WorkerPage({ name }: { name: string }) {
             {tab === "deployments" && <DeploymentsTab app={app} onChange={reload} />}
             {tab === "logs" && <LogsTab app={app} />}
             {tab === "domains" && <DomainsTab app={app} onChange={reload} />}
+            {tab === "runtime" && <RuntimeTab app={app} />}
             {tab === "settings" && <SecretsTab app={app} onChange={reload} />}
           </div>
         </>
