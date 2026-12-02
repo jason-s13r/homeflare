@@ -18,6 +18,36 @@ import (
 type SystemdUnits struct {
 	// QuadletDir is the user's Quadlet directory holding homeflare-runtime@.container.
 	QuadletDir string
+	// DropIn returns per-app Quadlet settings (the [Container] section's
+	// lines), written to homeflare-runtime@<app>.container.d/10-homeflare.conf.
+	// Empty means no drop-in.
+	DropIn func(app string) string
+}
+
+// writeDropIn writes the app's drop-in and reports whether it changed.
+func (u SystemdUnits) writeDropIn(app string) (bool, error) {
+	if u.DropIn == nil {
+		return false, nil
+	}
+	dir := filepath.Join(u.QuadletDir, "homeflare-runtime@"+app+".container.d")
+	path := filepath.Join(dir, "10-homeflare.conf")
+	body := u.DropIn(app)
+	if body == "" {
+		err := os.Remove(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	body = "# Written by the Homeflare platform; changes are overwritten.\n" + body
+	if old, err := os.ReadFile(path); err == nil && string(old) == body {
+		return false, nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return false, err
+	}
+	// It holds the app's telemetry token, so keep it private.
+	return true, os.WriteFile(path, []byte(body), 0o600)
 }
 
 func unitName(app string) string { return "homeflare-runtime@" + app + ".service" }
@@ -31,27 +61,40 @@ func (u SystemdUnits) Ensure(ctx context.Context, app string) error {
 	}
 	defer conn.Close()
 
+	reload := false
 	link := filepath.Join(u.QuadletDir, "homeflare-runtime@"+app+".container")
 	if _, err := os.Lstat(link); errors.Is(err, os.ErrNotExist) {
 		if err := os.Symlink("homeflare-runtime@.container", link); err != nil {
 			return fmt.Errorf("create %s: %w", link, err)
 		}
+		reload = true
+	} else if err != nil {
+		return err
+	}
+	changed, err := u.writeDropIn(app)
+	if err != nil {
+		return fmt.Errorf("write %s drop-in: %w", unitName(app), err)
+	}
+	if reload || changed {
 		if err := conn.ReloadContext(ctx); err != nil {
 			return fmt.Errorf("systemd reload: %w", err)
 		}
-	} else if err != nil {
-		return err
 	}
 
 	state, err := activeState(ctx, conn, unitName(app))
 	if err != nil {
 		return err
 	}
-	if state == "active" || state == "activating" {
+	running := state == "active" || state == "activating"
+	if running && !changed {
 		return nil // running nodes pick up new deployments themselves
 	}
 	done := make(chan string, 1)
-	if _, err := conn.StartUnitContext(ctx, unitName(app), "replace", done); err != nil {
+	start := conn.StartUnitContext
+	if running {
+		start = conn.RestartUnitContext // new settings need a new container
+	}
+	if _, err := start(ctx, unitName(app), "replace", done); err != nil {
 		return fmt.Errorf("start %s: %w", unitName(app), err)
 	}
 	select {

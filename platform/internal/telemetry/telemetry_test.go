@@ -1,0 +1,234 @@
+package telemetry
+
+import (
+	"bufio"
+	"encoding/base64"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The fixtures are real exports: celld 0.6.3 behind Caddy 2.10 with tracing,
+// for GET /hi (200, console output) and GET /boom (throws), plus a cron run.
+
+func read(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time { return c.t }
+
+func newTestService(t *testing.T) (*Service, *clock) {
+	c := &clock{t: time.Unix(1796182620, 0)}
+	return &Service{
+		Dir: t.TempDir(), Retention: 7 * 24 * time.Hour, Key: []byte("k"), Now: c.now,
+		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		CronsFor: func(string) []string { return []string{"* * * * *"} },
+	}, c
+}
+
+func TestDecode(t *testing.T) {
+	spans, err := DecodeTraces(read(t, "traces.pb"))
+	if err != nil || len(spans) != 2 {
+		t.Fatalf("spans: %d %v", len(spans), err)
+	}
+	boom := spans[1]
+	if boom.Service != "otelapp" || boom.Name != "celld.fetch" || boom.StatusCode != 2 ||
+		!strings.Contains(boom.StatusMessage, "kaboom") || boom.Attrs["celld.parent_remote"] != "true" || len(boom.TraceID) != 32 {
+		t.Fatalf("boom span: %+v", boom)
+	}
+	logs, err := DecodeLogs(read(t, "logs.pb"))
+	if err != nil || len(logs) == 0 || logs[0].Service != "otelapp" || !strings.HasPrefix(logs[0].Body, "hello /hi") {
+		t.Fatalf("logs: %+v %v", logs, err)
+	}
+	if _, err := DecodeLogs([]byte{0x0a, 0x05, 0x01}); err == nil {
+		t.Fatal("truncated message decoded")
+	}
+}
+
+func TestParseException(t *testing.T) {
+	ex := parseException("rejected: TypeError: x is not a function [at fetch (worker.js:3:9)]", 5)
+	if ex.Name != "TypeError" || ex.Message != "x is not a function" || ex.Stack != "    at fetch (worker.js:3:9)" {
+		t.Fatalf("%+v", ex)
+	}
+	if ex := parseException("timed out", 5); ex.Name != "Error" || ex.Message != "timed out" {
+		t.Fatalf("%+v", ex)
+	}
+}
+
+func ingest(t *testing.T, s *Service, files ...string) {
+	t.Helper()
+	for _, f := range files {
+		b := read(t, f)
+		switch {
+		case strings.HasSuffix(f, ".json"):
+			s.AddAccessLine(b)
+		case strings.Contains(f, "traces"):
+			spans, _ := DecodeTraces(b)
+			s.addSpans(spans)
+		default:
+			logs, _ := DecodeLogs(b)
+			s.addLogs(logs)
+		}
+	}
+}
+
+func TestAssembleStoreQuery(t *testing.T) {
+	s, c := newTestService(t)
+	live, cancel := s.Subscribe("otelapp", Filter{Outcomes: []string{"exception"}})
+	defer cancel()
+
+	ingest(t, s, "access.json", "access-boom.json", "traces.pb", "logs.pb", "cron-traces.pb", "cron-logs.pb")
+	s.flush(false)
+	if n := len(s.pending); n != 3 {
+		t.Fatalf("flushed before the quiet period: %d pending", n)
+	}
+	c.t = c.t.Add(2 * time.Second)
+	s.flush(false)
+	if n := len(s.pending); n != 0 {
+		t.Fatalf("%d still pending", n)
+	}
+
+	select {
+	case ev := <-live:
+		if ev.Request == nil || !strings.HasSuffix(ev.Request.URL, "/boom") || ev.Response.Status != 500 ||
+			len(ev.Exceptions) != 1 || ev.Exceptions[0].Message != "kaboom" {
+			t.Fatalf("live event: %+v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no live event")
+	}
+	select {
+	case ev := <-live:
+		t.Fatalf("filter let through %+v", ev)
+	default:
+	}
+
+	var events []Event
+	for range 50 { // storing happens in the background
+		events, _ = s.Query("otelapp", Filter{}, 0, 10)
+		if len(events) == 3 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(events) != 3 {
+		t.Fatalf("stored %d events", len(events))
+	}
+	cron := events[0]
+	if cron.Type != "scheduled" || cron.Cron != "* * * * *" || len(cron.Logs) != 1 || cron.Request != nil {
+		t.Fatalf("newest should be the cron run: %+v", cron)
+	}
+	hi := events[2]
+	if hi.Request.Method != "GET" || hi.Request.URL != "http://127.0.0.1:8091/hi?x=1" || hi.Outcome != "ok" ||
+		hi.Logs[0].Level != "log" || hi.Request.Headers["user-agent"] == "" {
+		t.Fatalf("hi: %+v", hi)
+	}
+	if got, _ := s.Query("otelapp", Filter{Query: "KABOOM"}, 0, 10); len(got) != 1 {
+		t.Fatalf("search: %d", len(got))
+	}
+	if got, _ := s.Query("otelapp", Filter{}, cron.Timestamp, 10); len(got) != 2 {
+		t.Fatalf("paging: %d", len(got))
+	}
+	if _, err := s.Query("../etc", Filter{}, 0, 10); err == nil {
+		t.Fatal("path traversal accepted")
+	}
+}
+
+func TestOTLPAuth(t *testing.T) {
+	s, _ := newTestService(t)
+	post := func(path, token string, body []byte) int {
+		r := httptest.NewRequest("POST", path, strings.NewReader(string(body)))
+		r.Header.Set("Content-Type", "application/x-protobuf")
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		s.HandleOTLP(w, r)
+		return w.Code
+	}
+	if code := post("/otlp/v1/logs", s.Token("other"), read(t, "logs.pb")); code != http.StatusUnauthorized {
+		t.Fatalf("another app's token: %d", code)
+	}
+	if code := post("/otlp/v1/traces", s.Token("otelapp"), read(t, "traces.pb")); code != http.StatusOK {
+		t.Fatalf("right token: %d", code)
+	}
+	if len(s.pending) != 2 {
+		t.Fatalf("pending: %d", len(s.pending))
+	}
+}
+
+func TestCloudflareFilters(t *testing.T) {
+	f, err := ParseCloudflareFilters([]byte(`{"filters":[{"outcome":["exception","exceededCpu","unknown"]},{"method":["POST"]},{"query":"boom"},{"header":{"key":"X-Id","query":"7"}},{"sampling_rate":0.5}]}`))
+	if err != nil || len(f.Outcomes) != 2 || f.Methods[0] != "POST" || f.Query != "boom" || f.HeaderKey != "X-Id" || f.SamplingRate != 0.5 {
+		t.Fatalf("%+v %v", f, err)
+	}
+	ev := Event{Outcome: "exception", Request: &Request{Method: "POST", URL: "https://a/boom", Headers: map[string]string{"x-id": "17"}}}
+	if !f.Match(ev) {
+		t.Fatal("should match")
+	}
+	ev.Request.Method = "GET"
+	if f.Match(ev) {
+		t.Fatal("method filter ignored")
+	}
+}
+
+func TestTailWebSocket(t *testing.T) {
+	s, _ := newTestService(t)
+	tail := s.CreateTail("otelapp", Filter{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.ServeTail(w, r, strings.TrimPrefix(r.URL.Path, "/"))
+	}))
+	defer srv.Close()
+
+	conn, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	key := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef"))
+	conn.Write([]byte("GET /" + tail.ID + " HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+		"Sec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: trace-v1\r\n\r\n"))
+	br := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(br, nil)
+	if err != nil || resp.StatusCode != 101 || resp.Header.Get("Sec-WebSocket-Protocol") != "trace-v1" {
+		t.Fatalf("handshake: %v %+v", err, resp)
+	}
+	// A masked ping from the client gets a pong.
+	conn.Write([]byte{0x89, 0x80, 1, 2, 3, 4})
+	if b, _ := br.ReadByte(); b != 0x8a {
+		t.Fatalf("expected pong, got %x", b)
+	}
+	br.ReadByte()
+
+	for range 100 { // wait for the subscription
+		s.mu.Lock()
+		n := len(s.subs)
+		s.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	ingest(t, s, "access-boom.json", "traces.pb")
+	s.flush(true)
+	h := make([]byte, 4)
+	if _, err := io.ReadFull(br, h); err != nil || h[0] != 0x81 || h[1] != 126 {
+		t.Fatalf("frame header %x %v", h, err)
+	}
+	msg := make([]byte, int(h[2])<<8|int(h[3]))
+	io.ReadFull(br, msg)
+	if !strings.Contains(string(msg), `"outcome":"exception"`) || !strings.Contains(string(msg), `"scriptName":"otelapp"`) {
+		t.Fatalf("message: %s", msg)
+	}
+}

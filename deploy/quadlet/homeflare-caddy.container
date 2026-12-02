@@ -10,6 +10,8 @@ ContainerName=homeflare-caddy
 # Ports are published by the pod.
 Pod=homeflare.pod
 EnvironmentFile=%h/.config/homeflare/homeflare.env
+# Caddy's tracing only stamps trace ids for Worker logs; its spans go nowhere.
+Environment=OTEL_TRACES_EXPORTER=none
 Volume=%h/.config/homeflare/Caddyfile:/etc/caddy/Caddyfile:ro,Z
 Volume=%h/.config/homeflare/public.caddy:/etc/caddy/public.caddy:ro,Z
 # Custom domains, written by the platform.

@@ -27,7 +27,7 @@ func TestApplyWritesSnippetsAndReloadsOnChange(t *testing.T) {
 	}
 	sites, _ := os.ReadFile(filepath.Join(dir, "sites.caddy"))
 	public, _ := os.ReadFile(filepath.Join(dir, "public.caddy"))
-	if !strings.Contains(string(sites), "tessera.example.com {\n\treverse_proxy runtime-tessera:8080") || strings.Contains(string(sites), "worker-0001") {
+	if !strings.Contains(string(sites), "tessera.example.com {\n\timport worker_logs\n\treverse_proxy runtime-tessera:8080") || strings.Contains(string(sites), "worker-0001") {
 		t.Fatalf("sites.caddy:\n%s", sites)
 	}
 	if !strings.Contains(string(public), "host worker-0001.example.com") || strings.Contains(string(public), "tessera") {

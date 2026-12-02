@@ -8,6 +8,7 @@ import { RuntimeBadge } from "../components/runtime-badge";
 import { DeploymentsTab } from "./worker-deployments";
 import { SecretsTab } from "./worker-secrets";
 import { DomainsTab } from "./worker-domains";
+import { LogsTab } from "./worker-logs";
 
 export function WorkerPage({ name }: { name: string }) {
   const { data: app, error, loading, reload } = useLoad(() => api.app(name), [name]);
@@ -48,12 +49,14 @@ export function WorkerPage({ name }: { name: string }) {
             onValueChange={(v) => setTab(String(v))}
             tabs={[
               { value: "deployments", label: "Deployments" },
+              { value: "logs", label: "Logs" },
               { value: "domains", label: "Domains" },
               { value: "settings", label: "Variables and Secrets" },
             ]}
           />
           <div className="mt-6">
             {tab === "deployments" && <DeploymentsTab app={app} onChange={reload} />}
+            {tab === "logs" && <LogsTab app={app} />}
             {tab === "domains" && <DomainsTab app={app} onChange={reload} />}
             {tab === "settings" && <SecretsTab app={app} onChange={reload} />}
           </div>

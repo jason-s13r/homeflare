@@ -1,0 +1,314 @@
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Badge, Banner, Button, Empty, Input, Loader, Select, Switch } from "@cloudflare/kumo";
+import { ArrowClockwiseIcon, CaretDownIcon, CaretRightIcon, ListMagnifyingGlassIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { api, type App, type LogEvent, type LogFilter } from "../api";
+import { notifyError } from "../lib";
+import { Section } from "./worker";
+
+const outcomes = { all: "All outcomes", ok: "OK", exception: "Errors" };
+const levels = { all: "All levels", error: "Errors", warn: "Warnings and up", log: "Logs and up" };
+const levelSets: Record<string, string[]> = { error: ["error"], warn: ["warn", "error"], log: ["log", "warn", "error"] };
+const PAGE = 50;
+const MAX_LIVE = 500;
+
+export function LogsTab({ app }: { app: App }) {
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
+  const [outcome, setOutcome] = useState("all");
+  const [level, setLevel] = useState("all");
+  const [live, setLive] = useState(false);
+  const [events, setEvents] = useState<LogEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [more, setMore] = useState(false);
+  const [error, setError] = useState<string>();
+  const [open, setOpen] = useState<Set<string>>(new Set());
+
+  const filter: LogFilter = {
+    q: search || undefined,
+    outcome: outcome === "all" ? undefined : outcome,
+    level: level === "all" ? undefined : levelSets[level].join(","),
+  };
+  const key = JSON.stringify(filter);
+
+  const load = useCallback(
+    async (before?: number) => {
+      setLoading(true);
+      setError(undefined);
+      try {
+        const page = await api.logs(app.name, { ...filter, before, limit: PAGE });
+        setEvents((prev) => (before ? [...prev, ...page] : page));
+        setMore(page.length === PAGE);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoading(false);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [app.name, key],
+  );
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Live: new events arrive over Server-Sent Events and go on top.
+  const seen = useRef(new Set<string>());
+  useEffect(() => {
+    seen.current = new Set(events.map((e) => e.id));
+  }, [events]);
+  useEffect(() => {
+    if (!live) return;
+    const src = new EventSource(api.liveLogsURL(app.name, filter));
+    src.onmessage = (m) => {
+      const ev = JSON.parse(m.data) as LogEvent;
+      if (seen.current.has(ev.id)) return;
+      seen.current.add(ev.id);
+      setEvents((prev) => [ev, ...prev].slice(0, MAX_LIVE));
+    };
+    src.onerror = () => {
+      if (src.readyState === EventSource.CLOSED) {
+        notifyError(new Error("The live stream closed."), "Live logs stopped");
+        setLive(false);
+      }
+    };
+    return () => src.close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, app.name, key]);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setSearch(query.trim());
+  };
+  const toggle = (id: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  return (
+    <Section
+      title="Logs"
+      description="Requests, cron runs and alarms, with their console output and exceptions. The same events stream to wrangler tail."
+      actions={
+        <div className="flex items-center gap-3">
+          <Switch label="Live" checked={live} onCheckedChange={setLive} />
+          <Button size="sm" icon={ArrowClockwiseIcon} onClick={() => load()} loading={loading && !live}>
+            Refresh
+          </Button>
+        </div>
+      }
+    >
+      <form onSubmit={submit} className="flex flex-wrap items-center gap-2 border-b border-kumo-line px-4 py-3">
+        <div className="min-w-64 flex-1">
+          <Input
+            className="w-full"
+            aria-label="Search logs"
+            placeholder="Search messages, exceptions, URLs or trace ids"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onBlur={() => setSearch(query.trim())}
+          />
+        </div>
+        <Button type="submit" variant="secondary" shape="square" icon={MagnifyingGlassIcon} aria-label="Search" />
+        <Select
+          aria-label="Outcome"
+          className="w-40"
+          items={outcomes}
+          value={outcome}
+          onValueChange={(v) => setOutcome(String(v))}
+        />
+        <Select
+          aria-label="Level"
+          className="w-44"
+          items={levels}
+          value={level}
+          onValueChange={(v) => setLevel(String(v))}
+        />
+      </form>
+      {error && <Banner variant="error">{error}</Banner>}
+      {events.length === 0 ? (
+        loading ? (
+          <div className="flex justify-center p-8">
+            <Loader />
+          </div>
+        ) : (
+          <Empty
+            size="sm"
+            icon={<ListMagnifyingGlassIcon size={32} className="text-kumo-inactive" />}
+            title={search || outcome !== "all" || level !== "all" ? "No matching events" : "No logs yet"}
+            description={
+              live
+                ? "Waiting for requests…"
+                : "Events show up here a second or two after a request. Turn on Live to follow them as they happen."
+            }
+          />
+        )
+      ) : (
+        <div className="divide-y divide-kumo-line">
+          {events.map((ev) => (
+            <Fragment key={ev.id}>
+              <EventRow ev={ev} open={open.has(ev.id)} onToggle={() => toggle(ev.id)} />
+              {open.has(ev.id) && <EventDetail ev={ev} />}
+            </Fragment>
+          ))}
+        </div>
+      )}
+      {more && !live && (
+        <div className="flex justify-center border-t border-kumo-line p-3">
+          <Button size="sm" loading={loading} onClick={() => load(events[events.length - 1]?.timestamp)}>
+            Load older
+          </Button>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function time(ms: number) {
+  const d = new Date(ms);
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+function duration(ms: number) {
+  if (ms < 1) return "<1 ms";
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  return `${(ms / 1000).toFixed(2)} s`;
+}
+
+function StatusBadge({ ev }: { ev: LogEvent }) {
+  if (ev.outcome === "exception") return <Badge variant="red">Error</Badge>;
+  const status = ev.response?.status;
+  if (status === undefined) return <Badge variant="outline">{ev.outcome === "unknown" ? "No answer" : "OK"}</Badge>;
+  const variant = status >= 500 ? "red" : status >= 400 ? "orange" : "green";
+  return <Badge variant={variant}>{status}</Badge>;
+}
+
+function summary(ev: LogEvent) {
+  if (ev.request) {
+    let path = ev.request.url;
+    try {
+      const u = new URL(ev.request.url);
+      path = u.host + u.pathname + u.search;
+    } catch {
+      /* keep the raw URL */
+    }
+    return (
+      <>
+        <span className="font-semibold">{ev.request.method}</span> <span className="break-all">{path}</span>
+      </>
+    );
+  }
+  if (ev.type === "scheduled") return <>Cron {ev.cron && <code className="font-mono">{ev.cron}</code>}</>;
+  if (ev.type === "alarm") return <>Alarm {ev.cell && <span className="text-kumo-subtle">{ev.cell.split(":")[0]}</span>}</>;
+  if (ev.type === "startup") return <>Startup {ev.cell && <span className="text-kumo-subtle">{ev.cell.split(":")[0]}</span>}</>;
+  return <>{ev.type}</>;
+}
+
+function EventRow({ ev, open, onToggle }: { ev: LogEvent; open: boolean; onToggle: () => void }) {
+  const errors = ev.logs.filter((l) => l.level === "error").length + ev.exceptions.length;
+  const first = ev.exceptions[0] ? `${ev.exceptions[0].name}: ${ev.exceptions[0].message}` : ev.logs[0]?.message;
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      className="grid w-full grid-cols-[1rem_9.5rem_5.5rem_1fr_auto] items-start gap-3 px-4 py-2.5 text-left text-sm hover:bg-kumo-tint"
+    >
+      <span className="pt-0.5 text-kumo-subtle">{open ? <CaretDownIcon /> : <CaretRightIcon />}</span>
+      <span className="font-mono text-xs text-kumo-subtle tabular-nums leading-5">{time(ev.timestamp)}</span>
+      <span>
+        <StatusBadge ev={ev} />
+      </span>
+      <span className="min-w-0">
+        <span className="block">{summary(ev)}</span>
+        {first && !open && (
+          <span className={`block truncate font-mono text-xs ${ev.exceptions.length ? "text-kumo-danger" : "text-kumo-subtle"}`}>{first}</span>
+        )}
+      </span>
+      <span className="flex items-center gap-2 whitespace-nowrap text-xs text-kumo-subtle tabular-nums">
+        {ev.logs.length > 0 && (
+          <span>
+            {ev.logs.length} log{ev.logs.length === 1 ? "" : "s"}
+            {errors > 0 && <span className="text-kumo-danger"> · {errors} error{errors === 1 ? "" : "s"}</span>}
+          </span>
+        )}
+        <span>{duration(ev.duration_ms)}</span>
+      </span>
+    </button>
+  );
+}
+
+const levelClass: Record<string, string> = {
+  error: "text-kumo-danger",
+  warn: "text-kumo-warning",
+  debug: "text-kumo-subtle",
+  log: "",
+};
+
+function EventDetail({ ev }: { ev: LogEvent }) {
+  return (
+    <div className="bg-kumo-tint px-4 py-3 pl-11 text-sm">
+      {ev.exceptions.map((x, i) => (
+        <pre key={i} className="mb-3 whitespace-pre-wrap rounded-md border border-kumo-danger/40 bg-kumo-base p-3 font-mono text-xs text-kumo-danger">
+          {x.name}: {x.message}
+          {x.stack && "\n" + x.stack}
+        </pre>
+      ))}
+      {ev.logs.length > 0 ? (
+        <div className="mb-3 overflow-x-auto rounded-md border border-kumo-line bg-kumo-base font-mono text-xs">
+          {ev.logs.map((l, i) => (
+            <div key={i} className={`grid grid-cols-[3.5rem_1fr] gap-3 px-3 py-1 ${levelClass[l.level] ?? ""}`}>
+              <span className="uppercase opacity-70">{l.level}</span>
+              <span className="whitespace-pre-wrap break-all">{l.message}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="mb-3 text-kumo-subtle">No console output.</p>
+      )}
+      <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 text-xs">
+        {ev.request && (
+          <>
+            <dt className="text-kumo-subtle">URL</dt>
+            <dd className="break-all font-mono">{ev.request.url}</dd>
+            {ev.request.client_ip && (
+              <>
+                <dt className="text-kumo-subtle">Client</dt>
+                <dd className="font-mono">{ev.request.client_ip}</dd>
+              </>
+            )}
+            {ev.request.headers?.["user-agent"] && (
+              <>
+                <dt className="text-kumo-subtle">User agent</dt>
+                <dd className="break-all">{ev.request.headers["user-agent"]}</dd>
+              </>
+            )}
+          </>
+        )}
+        {ev.cell && (
+          <>
+            <dt className="text-kumo-subtle">Durable Object</dt>
+            <dd className="break-all font-mono">{ev.cell}</dd>
+          </>
+        )}
+        <dt className="text-kumo-subtle">Duration</dt>
+        <dd>{duration(ev.duration_ms)}</dd>
+        {ev.trace_id && (
+          <>
+            <dt className="text-kumo-subtle">Trace</dt>
+            <dd className="font-mono">{ev.trace_id}</dd>
+          </>
+        )}
+      </dl>
+    </div>
+  );
+}

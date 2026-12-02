@@ -32,6 +32,7 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/deployments/{id}/rollback", d.Require(auth.WorkersScriptsEdit, h.rollback))
 	registerDomains(mux, d, h)
 	registerVars(mux, d, h)
+	registerLogs(mux, d, h)
 	mux.HandleFunc(prefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "No route for that URI")
 	})

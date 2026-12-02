@@ -15,19 +15,21 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/edge"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
+	"github.com/jason-s13r/homeflare/platform/internal/telemetry"
 	"github.com/jason-s13r/homeflare/platform/internal/workers"
 )
 
 // Deps are the platform services route handlers use.
 type Deps struct {
-	Config  config.Config
-	Store   *store.Store
-	Runtime runtime.Runtime
-	Deploy  *deploy.Service
-	Edge    *edge.Service
-	Workers *workers.Builder // script uploads (wrangler deploy)
-	Log     *slog.Logger
-	Now     func() time.Time
+	Config    config.Config
+	Store     *store.Store
+	Runtime   runtime.Runtime
+	Deploy    *deploy.Service
+	Edge      *edge.Service
+	Workers   *workers.Builder   // script uploads (wrangler deploy)
+	Telemetry *telemetry.Service // logs and tail; nil when off
+	Log       *slog.Logger
+	Now       func() time.Time
 }
 
 // Cloudflare error codes used by Homeflare.

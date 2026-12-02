@@ -1,0 +1,110 @@
+package homeflare
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jason-s13r/homeflare/platform/internal/api"
+	"github.com/jason-s13r/homeflare/platform/internal/auth"
+	"github.com/jason-s13r/homeflare/platform/internal/store"
+	"github.com/jason-s13r/homeflare/platform/internal/telemetry"
+)
+
+func registerLogs(mux *http.ServeMux, d *api.Deps, h *handlers) {
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/logs", d.Require(auth.WorkersScriptsRead, h.queryLogs))
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/logs/live", d.Require(auth.WorkersScriptsRead, h.liveLogs))
+}
+
+// logFilter reads ?q=&outcome=a,b&level=a,b&type=a,b&method=GET.
+func logFilter(r *http.Request) telemetry.Filter {
+	q := r.URL.Query()
+	list := func(k string) []string {
+		var out []string
+		for _, v := range strings.Split(q.Get(k), ",") {
+			if v = strings.TrimSpace(v); v != "" {
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+	return telemetry.Filter{
+		Query: q.Get("q"), Outcomes: list("outcome"), Levels: list("level"), Types: list("type"), Methods: list("method"),
+	}
+}
+
+func (h *handlers) logsApp(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if h.d.Telemetry == nil {
+		api.Fail(w, http.StatusNotImplemented, api.CodeUnsupported, "logs aren't configured on this platform")
+		return "", false
+	}
+	name := r.PathValue("app")
+	found := false
+	h.d.Store.View(func(st store.State) { found = st.FindApp(name) != nil })
+	if !found {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "no such app")
+		return "", false
+	}
+	return name, true
+}
+
+// queryLogs lists stored events, newest first. Page with ?before=<timestamp of
+// the last event>.
+func (h *handlers) queryLogs(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	app, ok := h.logsApp(w, r)
+	if !ok {
+		return
+	}
+	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	events, err := h.d.Telemetry.Query(app, logFilter(r), before, limit)
+	if err != nil {
+		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, events)
+}
+
+// liveLogs streams new events as Server-Sent Events, one JSON event each.
+func (h *handlers) liveLogs(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	app, ok := h.logsApp(w, r)
+	if !ok {
+		return
+	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprint(w, ": connected\n\n")
+	_ = rc.Flush()
+
+	events, cancel := h.d.Telemetry.Subscribe(app, logFilter(r))
+	defer cancel()
+	ping := time.NewTicker(20 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case ev, ok := <-events:
+			if !ok {
+				return
+			}
+			b, _ := json.Marshal(ev)
+			if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
+				return
+			}
+			_ = rc.Flush()
+		case <-ping.C:
+			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+				return
+			}
+			_ = rc.Flush()
+		}
+	}
+}
