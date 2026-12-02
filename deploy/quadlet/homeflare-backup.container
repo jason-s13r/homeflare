@@ -1,0 +1,24 @@
+# Optional: copies Homeflare's data to an offsite S3 bucket (such as R2) with
+# rclone: every fleet bucket in RustFS, and the platform's state (accounts,
+# builds, logs). Run by homeflare-backup.timer; install.sh adds both when
+# HOMEFLARE_BACKUP_BUCKET is set. Start a run by hand with
+#   systemctl --user start homeflare-backup
+[Unit]
+Description=Homeflare backup to offsite S3
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=docker.io/rclone/rclone:1.76
+ContainerName=homeflare-backup
+Network=homeflare.network
+EnvironmentFile=%h/.config/homeflare/homeflare.env
+Volume=%h/.config/homeflare/backup.sh:/backup.sh:ro,Z
+# The platform's volume, read-only (its state file, builds and logs).
+Volume=homeflare-platform:/platform:ro
+Entrypoint=/bin/sh
+Exec=/backup.sh
+
+[Service]
+Type=oneshot
+TimeoutStartSec=6h

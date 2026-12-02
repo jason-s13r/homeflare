@@ -32,18 +32,25 @@ if [ -z "$app" ]; then
 fi
 valid_app_name "$app" || die "invalid app name '$app' (1-45 lowercase letters, digits or inner hyphens)"
 
-bucket="$(env_get HOMEFLARE_BUCKET)"
+bucket="$(app_bucket "$app")"
 domain="$(env_get HOMEFLARE_DOMAIN)"
 
+if bucket_per_app; then
+  info "Making sure the bucket $bucket exists"
+  ensure_bucket "$bucket"
+fi
 info "Deploying $project as '$app'"
-podman run --rm --env-file "$HOMEFLARE_ENV_FILE" \
+podman run --rm --network homeflare --env-file "$HOMEFLARE_ENV_FILE" \
   -v "$project:/project:Z" -w /project \
-  "$RUNTIME_IMAGE" deploy /project --bucket "$bucket/apps/$app"
+  "$RUNTIME_IMAGE" deploy /project --bucket "$bucket"
 
-# An instance symlink makes the runtime start at boot ([Install] in the template).
+# An instance symlink makes the runtime start at boot ([Install] in the
+# template); its drop-in gives it the fleet bucket.
 link="$QUADLET_DIR/homeflare-runtime@$app.container"
-if [ ! -e "$link" ]; then
-  ln -s "homeflare-runtime@.container" "$link"
+dropin="$QUADLET_DIR/homeflare-runtime@$app.container.d/10-homeflare.conf"
+if [ ! -e "$link" ] || [ ! -f "$dropin" ]; then
+  [ -e "$link" ] || ln -s "homeflare-runtime@.container" "$link"
+  [ -f "$dropin" ] || write_runtime_dropin "$app"
   systemctl --user daemon-reload
 fi
 

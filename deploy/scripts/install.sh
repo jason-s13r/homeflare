@@ -22,6 +22,26 @@ if [ ! -f "$HOMEFLARE_ENV_FILE" ]; then
   exit 0
 fi
 chmod 600 "$HOMEFLARE_ENV_FILE"
+
+# Fleet storage: RustFS in the pod (HOMEFLARE_STORAGE=rustfs), or the S3
+# bucket in the env file.
+storage="$(env_get HOMEFLARE_STORAGE)"
+if [ "$storage" = rustfs ]; then
+  if [ "$(env_get S3_ENDPOINT)" != "$RUSTFS_ENDPOINT" ] && [ -n "$(installed_apps)" ]; then
+    die "apps already keep their data in $(env_get HOMEFLARE_BUCKET); run $SCRIPT_DIR/switch-to-rustfs.sh to move them into RustFS"
+  fi
+  if [ -z "$(env_get RUSTFS_SECRET_KEY)" ]; then
+    env_set RUSTFS_ACCESS_KEY homeflare
+    env_set RUSTFS_SECRET_KEY "$(head -c 30 /dev/urandom | base64 | tr -d '\n/+=')"
+    info "Generated RustFS credentials (RUSTFS_ACCESS_KEY / RUSTFS_SECRET_KEY)"
+  fi
+  # celld, the platform and backups read the usual S3 settings.
+  env_set S3_ENDPOINT "$RUSTFS_ENDPOINT"
+  env_set AWS_REGION us-east-1
+  env_set AWS_ACCESS_KEY_ID "$(env_get RUSTFS_ACCESS_KEY)"
+  env_set AWS_SECRET_ACCESS_KEY "$(env_get RUSTFS_SECRET_KEY)"
+  env_set HOMEFLARE_BUCKET "$RUSTFS_BUCKET"
+fi
 require_env_file
 
 # Encryption key for Worker secrets: generated once, kept in the env file.
@@ -102,13 +122,41 @@ else
   rm -f "$QUADLET_DIR/homeflare-cloudflared.container"
   with_tunnel=0
 fi
+if [ "$storage" = rustfs ]; then
+  install -m 644 "$DEPLOY_DIR/quadlet/homeflare-rustfs.container" "$QUADLET_DIR/"
+else
+  rm -f "$QUADLET_DIR/homeflare-rustfs.container" # its volume, homeflare-rustfs-data, is kept
+fi
+# Each runtime reads its fleet bucket from a drop-in. The platform writes
+# them too; this covers instances from before drop-ins existed.
+for app in $(installed_apps); do
+  [ -f "$QUADLET_DIR/homeflare-runtime@$app.container.d/10-homeflare.conf" ] || write_runtime_dropin "$app"
+done
+# Offsite backups, when HOMEFLARE_BACKUP_BUCKET is set.
+user_units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+if [ -n "$(env_get HOMEFLARE_BACKUP_BUCKET)" ]; then
+  install -m 644 "$DEPLOY_DIR/quadlet/homeflare-backup.container" "$QUADLET_DIR/"
+  install -m 755 "$SCRIPT_DIR/backup.sh" "$HOMEFLARE_CONFIG_DIR/backup.sh"
+  mkdir -p "$user_units"
+  install -m 644 "$DEPLOY_DIR/quadlet/homeflare-backup.timer" "$user_units/"
+  with_backup=1
+else
+  rm -f "$QUADLET_DIR/homeflare-backup.container" "$user_units/homeflare-backup.timer"
+  with_backup=0
+fi
 
 # 4. Start
 systemctl --user daemon-reload
-systemctl --user stop homeflare-platform.service homeflare-caddy.service homeflare-cloudflared.service 2>/dev/null || true
+systemctl --user stop homeflare-platform.service homeflare-caddy.service homeflare-cloudflared.service homeflare-rustfs.service 2>/dev/null || true
 systemctl --user restart homeflare-pod.service
+[ "$storage" = rustfs ] && systemctl --user start homeflare-rustfs.service
 systemctl --user start homeflare-platform.service homeflare-caddy.service
 [ "$with_tunnel" = 1 ] && systemctl --user start homeflare-cloudflared.service
+if [ "$with_backup" = 1 ]; then
+  systemctl --user enable --now homeflare-backup.timer
+else
+  systemctl --user disable --now homeflare-backup.timer 2>/dev/null || true
+fi
 for app in "${migrate_apps[@]}"; do
   systemctl --user start "homeflare-runtime@$app.service"
   echo "    The old runtime-$app volume is no longer used (celld's state is in the bucket): podman volume rm runtime-$app"

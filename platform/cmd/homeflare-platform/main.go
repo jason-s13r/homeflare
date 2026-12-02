@@ -28,6 +28,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/providers/ingress/cloudflared"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/proxy/caddy"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/celld"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/s3"
 	"github.com/jason-s13r/homeflare/platform/internal/secrets"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 	"github.com/jason-s13r/homeflare/platform/internal/telemetry"
@@ -84,6 +85,10 @@ func run(log *slog.Logger) error {
 		return fmt.Errorf("HOMEFLARE_SECRET_KEY: %w", err)
 	}
 	rt := &celld.Runtime{Bin: cfg.CelldBin, BucketFor: cfg.AppBucket, Units: units}
+	if cfg.BucketPerApp() {
+		rt.Buckets = s3.FromEnv()
+		log.Info("each app has its own fleet bucket", "pattern", cfg.Bucket)
+	}
 	deps := &api.Deps{
 		Config:    cfg,
 		Store:     st,
@@ -122,8 +127,8 @@ func run(log *slog.Logger) error {
 	} else {
 		go tel.ServeAccessLog(ctx, ln)
 	}
-	if units != nil && cfg.TelemetryURL != "off" {
-		// Give existing runtimes their telemetry settings (restarts them once).
+	if units != nil {
+		// Give existing runtimes their settings (restarts them once on a change).
 		go func() {
 			var apps []string
 			st.View(func(s store.State) {
@@ -173,14 +178,16 @@ func run(log *slog.Logger) error {
 	return nil
 }
 
-// runtimeDropIn is the app runtime's extra Quadlet settings: celld sends its
-// traces and console output to the platform, flushing every second so logs
-// and `wrangler tail` are close to live.
+// runtimeDropIn is the app runtime's own Quadlet settings: its fleet bucket
+// (the template's Exec reads HOMEFLARE_APP_BUCKET), and telemetry: celld
+// sends its traces and console output to the platform, flushing every second
+// so logs and `wrangler tail` are close to live.
 func runtimeDropIn(cfg config.Config, tel *telemetry.Service, app string) string {
+	out := "[Service]\nEnvironment=HOMEFLARE_APP_BUCKET=" + cfg.AppBucket(app) + "\n"
 	if cfg.TelemetryURL == "off" {
-		return ""
+		return out
 	}
-	return "[Container]\n" +
+	return out + "\n[Container]\n" +
 		"Environment=CELLD_OTEL=" + cfg.TelemetryURL + "\n" +
 		"Environment=CELLD_OTEL_FLUSH_MS=1000\n" +
 		"Environment=OTEL_SERVICE_NAME=" + app + "\n" +

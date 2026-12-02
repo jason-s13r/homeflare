@@ -32,6 +32,20 @@ type Runtime struct {
 	Bin       string // celld executable
 	BucketFor func(app string) string
 	Units     Units
+	// Buckets creates an app's fleet bucket on its first deploy when each
+	// app has its own bucket. Nil with a shared bucket.
+	Buckets interface {
+		EnsureBucket(ctx context.Context, bucket string) error
+	}
+}
+
+// bucketName is the bucket in s3://name[/prefix].
+func bucketName(location string) string {
+	name := strings.TrimPrefix(location, "s3://")
+	if i := strings.IndexByte(name, '/'); i >= 0 {
+		name = name[:i]
+	}
+	return name
 }
 
 var _ runtime.Runtime = (*Runtime)(nil)
@@ -81,6 +95,11 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 	}
 	defer os.RemoveAll(work)
 
+	if r.Buckets != nil {
+		if err := r.Buckets.EnsureBucket(ctx, bucketName(r.BucketFor(req.App))); err != nil {
+			return runtime.DeployResult{}, fmt.Errorf("fleet bucket: %w", err)
+		}
+	}
 	cmd := exec.CommandContext(ctx, r.Bin, "deploy", work, "--bucket", r.BucketFor(req.App))
 	var out bytes.Buffer
 	cmd.Stdout = &out

@@ -1,0 +1,13 @@
+# Runs homeflare-backup daily. Installed to ~/.config/systemd/user/ (timers
+# aren't Quadlet units).
+[Unit]
+Description=Daily Homeflare backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=30min
+Persistent=true
+Unit=homeflare-backup.service
+
+[Install]
+WantedBy=timers.target

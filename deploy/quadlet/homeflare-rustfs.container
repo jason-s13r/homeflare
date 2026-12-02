@@ -1,0 +1,30 @@
+# Optional: RustFS, an S3-compatible store inside the homeflare pod, so app
+# fleets don't need a cloud bucket. install.sh adds it when
+# HOMEFLARE_STORAGE=rustfs. Each app gets its own bucket (homeflare-<app>).
+#
+# The pod shares one network namespace, so the platform reaches it at
+# localhost:9000; runtimes (outside the pod) reach it at homeflare:9000, the
+# pod's name on the homeflare network. It isn't published on the host.
+[Unit]
+Description=Homeflare storage (RustFS)
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=docker.io/rustfs/rustfs:1.0.4
+ContainerName=homeflare-rustfs
+Pod=homeflare.pod
+EnvironmentFile=%h/.config/homeflare/homeflare.env
+Environment=RUSTFS_VOLUMES=/data
+Environment=RUSTFS_ADDRESS=:9000
+Environment=RUSTFS_CONSOLE_ENABLE=false
+# RustFS runs as uid 10001; :U gives the volume to that user.
+Volume=homeflare-rustfs-data:/data:U
+
+[Service]
+Restart=always
+# Let in-flight writes finish.
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target
