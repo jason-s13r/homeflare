@@ -98,15 +98,24 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 // D1Execute runs `celld d1 execute` against the app's fleet. celld sends the
 // SQL to a running node, so the app's runtime has to be up.
 func (r *Runtime) D1Execute(ctx context.Context, req runtime.DeployRequest, database, sql string) ([]map[string]any, error) {
+	sql = strings.TrimSpace(sql)
+	if !strings.HasSuffix(sql, ";") {
+		sql += ";" // celld runs only terminated statements; D1 accepts either
+	}
+	return r.d1(ctx, req, database, "--command", sql)
+}
+
+// D1ExecuteFile runs a .sql file (`wrangler d1 execute --file --remote`).
+func (r *Runtime) D1ExecuteFile(ctx context.Context, req runtime.DeployRequest, database, path string) ([]map[string]any, error) {
+	return r.d1(ctx, req, database, "--file", path)
+}
+
+func (r *Runtime) d1(ctx context.Context, req runtime.DeployRequest, database, flag, value string) ([]map[string]any, error) {
 	work, _, err := r.prepare(req)
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(work)
-	sql = strings.TrimSpace(sql)
-	if !strings.HasSuffix(sql, ";") {
-		sql += ";" // celld runs only terminated statements; D1 accepts either
-	}
 	// Right after a first deploy the app's runtime may still be starting
 	// (e.g. `wrangler deploy && wrangler d1 migrations apply --remote`), so
 	// wait for a node rather than failing at once.
@@ -115,7 +124,7 @@ func (r *Runtime) D1Execute(ctx context.Context, req runtime.DeployRequest, data
 	for {
 		stdout.Reset()
 		stderr.Reset()
-		cmd := exec.CommandContext(ctx, r.Bin, "d1", "execute", database, "--command", sql, "--json", work, "--bucket", r.BucketFor(req.App))
+		cmd := exec.CommandContext(ctx, r.Bin, "d1", "execute", database, flag, value, "--json", work, "--bucket", r.BucketFor(req.App))
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
 		err := cmd.Run()
@@ -134,6 +143,7 @@ func (r *Runtime) D1Execute(ctx context.Context, req runtime.DeployRequest, data
 	}
 	rows := []map[string]any{}
 	dec := json.NewDecoder(&stdout)
+	dec.UseNumber() // keep large integers exact
 	for dec.More() {
 		var row map[string]any
 		if err := dec.Decode(&row); err != nil {

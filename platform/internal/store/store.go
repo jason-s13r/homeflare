@@ -16,15 +16,16 @@ import (
 )
 
 type State struct {
-	Account   Account      `json:"account"`
-	Users     []User       `json:"users"`
-	Tokens    []Token      `json:"tokens"`
-	Apps      []App        `json:"apps"`
-	Hostnames []Hostname   `json:"hostnames,omitempty"`
-	D1        []D1Database `json:"d1_databases,omitempty"`
-	R2        []R2Bucket   `json:"r2_buckets,omitempty"`
-	Sessions  []Session    `json:"sessions,omitempty"`
-	SetupHash string       `json:"setup_hash,omitempty"`
+	Account   Account       `json:"account"`
+	Users     []User        `json:"users"`
+	Tokens    []Token       `json:"tokens"`
+	Apps      []App         `json:"apps"`
+	Hostnames []Hostname    `json:"hostnames,omitempty"`
+	D1        []D1Database  `json:"d1_databases,omitempty"`
+	R2        []R2Bucket    `json:"r2_buckets,omitempty"`
+	KV        []KVNamespace `json:"kv_namespaces,omitempty"`
+	Sessions  []Session     `json:"sessions,omitempty"`
+	SetupHash string        `json:"setup_hash,omitempty"`
 }
 
 type Account struct {
@@ -163,6 +164,24 @@ type R2Bucket struct {
 	Name      string    `json:"name"`
 	App       string    `json:"app,omitempty"`
 	CreatedOn time.Time `json:"created_on"`
+}
+
+// KVNamespace is a KV namespace. On celld it's a cell in the fleet of the app
+// that binds it, identified by the binding's id.
+type KVNamespace struct {
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	App       string    `json:"app,omitempty"`
+	CreatedOn time.Time `json:"created_on"`
+}
+
+func (s *State) FindKV(id string) *KVNamespace {
+	for i := range s.KV {
+		if s.KV[i].ID == id {
+			return &s.KV[i]
+		}
+	}
+	return nil
 }
 
 func (s *State) FindD1(idOrName string) *D1Database {

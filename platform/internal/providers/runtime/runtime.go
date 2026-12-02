@@ -4,6 +4,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 
@@ -80,4 +81,34 @@ type Storage interface {
 	R2Put(ctx context.Context, app, bucket, key string, body io.Reader, opts R2Put) error
 	R2Delete(ctx context.Context, app, bucket string, keys ...string) error
 	Cells(ctx context.Context, app string, limit int) ([]Cell, error)
+}
+
+// D1Files runs a .sql file against a D1 database (imports). Optional.
+type D1Files interface {
+	D1ExecuteFile(ctx context.Context, req DeployRequest, database, path string) ([]map[string]any, error)
+}
+
+// KVKey is one key in a KV listing.
+type KVKey struct {
+	Name       string          `json:"name"`
+	Expiration int64           `json:"expiration,omitempty"`
+	Metadata   json.RawMessage `json:"metadata,omitempty"`
+}
+
+// KVPut is one value to write.
+type KVPut struct {
+	Key           string          `json:"key"`
+	Value         string          `json:"value"`
+	Base64        bool            `json:"base64,omitempty"`
+	Expiration    int64           `json:"expiration,omitempty"`
+	ExpirationTTL int64           `json:"expiration_ttl,omitempty"`
+	Metadata      json.RawMessage `json:"metadata,omitempty"`
+}
+
+// KV reads and writes an app's KV namespaces. Optional.
+type KV interface {
+	KVList(ctx context.Context, app, namespace, prefix, after string, limit int) (keys []KVKey, cursor string, err error)
+	KVGet(ctx context.Context, app, namespace, key string, w io.Writer) error
+	KVPut(ctx context.Context, app, namespace string, puts []KVPut) error
+	KVDelete(ctx context.Context, app, namespace string, keys ...string) error
 }

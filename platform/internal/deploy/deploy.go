@@ -276,6 +276,23 @@ func (s *Service) SetCrons(ctx context.Context, app string, crons []string) erro
 // D1Execute runs SQL against a D1 database declared by the app's current
 // deployment.
 func (s *Service) D1Execute(ctx context.Context, app, database, sql string) ([]map[string]any, error) {
+	return s.d1(ctx, app, func(req runtime.DeployRequest) ([]map[string]any, error) {
+		return s.Runtime.D1Execute(ctx, req, database, sql)
+	})
+}
+
+// D1ExecuteFile runs a .sql file against a D1 database (imports).
+func (s *Service) D1ExecuteFile(ctx context.Context, app, database, path string) ([]map[string]any, error) {
+	files, ok := s.Runtime.(runtime.D1Files)
+	if !ok {
+		return nil, UserError{errors.New("this runtime can't import SQL files")}
+	}
+	return s.d1(ctx, app, func(req runtime.DeployRequest) ([]map[string]any, error) {
+		return files.D1ExecuteFile(ctx, req, database, path)
+	})
+}
+
+func (s *Service) d1(ctx context.Context, app string, run func(runtime.DeployRequest) ([]map[string]any, error)) ([]map[string]any, error) {
 	var dep store.Deployment
 	found := false
 	s.Store.View(func(st store.State) {
@@ -300,7 +317,7 @@ func (s *Service) D1Execute(ctx context.Context, app, database, sql string) ([]m
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.Runtime.D1Execute(ctx, runtime.DeployRequest{App: app, ProjectDir: dir, Env: dep.Env, VersionID: dep.ID}, database, sql)
+	rows, err := run(runtime.DeployRequest{App: app, ProjectDir: dir, Env: dep.Env, VersionID: dep.ID})
 	if err != nil {
 		return nil, UserError{err}
 	}
