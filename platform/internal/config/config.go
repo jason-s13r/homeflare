@@ -5,7 +5,9 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -33,6 +35,11 @@ type Config struct {
 	CFAPIToken    string // Cloudflare API token: DNS edit (+ Tunnel edit for public hostnames)
 	TunnelToken   string // Cloudflare Tunnel token; enables public hostnames
 	CloudflareAPI string // Cloudflare API base URL (tests override it)
+
+	// Logs and tail.
+	LogRetention    time.Duration // how long Worker logs are kept
+	AccessLogListen string        // where Caddy streams its access log (in the pod)
+	TelemetryURL    string        // OTLP base URL runtimes send to; "off" disables it
 }
 
 func Load() (Config, error) {
@@ -51,7 +58,16 @@ func Load() (Config, error) {
 		CFAPIToken:    os.Getenv("CF_API_TOKEN"),
 		TunnelToken:   os.Getenv("TUNNEL_TOKEN"),
 		CloudflareAPI: getenv("HOMEFLARE_CLOUDFLARE_API", "https://api.cloudflare.com/client/v4"),
+
+		AccessLogListen: getenv("HOMEFLARE_ACCESS_LOG_LISTEN", "127.0.0.1:8789"),
+		// Runtimes reach the platform by the pod's name on the homeflare network.
+		TelemetryURL: getenv("HOMEFLARE_TELEMETRY_URL", "http://homeflare:8787/otlp"),
 	}
+	retention, err := parseDays(getenv("HOMEFLARE_LOG_RETENTION", "7d"))
+	if err != nil {
+		return c, fmt.Errorf("HOMEFLARE_LOG_RETENTION: %w", err)
+	}
+	c.LogRetention = retention
 	if c.Domain == "" {
 		return c, fmt.Errorf("HOMEFLARE_DOMAIN is required")
 	}
@@ -67,6 +83,18 @@ func Load() (Config, error) {
 // AppBucket is the fleet location for one app.
 func (c Config) AppBucket(app string) string {
 	return c.Bucket + "/apps/" + app
+}
+
+// parseDays reads a duration that may use a d (days) suffix, like 7d.
+func parseDays(v string) (time.Duration, error) {
+	if n, ok := strings.CutSuffix(v, "d"); ok {
+		days, err := strconv.Atoi(n)
+		if err != nil || days < 0 {
+			return 0, fmt.Errorf("%q isn't a number of days", v)
+		}
+		return time.Duration(days) * 24 * time.Hour, nil
+	}
+	return time.ParseDuration(v)
 }
 
 func getenv(key, fallback string) string {

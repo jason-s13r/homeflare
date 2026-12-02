@@ -111,6 +111,31 @@ export type Account = { id: string; name: string };
 
 // --- Calls ---
 
+export type LogEvent = {
+  id: string;
+  app: string;
+  trace_id?: string;
+  timestamp: number;
+  type: string;
+  outcome: "ok" | "exception" | "unknown";
+  request?: { method: string; url: string; headers?: Record<string, string>; client_ip?: string };
+  response?: { status: number };
+  duration_ms: number;
+  cron?: string;
+  cell?: string;
+  logs: { timestamp: number; level: string; message: string }[];
+  exceptions: { timestamp: number; name: string; message: string; stack?: string }[];
+};
+
+export type LogFilter = { q?: string; outcome?: string; level?: string; type?: string; before?: number; limit?: number };
+
+function logQuery(f: LogFilter) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") p.set(k, String(v));
+  const s = p.toString();
+  return s ? `?${s}` : "";
+}
+
 export const api = {
   status: () => get<Status>("/homeflare/v1/status"),
   session: () => get<{ user: User; via: string }>("/homeflare/v1/session"),
@@ -146,6 +171,9 @@ export const api = {
   putDomain: (hostname: string, app: string, exposure?: Exposure) =>
     request<Domain>("PUT", `/homeflare/v1/domains/${encodeURIComponent(hostname)}`, { app, exposure }),
   deleteDomain: (hostname: string) => request<{ hostname: string }>("DELETE", `/homeflare/v1/domains/${encodeURIComponent(hostname)}`),
+
+  logs: (app: string, f: LogFilter) => get<LogEvent[]>(`/homeflare/v1/apps/${encodeURIComponent(app)}/logs${logQuery(f)}`),
+  liveLogsURL: (app: string, f: LogFilter) => `/homeflare/v1/apps/${encodeURIComponent(app)}/logs/live${logQuery(f)}`,
 
   putVar: (app: string, name: string, type: Var["type"], value: unknown) =>
     request<Record<string, never>>("PUT", `/homeflare/v1/apps/${encodeURIComponent(app)}/vars/${encodeURIComponent(name)}`, { type, value }),

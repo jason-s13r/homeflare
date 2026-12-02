@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -29,6 +30,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/celld"
 	"github.com/jason-s13r/homeflare/platform/internal/secrets"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
+	"github.com/jason-s13r/homeflare/platform/internal/telemetry"
 	"github.com/jason-s13r/homeflare/platform/internal/workers"
 )
 
@@ -53,9 +55,27 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
+	logKey := sha256.Sum256([]byte("homeflare-telemetry:" + cfg.SecretKey))
+	tel := &telemetry.Service{
+		Dir: filepath.Join(cfg.DataDir, "logs"), Retention: cfg.LogRetention, Key: logKey[:],
+		Now: time.Now, Log: log,
+		AppForHost: func(host string) string { return appForHost(st, cfg.Domain, host) },
+		CronsFor: func(app string) []string {
+			var out []string
+			st.View(func(s store.State) {
+				if a := s.FindApp(app); a != nil && a.Crons != nil {
+					out = *a.Crons
+				}
+			})
+			return out
+		},
+	}
+
 	var units celld.Units
 	if dir := os.Getenv("HOMEFLARE_QUADLET_DIR"); dir != "" {
-		units = celld.SystemdUnits{QuadletDir: dir}
+		units = celld.SystemdUnits{QuadletDir: dir, DropIn: func(app string) string {
+			return runtimeDropIn(cfg, tel, app)
+		}}
 	} else {
 		log.Warn("HOMEFLARE_QUADLET_DIR not set: deploys won't start runtimes")
 	}
@@ -65,11 +85,12 @@ func run(log *slog.Logger) error {
 	}
 	rt := &celld.Runtime{Bin: cfg.CelldBin, BucketFor: cfg.AppBucket, Units: units}
 	deps := &api.Deps{
-		Config:  cfg,
-		Store:   st,
-		Log:     log,
-		Now:     time.Now,
-		Runtime: rt,
+		Config:    cfg,
+		Store:     st,
+		Log:       log,
+		Now:       time.Now,
+		Runtime:   rt,
+		Telemetry: tel,
 		Deploy: &deploy.Service{
 			Store: st, Runtime: rt, Cipher: cipher, Log: log, Now: time.Now,
 			BuildDir: filepath.Join(cfg.DataDir, "builds"),
@@ -95,8 +116,36 @@ func run(log *slog.Logger) error {
 		Now:    time.Now,
 	}
 
+	go tel.Run(ctx)
+	if ln, err := net.Listen("tcp", cfg.AccessLogListen); err != nil {
+		log.Warn("can't receive Caddy's access log: requests won't show in Worker logs", "addr", cfg.AccessLogListen, "err", err)
+	} else {
+		go tel.ServeAccessLog(ctx, ln)
+	}
+	if units != nil && cfg.TelemetryURL != "off" {
+		// Give existing runtimes their telemetry settings (restarts them once).
+		go func() {
+			var apps []string
+			st.View(func(s store.State) {
+				for _, a := range s.Apps {
+					if _, ok := a.Current(); ok {
+						apps = append(apps, a.Name)
+					}
+				}
+			})
+			for _, app := range apps {
+				if err := units.Ensure(ctx, app); err != nil {
+					log.Warn("update runtime settings", "app", app, "err", err)
+				}
+			}
+		}()
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok\n")) })
+	// celld's OpenTelemetry export; each app's runtime has its own token.
+	mux.HandleFunc("POST /otlp/v1/logs", tel.HandleOTLP)
+	mux.HandleFunc("POST /otlp/v1/traces", tel.HandleOTLP)
 	cloudflare.Register(mux, deps)
 	homeflare.Register(mux, deps)
 	if cfg.DashboardDir != "" {
@@ -122,6 +171,36 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	return nil
+}
+
+// runtimeDropIn is the app runtime's extra Quadlet settings: celld sends its
+// traces and console output to the platform, flushing every second so logs
+// and `wrangler tail` are close to live.
+func runtimeDropIn(cfg config.Config, tel *telemetry.Service, app string) string {
+	if cfg.TelemetryURL == "off" {
+		return ""
+	}
+	return "[Container]\n" +
+		"Environment=CELLD_OTEL=" + cfg.TelemetryURL + "\n" +
+		"Environment=CELLD_OTEL_FLUSH_MS=1000\n" +
+		"Environment=OTEL_SERVICE_NAME=" + app + "\n" +
+		"Environment=\"OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer " + tel.Token(app) + "\"\n"
+}
+
+// appForHost finds the app a request's Host belongs to: <app>.<domain>, or a
+// custom domain.
+func appForHost(st *store.Store, domain, host string) string {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if name, ok := strings.CutSuffix(host, "."+domain); ok && !strings.Contains(name, ".") {
+		return name
+	}
+	app := ""
+	st.View(func(s store.State) {
+		if h := s.FindHostname(host); h != nil {
+			app = h.App
+		}
+	})
+	return app
 }
 
 // newEdge sets up custom domains when HOMEFLARE_EDGE_DIR is set. DNS records

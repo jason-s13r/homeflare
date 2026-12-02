@@ -7,6 +7,20 @@
 	acme_dns cloudflare {$CF_API_TOKEN}
 }
 
+# Worker logs: every request gets a W3C trace id that celld continues, so the
+# platform can join this access log with the Worker's console output and
+# exceptions (Logs tab, wrangler tail). OTEL_TRACES_EXPORTER=none in the
+# container keeps Caddy's own spans local.
+(worker_logs) {
+	tracing
+	log {
+		output net localhost:8789 {
+			soft_start
+		}
+		format json
+	}
+}
+
 (route_app) {
 	# The first DNS label is the app name; app names follow Worker naming rules.
 	@app header_regexp app Host ^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.
@@ -38,6 +52,7 @@ dash.{$HOMEFLARE_DOMAIN} {
 #   <app>.<HOMEFLARE_DOMAIN>  ->  homeflare-runtime-<app>:8080
 # One wildcard certificate via DNS-01, so app names stay out of CT logs.
 *.{$HOMEFLARE_DOMAIN} {
+	import worker_logs
 	import route_app
 }
 
@@ -48,6 +63,7 @@ import /etc/caddy/edge/sites.caddy
 # edge/public.caddy holds the platform's public custom domains; public.caddy
 # is a hand-managed map from hostname to app name.
 :8000 {
+	import worker_logs
 	import /etc/caddy/edge/public.caddy
 	import /etc/caddy/public.caddy
 	@public expression `{public_app} != ""`

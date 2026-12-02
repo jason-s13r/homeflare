@@ -120,14 +120,15 @@ Containers for Worker code (celld Containers) use a separate rootless Podman soc
 | Cloudflare feature | Source |
 |---|---|
 | HTTP analytics | Caddy access logs |
-| Worker logs, `console.log`, exceptions, tail | celld OTel logs |
+| Worker logs, `console.log`, exceptions, tail | celld OTel logs + spans, joined with Caddy's access log |
 | Traces | celld OTel spans (requests, cell events incl. DO alarms, outbound fetch, cell starts) |
 | Worker metrics | Derived from spans (celld records no metrics yet) |
-| Cron / Queue / Workflows history | Not named in celld telemetry — investigate |
+| Cron / alarm history | `celld.alarm` spans (cell `.cron:<app>` for crons) |
+| Queue / Workflows history | Not named in celld telemetry — investigate |
 | Cert status | Caddy |
 | Tunnel health | cloudflared metrics |
 
-v1: `CELLD_OTEL=1` → Parquet under `telemetry/` in each app's prefix; the platform queries it (DuckDB over S3); lower `CELLD_OTEL_FLUSH_MS` for near-live tail. OTLP to the platform later. Schema is `v0-unstable`.
+Done: each runtime exports OTLP/HTTP protobuf to the platform (`CELLD_OTEL=http://homeflare:8787/otlp`, 1s flush, a per-app bearer token derived from the secret key, set in a Quadlet drop-in). celld's spans carry no URL, method or status, so Caddy's `tracing` stamps each request with a W3C trace id (exporter `none`) that celld continues, and Caddy streams its JSON access log to the platform (`output net localhost:8789`). The platform joins access line + entry span + log records by trace id into one event (after 1.2s quiet, at most 6s), stores JSONL per app and day (7-day retention), and fans out to the Logs tab (SSE) and `wrangler tail` (Cloudflare's `/tails` API + a `trace-v1` WebSocket). celld's Parquet sink isn't used (CELLD_OTEL takes one destination). Schema is `v0-unstable`.
 
 ## Wrangler handling
 - `platform/internal/wrangler/` parses any Wrangler config (JSON, JSONC, TOML) into Homeflare's Worker model.
@@ -164,11 +165,12 @@ v1: `CELLD_OTEL=1` → Parquet under `telemetry/` in each app's prefix; the plat
    - Done (3): custom domains (internal via Caddy + DNS, public via the Cloudflare Tunnel) from routes, the Dashboard's Domains tab and the API.
    - Done (4): `wrangler deploy` — script uploads (`PUT /workers/scripts/{name}`, `POST .../versions` + `.../deployments`) become a generated Wrangler project stored as a build; static assets via Cloudflare's upload-session flow (content-addressed blobs, HS256 session JWTs); bindings incl. `inherit`, `keep_vars`, Durable Object migrations (accumulated per app and merged per upload), cron schedules; D1 registry + `/d1/database` API with `query` through `celld d1 execute` on the owning Worker's fleet; R2 bucket registry + `/r2/buckets` API; services/settings/subdomain/workers endpoints Wrangler reads. Tested end to end with Tessera's own deploy (Wrangler 4.148).
    - Done (5): Worker variables (plain text / JSON) as app settings like secrets: API, Dashboard, applied on every deploy over the config's vars; Wrangler uploads set them (merged with `keep_vars`).
-   - Next, in order: logs and `wrangler tail`; Dashboard storage pages (D1, R2, Durable Objects); Wrangler gaps (routes on deploy, D1 params/imports, KV API); RustFS as optional Homeflare-managed storage in the pod (a bucket per app, mirrored to R2); git deploys.
+   - Done (6): logs and `wrangler tail` (see Observability); Logs tab with search, outcome/level filters and live mode. Public custom domains more than one level below their zone get a Universal SSL warning; UDP 443 is published for HTTP/3.
+   - Next, in order: Dashboard storage pages (D1, R2, Durable Objects); Wrangler gaps (routes on deploy, D1 params/imports, KV API); RustFS as optional Homeflare-managed storage in the pod (a bucket per app, mirrored to R2); git deploys.
 3. Git deploys: webhook → runner → deploy; history + rollback.
 4. First real apps: tessera, a qot.nz seasonal game.
 5. palm (Queues, secrets, version metadata; Media binding replacement).
-6. Wrangler compatibility: `deploy`, `secret`, `versions`, D1 and R2 are done (milestone 2, part 4); `tail` comes with observability.
+6. Wrangler compatibility: `deploy`, `secret`, `versions`, `tail`, D1 and R2 are done (milestone 2, parts 4 and 6).
 7. Containers on the isolated Podman socket.
 
 ## Implementation notes
