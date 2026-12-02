@@ -8,6 +8,9 @@ import { LoginPage } from "./pages/login";
 import { WorkersPage } from "./pages/workers";
 import { WorkerPage } from "./pages/worker";
 import { TokensPage } from "./pages/tokens";
+import { D1DatabasePage, D1Page } from "./pages/d1";
+import { R2BucketPage, R2Page } from "./pages/r2";
+import { DurableObjectsPage } from "./pages/durable-objects";
 
 type Gate = { kind: "loading" } | { kind: "setup" } | { kind: "login" } | { kind: "in"; user: User; domain: string };
 
@@ -48,6 +51,11 @@ export function App() {
               <WorkersPage domain={gate.domain} />
             </Route>
             <Route path="/workers/:name">{(p) => <WorkerPage name={p.name} />}</Route>
+            <Route path="/d1" component={D1Page} />
+            <Route path="/d1/:id">{(p) => <D1DatabasePage id={p.id} />}</Route>
+            <Route path="/r2" component={R2Page} />
+            <Route path="/r2/:bucket">{(p) => <R2BucketPage bucket={p.bucket} />}</Route>
+            <Route path="/durable-objects" component={DurableObjectsPage} />
             <Route path="/tokens" component={TokensPage} />
             <Route>
               <Redirect to="/workers" />

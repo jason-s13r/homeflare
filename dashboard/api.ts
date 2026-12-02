@@ -136,6 +136,35 @@ function logQuery(f: LogFilter) {
   return s ? `?${s}` : "";
 }
 
+export type D1Database = { uuid: string; name: string; created_at: string; homeflare_worker?: string; num_tables?: number };
+export type D1Result = { results: Record<string, unknown>[]; success: boolean; meta: Record<string, unknown> };
+export type R2Bucket = { name: string; creation_date: string; homeflare_worker?: string };
+export type R2Object = {
+  key: string;
+  size: number;
+  etag: string;
+  last_modified: string;
+  http_metadata: Record<string, string>;
+  custom_metadata: Record<string, string>;
+};
+export type R2Listing = { objects: R2Object[]; prefixes: string[]; cursor: string; truncated: boolean };
+export type DONamespace = { id: string; name: string; script: string; class: string };
+
+async function raw<T>(method: string, path: string, body?: BodyInit, contentType?: string): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    headers: contentType ? { "Content-Type": contentType } : {},
+    body,
+  });
+  const env = await res.json().catch(() => null);
+  if (!res.ok || !env?.success) throw new ApiError(res.status, env?.errors ?? [{ code: 0, message: `Request failed (${res.status})` }]);
+  return env as T;
+}
+
+const enc = encodeURIComponent;
+const encKey = (key: string) => key.split("/").map(enc).join("/");
+
 export const api = {
   status: () => get<Status>("/homeflare/v1/status"),
   session: () => get<{ user: User; via: string }>("/homeflare/v1/session"),
@@ -171,6 +200,32 @@ export const api = {
   putDomain: (hostname: string, app: string, exposure?: Exposure) =>
     request<Domain>("PUT", `/homeflare/v1/domains/${encodeURIComponent(hostname)}`, { app, exposure }),
   deleteDomain: (hostname: string) => request<{ hostname: string }>("DELETE", `/homeflare/v1/domains/${encodeURIComponent(hostname)}`),
+
+  d1List: (acct: string) => get<D1Database[]>(`/client/v4/accounts/${acct}/d1/database`),
+  d1Get: (acct: string, id: string) => get<D1Database>(`/client/v4/accounts/${acct}/d1/database/${enc(id)}`),
+  d1Query: (acct: string, id: string, sql: string) =>
+    request<D1Result[]>("POST", `/client/v4/accounts/${acct}/d1/database/${enc(id)}/query`, { sql }).then((r) => r.result),
+
+  r2Buckets: (acct: string) => get<{ buckets: R2Bucket[] }>(`/client/v4/accounts/${acct}/r2/buckets`).then((r) => r.buckets),
+  r2List: async (acct: string, bucket: string, prefix: string, cursor = ""): Promise<R2Listing> => {
+    const q = new URLSearchParams({ prefix, delimiter: "/" });
+    if (cursor) q.set("cursor", cursor);
+    const env = await raw<{ result: R2Object[]; result_info: { cursor: string; is_truncated: boolean; delimited: string[] } }>(
+      "GET",
+      `/client/v4/accounts/${acct}/r2/buckets/${enc(bucket)}/objects?${q}`,
+    );
+    return { objects: env.result, prefixes: env.result_info.delimited ?? [], cursor: env.result_info.cursor, truncated: env.result_info.is_truncated };
+  },
+  r2ObjectURL: (acct: string, bucket: string, key: string, download = false) =>
+    `/client/v4/accounts/${acct}/r2/buckets/${enc(bucket)}/objects/${encKey(key)}${download ? "?download=1" : ""}`,
+  r2Put: (acct: string, bucket: string, key: string, file: Blob) =>
+    raw<unknown>("PUT", `/client/v4/accounts/${acct}/r2/buckets/${enc(bucket)}/objects/${encKey(key)}`, file, file.type || "application/octet-stream"),
+  r2Delete: (acct: string, bucket: string, key: string) =>
+    raw<unknown>("DELETE", `/client/v4/accounts/${acct}/r2/buckets/${enc(bucket)}/objects/${encKey(key)}`),
+
+  doNamespaces: (acct: string) => get<DONamespace[]>(`/client/v4/accounts/${acct}/workers/durable_objects/namespaces`),
+  doObjects: (acct: string, id: string) =>
+    get<{ id: string; hasStoredData: boolean }[]>(`/client/v4/accounts/${acct}/workers/durable_objects/namespaces/${enc(id)}/objects`),
 
   logs: (app: string, f: LogFilter) => get<LogEvent[]>(`/homeflare/v1/apps/${encodeURIComponent(app)}/logs${logQuery(f)}`),
   liveLogsURL: (app: string, f: LogFilter) => `/homeflare/v1/apps/${encodeURIComponent(app)}/logs/live${logQuery(f)}`,

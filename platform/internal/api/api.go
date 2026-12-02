@@ -83,6 +83,16 @@ func List[T any](w http.ResponseWriter, items []T) {
 	})
 }
 
+// OKWithInfo writes a successful envelope with a custom result_info (R2's
+// object listing has a cursor and delimited prefixes).
+func OKWithInfo(w http.ResponseWriter, result any, info map[string]any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"success": true, "errors": []Message{}, "messages": []Message{}, "result": result, "result_info": info,
+	})
+}
+
 // Fail writes a Cloudflare error envelope.
 func Fail(w http.ResponseWriter, status, code int, message string) {
 	write(w, status, envelope{Success: false, Errors: []Message{{Code: code, Message: message}}, Messages: []Message{}, Result: nil})

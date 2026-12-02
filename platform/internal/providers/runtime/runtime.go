@@ -4,6 +4,8 @@ package runtime
 
 import (
 	"context"
+	"errors"
+	"io"
 
 	"github.com/jason-s13r/homeflare/platform/internal/wrangler"
 )
@@ -42,4 +44,40 @@ type Runtime interface {
 	// D1Execute runs SQL against a D1 database the deployed project (req)
 	// declares, and returns the result rows of every statement in order.
 	D1Execute(ctx context.Context, req DeployRequest, database, sql string) ([]map[string]any, error)
+}
+
+// R2Object describes one stored object.
+type R2Object struct {
+	Key          string            `json:"key"`
+	Size         int64             `json:"size"`
+	ETag         string            `json:"etag"`
+	Uploaded     int64             `json:"uploaded"` // unix milliseconds
+	HTTPMetadata map[string]string `json:"http_metadata,omitempty"`
+	Custom       map[string]string `json:"custom_metadata,omitempty"`
+}
+
+// R2Put carries an object's metadata on upload.
+type R2Put struct {
+	ContentType, ContentLanguage, ContentDisposition, ContentEncoding, CacheControl string
+	Custom                                                                          map[string]string
+}
+
+// Cell is one Durable Object instance.
+type Cell struct {
+	Class string `json:"class"`
+	ID    string `json:"id"`
+}
+
+// ErrNotFound is returned for a missing object.
+var ErrNotFound = errors.New("not found")
+
+// Storage reads and writes an app's R2 objects and lists its Durable Objects.
+// Runtimes that keep data elsewhere can leave it out.
+type Storage interface {
+	R2List(ctx context.Context, app, bucket, prefix, after string, limit int) (objs []R2Object, cursor string, err error)
+	R2Head(ctx context.Context, app, bucket, key string) (R2Object, error)
+	R2Get(ctx context.Context, app, bucket, key string, w io.Writer) error
+	R2Put(ctx context.Context, app, bucket, key string, body io.Reader, opts R2Put) error
+	R2Delete(ctx context.Context, app, bucket string, keys ...string) error
+	Cells(ctx context.Context, app string, limit int) ([]Cell, error)
 }

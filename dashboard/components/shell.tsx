@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useLocation } from "wouter";
 import { Button, Sidebar } from "@cloudflare/kumo";
-import { CodeIcon, KeyIcon, SignOutIcon } from "@phosphor-icons/react";
+import { CodeIcon, CubeIcon, DatabaseIcon, KeyIcon, PackageIcon, SignOutIcon } from "@phosphor-icons/react";
 import { api, type User } from "../api";
 import { notifyError } from "../lib";
 import { Logo } from "./logo";
@@ -34,6 +34,20 @@ export function Shell(props: { user: User; domain: string; onLogout: () => void;
             <Sidebar.Menu>
               <Sidebar.MenuButton icon={CodeIcon} active={is("/workers")} onClick={() => navigate("/workers")}>
                 Workers
+              </Sidebar.MenuButton>
+            </Sidebar.Menu>
+          </Sidebar.Group>
+          <Sidebar.Group>
+            <Sidebar.GroupLabel>Storage and databases</Sidebar.GroupLabel>
+            <Sidebar.Menu>
+              <Sidebar.MenuButton icon={DatabaseIcon} active={is("/d1")} onClick={() => navigate("/d1")}>
+                D1 SQL databases
+              </Sidebar.MenuButton>
+              <Sidebar.MenuButton icon={PackageIcon} active={is("/r2")} onClick={() => navigate("/r2")}>
+                R2 object storage
+              </Sidebar.MenuButton>
+              <Sidebar.MenuButton icon={CubeIcon} active={is("/durable-objects")} onClick={() => navigate("/durable-objects")}>
+                Durable Objects
               </Sidebar.MenuButton>
             </Sidebar.Menu>
           </Sidebar.Group>
