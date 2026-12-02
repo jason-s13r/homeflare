@@ -124,3 +124,68 @@ func activeState(ctx context.Context, conn *dbus.Conn, unit string) (string, err
 	}
 	return strings.Trim(p.Value.String(), `"`), nil
 }
+
+// run starts a job (stop, restart) on the unit and waits for it.
+func (u SystemdUnits) run(ctx context.Context, conn *dbus.Conn, what string, start func(context.Context, string, string, chan<- string) (int, error), unit string) error {
+	done := make(chan string, 1)
+	if _, err := start(ctx, unit, "replace", done); err != nil {
+		return fmt.Errorf("%s %s: %w", what, unit, err)
+	}
+	select {
+	case res := <-done:
+		if res != "done" {
+			return fmt.Errorf("%s %s: %s", what, unit, res)
+		}
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return nil
+}
+
+// Stop stops the app's runtime and unlinks it, so it stays stopped after a
+// reboot. Ensure links and starts it again.
+func (u SystemdUnits) Stop(ctx context.Context, app string) error {
+	conn, err := systemdbus.Connect(ctx)
+	if err != nil {
+		return fmt.Errorf("connect to user systemd: %w", err)
+	}
+	defer conn.Close()
+	link := filepath.Join(u.QuadletDir, "homeflare-runtime@"+app+".container")
+	if _, err := os.Lstat(link); err == nil {
+		if err := u.run(ctx, conn, "stop", conn.StopUnitContext, unitName(app)); err != nil {
+			return err
+		}
+		if err := os.Remove(link); err != nil {
+			return err
+		}
+		return conn.ReloadContext(ctx)
+	}
+	return nil
+}
+
+// Restart restarts a running runtime (a fresh container).
+func (u SystemdUnits) Restart(ctx context.Context, app string) error {
+	conn, err := systemdbus.Connect(ctx)
+	if err != nil {
+		return fmt.Errorf("connect to user systemd: %w", err)
+	}
+	defer conn.Close()
+	return u.run(ctx, conn, "restart", conn.RestartUnitContext, unitName(app))
+}
+
+// Remove stops the runtime and removes its unit link and drop-in.
+func (u SystemdUnits) Remove(ctx context.Context, app string) error {
+	if err := u.Stop(ctx, app); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(u.QuadletDir, "homeflare-runtime@"+app+".container.d")); err != nil {
+		return err
+	}
+	conn, err := systemdbus.Connect(ctx)
+	if err != nil {
+		return fmt.Errorf("connect to user systemd: %w", err)
+	}
+	defer conn.Close()
+	_ = conn.ResetFailedUnitContext(ctx, unitName(app))
+	return conn.ReloadContext(ctx)
+}

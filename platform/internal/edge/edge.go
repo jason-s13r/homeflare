@@ -285,8 +285,15 @@ func firstLabel(name string) string {
 // applyRoutes pushes all hostnames to the proxy and public ones to the tunnel.
 // Failures are logged and marked on the affected hostnames.
 func (s *Service) applyRoutes(ctx context.Context) {
+	// Archived Workers' domains stay listed but aren't served.
 	var all []store.Hostname
-	s.Store.View(func(st store.State) { all = st.Hostnames })
+	s.Store.View(func(st store.State) {
+		for _, h := range st.Hostnames {
+			if a := st.FindApp(h.App); a == nil || !a.Archived {
+				all = append(all, h)
+			}
+		}
+	})
 	var hooks *store.WebhookEndpoint
 	s.Store.View(func(st store.State) { hooks = st.Webhooks })
 	routes := make([]proxy.Route, 0, len(all)+1)

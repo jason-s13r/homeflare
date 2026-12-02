@@ -14,7 +14,9 @@ npx wrangler deploy`;
 export function WorkersPage({ domain }: { domain: string }) {
   const { data, error, loading } = useLoad(api.apps);
   const account = useLoad(api.account);
-  const apps = (data ?? []).filter((a) => a.current || a.git);
+  const all = (data ?? []).filter((a) => a.current || a.git);
+  const apps = all.filter((a) => !a.archived);
+  const archived = all.filter((a) => a.archived);
   const [, navigate] = useLocation();
 
   return (
@@ -28,7 +30,7 @@ export function WorkersPage({ domain }: { domain: string }) {
       />
       {error && <Banner variant="error">{error.message}</Banner>}
       {loading && !data && <Loader />}
-      {data && apps.length === 0 && (
+      {data && all.length === 0 && (
         <LayerCard>
           <LayerCard.Primary>
             <Empty
@@ -64,6 +66,20 @@ export function WorkersPage({ domain }: { domain: string }) {
           </Table>
         </LayerCard>
       )}
+      {archived.length > 0 && (
+        <details className="mt-6">
+          <summary className="cursor-pointer text-sm font-medium text-kumo-subtle">Archived ({archived.length})</summary>
+          <LayerCard className="mt-2 p-0">
+            <Table>
+              <Table.Body>
+                {archived.map((a) => (
+                  <WorkerRow key={a.name} app={a} />
+                ))}
+              </Table.Body>
+            </Table>
+          </LayerCard>
+        </details>
+      )}
     </>
   );
 }
@@ -82,7 +98,7 @@ function WorkerRow({ app }: { app: App }) {
         )}
       </Table.Cell>
       <Table.Cell>
-        {app.current ? <RuntimeBadge runtime={app.runtime} /> : <Badge variant="info">First build</Badge>}
+        {app.current ? <RuntimeBadge runtime={app.runtime} app={app} /> : <Badge variant="info">First build</Badge>}
       </Table.Cell>
       <Table.Cell>
         <code className="font-mono text-sm text-kumo-subtle">{short(app.current?.id)}</code>

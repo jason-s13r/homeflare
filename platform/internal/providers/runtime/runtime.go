@@ -47,6 +47,17 @@ type Runtime interface {
 	D1Execute(ctx context.Context, req DeployRequest, database, sql string) ([]map[string]any, error)
 }
 
+// Lifecycle is optional: runtimes that can be stopped, restarted and
+// removed. Ensure starts a stopped runtime again.
+type Lifecycle interface {
+	Stop(ctx context.Context, app string) error
+	Restart(ctx context.Context, app string) error
+	// Remove stops the runtime and removes what runs it. DeleteData then
+	// removes the app's fleet data (deployments, Durable Objects, D1, KV, R2).
+	Remove(ctx context.Context, app string) error
+	DeleteData(ctx context.Context, app string) (int, error)
+}
+
 // R2Object describes one stored object.
 type R2Object struct {
 	Key          string            `json:"key"`

@@ -159,6 +159,8 @@ export type App = {
   runtime?: { app: string; active: boolean; state: string };
   bindings: { name: string; type: string; target?: string }[];
   git?: { repo: string; branch: string };
+  stopped: boolean;
+  archived: boolean;
 };
 
 export type MetricBucket = {
@@ -357,6 +359,12 @@ export const api = {
   accountRepos: (id: string) => get<Repo[]>(`/homeflare/v1/git/accounts/${id}/repos`),
   branches: (body: { repo: string; account_id?: string; token?: string; app?: string }) =>
     request<{ branches: string[]; default: string }>("POST", "/homeflare/v1/git/branches", body).then((r) => r.result),
+  appAction: (app: string, action: "start" | "stop" | "restart" | "archive" | "unarchive") =>
+    request<App>("POST", `/homeflare/v1/apps/${encodeURIComponent(app)}/${action}`).then((r) => r.result),
+  deleteApp: (app: string, withData: boolean) =>
+    request<{ objects: number; warnings: string[] }>("DELETE", `/homeflare/v1/apps/${encodeURIComponent(app)}${withData ? "?data=true" : ""}`).then(
+      (r) => r.result,
+    ),
   webhookSettings: () => get<WebhookSettings>("/homeflare/v1/settings/webhooks"),
   putWebhookSettings: (body: { enabled: boolean; hostname: string }) =>
     request<WebhookSettings>("PUT", "/homeflare/v1/settings/webhooks", body).then((r) => r.result),

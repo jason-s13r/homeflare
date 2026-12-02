@@ -112,13 +112,17 @@ func hmacSHA(key []byte, data string) []byte {
 
 // sign adds an AWS Signature Version 4 Authorization header.
 func (c *Client) sign(req *http.Request, body []byte) {
+	c.signPayload(req, sha(body))
+}
+
+// signPayload signs with a given payload hash ("UNSIGNED-PAYLOAD" for streams).
+func (c *Client) signPayload(req *http.Request, payload string) {
 	now := time.Now
 	if c.Now != nil {
 		now = c.Now
 	}
 	t := now().UTC()
 	amzDate, day := t.Format("20060102T150405Z"), t.Format("20060102")
-	payload := sha(body)
 	req.Header.Set("X-Amz-Date", amzDate)
 	req.Header.Set("X-Amz-Content-Sha256", payload)
 	host := req.URL.Host

@@ -93,6 +93,7 @@ Setup creates your user (username + password for the Dashboard) and an admin API
 - **Worker → Builds**: the connected repository and its build settings, a webhook to set up, and each build's status and log (live while it runs).
 - **Worker → Logs**: requests, cron runs and alarms with their console output and exceptions; search, filter by outcome and level, or follow live.
 - **Worker → Domains**: the default domain plus custom domains; add one, switch it between internal and public, remove it.
+- **Worker → Settings**: restart, stop (stays stopped across reboots and deploys until started), archive (removes the runtime unit and takes the domains offline but keeps data, deployments and settings; unarchive brings it all back), and delete, optionally with the Worker's data.
 - **Worker → Variables and Secrets**: plain text and JSON variables; secrets (values are never shown again). Changes redeploy the current build.
 - **D1 SQL databases**: each database's tables and rows, and a console to run SQL.
 - **R2 object storage**: browse a bucket by folder, upload, download and delete objects.

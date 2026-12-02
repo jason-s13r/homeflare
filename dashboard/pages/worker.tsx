@@ -14,6 +14,7 @@ import { MetricsTab } from "./worker-metrics";
 import { RuntimeTab } from "./worker-runtime";
 import { EditorTab } from "./worker-editor";
 import { BuildsTab } from "./worker-builds";
+import { SettingsTab } from "./worker-settings";
 
 export function WorkerPage({ name }: { name: string }) {
   const { data: app, error, loading, reload } = useLoad(() => api.app(name), [name]);
@@ -32,7 +33,7 @@ export function WorkerPage({ name }: { name: string }) {
         title={
           <span className="flex items-center gap-3">
             {name}
-            {app && <RuntimeBadge runtime={app.runtime} />}
+            {app && <RuntimeBadge runtime={app.runtime} app={app} />}
           </span>
         }
         description={app && <Overview app={app} />}
@@ -63,6 +64,7 @@ export function WorkerPage({ name }: { name: string }) {
               { value: "domains", label: "Domains" },
               { value: "settings", label: "Variables and Secrets" },
               { value: "runtime", label: "Runtime" },
+              { value: "lifecycle", label: "Settings" },
             ]}
           />
           </div>
@@ -73,6 +75,7 @@ export function WorkerPage({ name }: { name: string }) {
             {tab === "logs" && <LogsTab app={app} />}
             {tab === "domains" && <DomainsTab app={app} onChange={reload} />}
             {tab === "runtime" && <RuntimeTab app={app} />}
+            {tab === "lifecycle" && <SettingsTab app={app} onChange={reload} />}
             {tab === "builds" && <BuildsTab app={app} onDeployed={reload} />}
             {tab === "editor" && <EditorTab app={app} onDeployed={reload} />}
             {tab === "settings" && <SecretsTab app={app} onChange={reload} />}
