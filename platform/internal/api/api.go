@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"github.com/jason-s13r/homeflare/platform/internal/builds"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/podman"
+	"github.com/jason-s13r/homeflare/platform/internal/resources"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -32,6 +33,7 @@ type Deps struct {
 	Telemetry *telemetry.Service // logs and tail; nil when off
 	Builds    *builds.Service    // git builds; nil when off
 	Podman    *podman.Client     // the user's Podman socket; nil when not mounted
+	Resources *resources.Sampler // CPU, memory and IO of containers, units and the machine; nil when off
 	Log       *slog.Logger
 	Now       func() time.Time
 }

@@ -27,7 +27,10 @@ type ServiceInput struct {
 	TLSInsecure bool   `json:"tls_insecure"`
 	Exposure    string `json:"exposure"`
 	Description string `json:"description"`
+	Process     string `json:"process"` // container:<name> | unit:<name>.service | empty
 }
+
+var processRef = regexp.MustCompile(`^(container:[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}|unit:[a-zA-Z0-9:_.@\\-]{1,250}\.service)$`)
 
 var upstreamHost = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9.-]{0,252}[a-z0-9])?$`)
 
@@ -82,6 +85,10 @@ func (s *Service) PutService(ctx context.Context, in ServiceInput) (store.Hostna
 	if err != nil {
 		return store.Hostname{}, err
 	}
+	in.Process = strings.TrimSpace(in.Process)
+	if in.Process != "" && !processRef.MatchString(in.Process) {
+		return store.Hostname{}, fmt.Errorf("process must be container:<name> or unit:<name>.service")
+	}
 	exposure := in.Exposure
 	if exposure == "" {
 		exposure = Internal
@@ -113,6 +120,7 @@ func (s *Service) PutService(ctx context.Context, in ServiceInput) (store.Hostna
 		}
 		existing.Upstream, existing.UpstreamTLS, existing.TLSInsecure = upstream, tls, tls && in.TLSInsecure
 		existing.Exposure, existing.Description, existing.ModifiedOn = exposure, strings.TrimSpace(in.Description), now
+		existing.Process = in.Process
 		h = *existing
 		return nil
 	})

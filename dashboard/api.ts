@@ -165,12 +165,14 @@ export type ServiceHost = Domain & {
   upstream_tls?: boolean;
   tls_insecure?: boolean;
   description?: string;
+  process?: string;
 };
 export type ServiceInput = {
   upstream: string;
   tls_insecure?: boolean;
   exposure: Exposure;
   description?: string;
+  process?: string;
 };
 export type Candidates = {
   containers: {
@@ -379,7 +381,75 @@ export type LogEvent = {
     message: string;
     stack?: string;
   }[];
+  spans?: TraceSpan[];
 };
+
+export type TraceSpan = {
+  id: string;
+  parent?: string;
+  name: string;
+  kind?: string;
+  start: number; // unix ms
+  duration_ms: number;
+  error?: string;
+  attrs?: Record<string, string>;
+};
+
+// Processes: containers and user service units on this machine.
+export type ProcessKind = "container" | "unit" | "host";
+export type ResourceSample = {
+  t: number;
+  cpu: number; // percent of one core; -1 when not tracked
+  mem: number;
+  mem_limit: number;
+  net_rx: number; // bytes per second
+  net_tx: number;
+  disk_r: number;
+  disk_w: number;
+  pids: number;
+  cpu_max?: number;
+  mem_max?: number;
+};
+export type Process = {
+  key: string;
+  kind: "container" | "unit";
+  name: string;
+  description?: string;
+  image?: string;
+  state: string;
+  pod?: string;
+  unit?: string;
+  homeflare?: boolean;
+  worker?: string;
+  services: string[];
+  sample?: ResourceSample;
+};
+export type HostInfo = {
+  hostname: string;
+  distribution: string;
+  kernel: string;
+  cpus: number;
+  mem_total: number;
+  mem_free: number;
+  uptime: string;
+  podman_version: string;
+};
+export type ProcessList = {
+  processes: Process[];
+  host: { info?: HostInfo; sample?: ResourceSample };
+  errors: Record<string, string>;
+  sampling: boolean;
+};
+export type LogLine = { t: number; stream: string; text: string };
+export type ResourceSeries = {
+  since: number;
+  until: number;
+  step_ms: number;
+  samples: ResourceSample[];
+};
+
+const proc = (kind: ProcessKind, name: string) =>
+  `/homeflare/v1/processes/${kind}/${encodeURIComponent(name)}`;
 
 export type LogFilter = {
   apps?: string;
@@ -748,12 +818,10 @@ export const api = {
         body: file,
       },
     );
-    const env = await res
-      .json()
-      .catch(() => ({
-        success: false,
-        errors: [{ code: 0, message: `Upload failed (${res.status})` }],
-      }));
+    const env = await res.json().catch(() => ({
+      success: false,
+      errors: [{ code: 0, message: `Upload failed (${res.status})` }],
+    }));
     if (!res.ok || !env.success)
       throw new ApiError(res.status, env.errors ?? []);
   },
@@ -841,6 +909,23 @@ export const api = {
     `/homeflare/v1/apps/${encodeURIComponent(app)}/builds/${id}/log${follow ? "?follow=1" : ""}`,
   liveLogsURL: (app: string, f: LogFilter) =>
     `${scope(app)}/logs/live${logQuery(f)}`,
+
+  processes: () => get<ProcessList>("/homeflare/v1/processes"),
+  processLogs: (kind: ProcessKind, name: string, tail = 300, until?: number) =>
+    get<LogLine[]>(
+      `${proc(kind, name)}/logs?tail=${tail}${until ? `&until=${until}` : ""}`,
+    ),
+  processLiveURL: (kind: ProcessKind, name: string) =>
+    `${proc(kind, name)}/logs/live`,
+  processResources: (kind: ProcessKind, name: string, range: string) =>
+    get<ResourceSeries>(`${proc(kind, name)}/resources?range=${range}`),
+  serviceProcess: (name: string) =>
+    get<{
+      key: string;
+      kind: "container" | "unit";
+      name: string;
+      auto: boolean;
+    } | null>(`/homeflare/v1/services/${encodeURIComponent(name)}/process`),
 
   putVar: (app: string, name: string, type: Var["type"], value: unknown) =>
     request<Record<string, never>>(

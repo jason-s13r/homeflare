@@ -19,6 +19,8 @@ import {
   AnalyticsPage,
 } from "./pages/observability";
 import { RoutesPage } from "./pages/routes";
+import { ProcessesPage, ProcessPage } from "./pages/processes";
+import type { ProcessKind } from "./api";
 import { D1DatabasePage, D1Page } from "./pages/d1";
 import { R2BucketPage, R2Page } from "./pages/r2";
 import { DurableObjectsPage } from "./pages/durable-objects";
@@ -72,6 +74,15 @@ export function App() {
             <Route path="/logs" component={AllLogsPage} />
             <Route path="/analytics" component={AnalyticsPage} />
             <Route path="/builds" component={AllBuildsPage} />
+            <Route path="/processes" component={ProcessesPage} />
+            <Route path="/processes/:kind/:name">
+              {(p) => (
+                <ProcessPage
+                  kind={p.kind as ProcessKind}
+                  name={decodeURIComponent(p.name)}
+                />
+              )}
+            </Route>
             <Route path="/workers">
               <WorkersPage domain={gate.domain} />
             </Route>

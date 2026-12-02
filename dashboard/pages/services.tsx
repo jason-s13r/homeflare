@@ -30,6 +30,7 @@ import { notifyError, toasts, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { LogsTab } from "./worker-logs";
 import { MetricsTab } from "./worker-metrics";
+import { OutputPanel, ResourcesPanel } from "../components/process-views";
 
 // Services: hostnames for things that aren't Workers.
 export function ServicesPage() {
@@ -230,6 +231,7 @@ function ServiceDialog({
       : (preset?.upstream ?? ""),
   );
   const [insecure, setInsecure] = useState(service?.tls_insecure ?? false);
+  const [process, setProcess] = useState(service?.process ?? "");
   const [exposure, setExposure] = useState<Exposure>(
     service?.exposure ?? "internal",
   );
@@ -256,6 +258,7 @@ function ServiceDialog({
                 tls_insecure: insecure,
                 exposure,
                 description,
+                process,
               });
               toasts.add({
                 title: `${s.name} → ${s.upstream}`,
@@ -274,6 +277,7 @@ function ServiceDialog({
               picked={upstream}
               onPick={(c) => {
                 setUpstream(c.upstream);
+                setProcess(c.process);
                 if (!name.trim() && domain) setName(`${c.name}.${domain}`);
                 if (!description.trim()) setDescription(c.description);
               }}
@@ -296,6 +300,19 @@ function ServiceDialog({
             value={upstream}
             onChange={(e) => setUpstream(e.target.value)}
           />
+          {process && (
+            <p className="-mt-2 text-xs text-kumo-subtle">
+              Output and resource use from{" "}
+              <span className="font-mono">{process.replace(":", " ")}</span>.{" "}
+              <button
+                type="button"
+                className="text-kumo-link hover:underline"
+                onClick={() => setProcess("")}
+              >
+                Work it out from the address instead
+              </button>
+            </p>
+          )}
           {https && (
             <Checkbox
               label="Don't check its certificate (self-signed)"
@@ -358,7 +375,12 @@ function Candidates({
   onPick,
 }: {
   picked: string;
-  onPick: (c: { upstream: string; name: string; description: string }) => void;
+  onPick: (c: {
+    upstream: string;
+    name: string;
+    description: string;
+    process: string;
+  }) => void;
 }) {
   const data = useLoad(api.serviceCandidates);
   const [open, setOpen] = useState(true);
@@ -422,6 +444,7 @@ function Candidates({
                               description: c.unit
                                 ? `${c.unit} (${c.image})`
                                 : c.image,
+                              process: `container:${c.name}`,
                             })
                           }
                           className="rounded border border-kumo-line px-2 py-0.5 text-xs hover:bg-kumo-tint"
@@ -458,6 +481,7 @@ function Candidates({
                             description: c.unit
                               ? `${c.unit} (${c.image})`
                               : c.image,
+                            process: `container:${c.name}`,
                           })
                         }
                         className={`rounded border px-2 py-0.5 font-mono text-xs ${a.upstream === picked ? "border-kumo-brand bg-kumo-tint" : "border-kumo-line hover:bg-kumo-tint"} disabled:cursor-not-allowed disabled:opacity-50`}
@@ -491,6 +515,7 @@ function Candidates({
                           upstream: "host.containers.internal:",
                           name: slug(u.unit),
                           description: u.description || u.unit,
+                          process: `unit:${u.unit}`,
                         })
                       }
                     >
@@ -536,6 +561,8 @@ export function ServicePage({ name }: { name: string }) {
     () => new URLSearchParams(location.search).get("tab") ?? "metrics",
   );
   const [editing, setEditing] = useState(false);
+  const proc = useLoad(() => api.serviceProcess(name), [name]);
+  const p = proc.data;
   const s = data.data?.services.find((x) => x.name === name);
   if (data.error) return <Banner variant="error">{data.error.message}</Banner>;
   if (!data.data) return <Loader />;
@@ -557,6 +584,18 @@ export function ServicePage({ name }: { name: string }) {
             Goes to{" "}
             <code>{(s.upstream_tls ? "https://" : "") + s.upstream}</code>
             {s.description ? ` · ${s.description}` : ""}
+            {p && (
+              <>
+                {" · Runs in "}
+                <Link
+                  href={`/processes/${p.kind}/${encodeURIComponent(p.name)}`}
+                  className="text-kumo-link hover:underline"
+                >
+                  {p.kind === "container" ? "container" : "unit"}{" "}
+                  <span className="font-mono">{p.name}</span>
+                </Link>
+              </>
+            )}
           </>
         }
         actions={
@@ -577,11 +616,27 @@ export function ServicePage({ name }: { name: string }) {
         tabs={[
           { value: "metrics", label: "Metrics" },
           { value: "logs", label: "Logs" },
+          ...(p
+            ? [
+                { value: "resources", label: "Resources" },
+                { value: "output", label: "Output" },
+              ]
+            : []),
         ]}
       />
       <div className="mt-4">
         {tab === "metrics" && <MetricsTab service={s.name} />}
         {tab === "logs" && <LogsTab service={s.name} />}
+        {tab === "resources" && p && (
+          <ResourcesPanel kind={p.kind} name={p.name} />
+        )}
+        {tab === "output" && p && <OutputPanel kind={p.kind} name={p.name} />}
+        {(tab === "resources" || tab === "output") && !p && !proc.loading && (
+          <Banner variant="default">
+            Homeflare can't tell what runs this service. Edit it and pick its
+            container or systemd service from this machine.
+          </Banner>
+        )}
       </div>
       {editing && (
         <ServiceDialog
@@ -592,6 +647,7 @@ export function ServicePage({ name }: { name: string }) {
           onSaved={() => {
             setEditing(false);
             data.reload();
+            proc.reload();
           }}
         />
       )}

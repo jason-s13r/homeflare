@@ -6,6 +6,7 @@ import {
   ArrowsSplitIcon,
   ChartLineIcon,
   CodeIcon,
+  CpuIcon,
   CubeIcon,
   DatabaseIcon,
   GitBranchIcon,
@@ -105,6 +106,13 @@ export function Shell(props: {
                 onClick={() => navigate("/analytics")}
               >
                 Analytics
+              </Sidebar.MenuButton>
+              <Sidebar.MenuButton
+                icon={CpuIcon}
+                active={is("/processes")}
+                onClick={() => navigate("/processes")}
+              >
+                Processes
               </Sidebar.MenuButton>
             </Sidebar.Menu>
           </Sidebar.Group>

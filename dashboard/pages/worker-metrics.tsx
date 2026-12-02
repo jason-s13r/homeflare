@@ -132,7 +132,7 @@ export function Tiles({ m, service }: { m: Metrics; service?: boolean }) {
   );
 }
 
-function ChartCard(props: {
+export function ChartCard(props: {
   title: string;
   legend?: React.ReactNode;
   children: React.ReactNode;

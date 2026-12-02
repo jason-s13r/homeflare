@@ -1,10 +1,14 @@
 package podman
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/binary"
 	"net"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -54,5 +58,29 @@ func TestContainers(t *testing.T) {
 	}
 	if g := got[0]; len(g.Ports) != 2 || g.Ports[1] != (Port{Container: 3001, Host: 3002, Protocol: "tcp"}) {
 		t.Errorf("grafana range = %+v", g.Ports)
+	}
+}
+
+func TestReadLogStream(t *testing.T) {
+	frame := func(stream byte, s string) []byte {
+		b := []byte{stream, 0, 0, 0, 0, 0, 0, 0}
+		binary.BigEndian.PutUint32(b[4:], uint32(len(s)))
+		return append(b, s...)
+	}
+	var raw []byte
+	raw = append(raw, frame(1, "2026-12-02T20:33:35.5Z hello\n2026-12-02T20:33:36Z sp")...)
+	raw = append(raw, frame(2, "2026-12-02T20:33:36Z oops\n")...)
+	raw = append(raw, frame(1, "lit line\n")...)
+	var got []LogLine
+	if err := readLogStream(bufio.NewReader(bytes.NewReader(raw)), func(l LogLine) { got = append(got, l) }); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].Text != "hello" || got[0].Time != 1796243615500 || got[1].Stream != "stderr" || got[1].Text != "oops" || got[2].Text != "split line" {
+		t.Fatalf("%+v", got)
+	}
+	got = nil
+	_ = readLogStream(bufio.NewReader(strings.NewReader("2026-12-02T20:33:35Z tty line\n")), func(l LogLine) { got = append(got, l) })
+	if len(got) != 1 || got[0].Text != "tty line" {
+		t.Fatalf("tty: %+v", got)
 	}
 }
