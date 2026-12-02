@@ -91,7 +91,23 @@ export type App = {
   vars: Var[];
   domains: Domain[];
   runtime?: { app: string; active: boolean; state: string };
+  bindings: { name: string; type: string; target?: string }[];
 };
+
+export type MetricBucket = {
+  t: number;
+  requests: number;
+  status_2xx: number;
+  status_3xx: number;
+  status_4xx: number;
+  status_5xx: number;
+  errors: number;
+  scheduled: number;
+  p50_ms: number;
+  p99_ms: number;
+};
+export type MetricTotals = { requests: number; errors: number; scheduled: number; status_5xx: number; p50_ms: number; p99_ms: number };
+export type Metrics = { since: number; until: number; bucket_ms: number; buckets: MetricBucket[]; totals: MetricTotals; previous: MetricTotals };
 
 export type PermissionGroup = { id: string; name: string; scopes: string[] };
 
@@ -227,6 +243,7 @@ export const api = {
   doObjects: (acct: string, id: string) =>
     get<{ id: string; hasStoredData: boolean }[]>(`/client/v4/accounts/${acct}/workers/durable_objects/namespaces/${enc(id)}/objects`),
 
+  metrics: (app: string, range: string) => get<Metrics>(`/homeflare/v1/apps/${encodeURIComponent(app)}/metrics?range=${range}`),
   logs: (app: string, f: LogFilter) => get<LogEvent[]>(`/homeflare/v1/apps/${encodeURIComponent(app)}/logs${logQuery(f)}`),
   liveLogsURL: (app: string, f: LogFilter) => `/homeflare/v1/apps/${encodeURIComponent(app)}/logs/live${logQuery(f)}`,
 

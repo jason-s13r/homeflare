@@ -9,10 +9,12 @@ import { DeploymentsTab } from "./worker-deployments";
 import { SecretsTab } from "./worker-secrets";
 import { DomainsTab } from "./worker-domains";
 import { LogsTab } from "./worker-logs";
+import { OverviewTab } from "./worker-overview";
+import { MetricsTab } from "./worker-metrics";
 
 export function WorkerPage({ name }: { name: string }) {
   const { data: app, error, loading, reload } = useLoad(() => api.app(name), [name]);
-  const [tab, setTab] = useState("deployments");
+  const [tab, setTab] = useState("overview");
 
   return (
     <>
@@ -43,18 +45,24 @@ export function WorkerPage({ name }: { name: string }) {
       {loading && !app && <Loader />}
       {app && (
         <>
+          <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
           <Tabs
             variant="underline"
             value={tab}
             onValueChange={(v) => setTab(String(v))}
             tabs={[
+              { value: "overview", label: "Overview" },
+              { value: "metrics", label: "Metrics" },
               { value: "deployments", label: "Deployments" },
               { value: "logs", label: "Logs" },
               { value: "domains", label: "Domains" },
               { value: "settings", label: "Variables and Secrets" },
             ]}
           />
+          </div>
           <div className="mt-6">
+            {tab === "overview" && <OverviewTab app={app} onTab={setTab} />}
+            {tab === "metrics" && <MetricsTab app={app} />}
             {tab === "deployments" && <DeploymentsTab app={app} onChange={reload} />}
             {tab === "logs" && <LogsTab app={app} />}
             {tab === "domains" && <DomainsTab app={app} onChange={reload} />}

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -212,4 +213,50 @@ func (r *Runtime) KVDelete(ctx context.Context, app, namespace string, keys ...s
 	}
 	args := append([]string{"kv", "delete", namespace}, keys...)
 	return r.run(ctx, nil, io.Discard, append(args, "--bucket", r.BucketFor(app))...)
+}
+
+var _ runtime.Diagnoser = (*Runtime)(nil)
+
+var peerCheck = regexp.MustCompile(`^peer (\S+)(?: at (\S+))?`)
+
+// Diagnose runs `celld diagnose --read-only` against the app's fleet and
+// splits out the nodes it probed.
+func (r *Runtime) Diagnose(ctx context.Context, app string) ([]runtime.Check, []runtime.Node, error) {
+	var out bytes.Buffer
+	cmd := exec.CommandContext(ctx, r.Bin, "diagnose", "--json", "--read-only",
+		"--listen", "127.0.0.1:0", "--internal-listen", "127.0.0.1:0", "--bucket", r.BucketFor(app))
+	var stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	runErr := cmd.Run() // a failing check exits non-zero; the JSON still says why
+	checks := []runtime.Check{}
+	nodes := []runtime.Node{}
+	dec := json.NewDecoder(&out)
+	for dec.More() {
+		var c runtime.Check
+		if err := dec.Decode(&c); err != nil {
+			break
+		}
+		if strings.HasPrefix(c.Check, "listen ") || strings.HasPrefix(c.Check, "internal listen ") || strings.HasPrefix(c.Check, "advertise ") {
+			continue // about diagnose's own process, not the fleet
+		}
+		if m := peerCheck.FindStringSubmatch(c.Check); m != nil {
+			n := runtime.Node{ID: m[1], Address: m[2], Verdict: c.Verdict, Detail: c.Detail, Live: c.Verdict == "ok"}
+			if n.Live {
+				n.Stats = map[string]string{}
+				for _, f := range strings.Fields(c.Detail) {
+					if k, v, ok := strings.Cut(f, "="); ok {
+						n.Stats[k] = v
+					}
+				}
+				n.Detail = ""
+			}
+			nodes = append(nodes, n)
+			continue
+		}
+		checks = append(checks, c)
+	}
+	if len(checks) == 0 && runErr != nil {
+		return nil, nil, fmt.Errorf("celld diagnose: %s", d1Error(stderr.String(), runErr))
+	}
+	return checks, nodes, nil
 }

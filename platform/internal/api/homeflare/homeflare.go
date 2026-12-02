@@ -33,6 +33,7 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	registerDomains(mux, d, h)
 	registerVars(mux, d, h)
 	registerLogs(mux, d, h)
+	registerRuntime(mux, d, h)
 	mux.HandleFunc(prefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "No route for that URI")
 	})
