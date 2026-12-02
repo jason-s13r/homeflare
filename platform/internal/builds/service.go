@@ -455,6 +455,7 @@ var deployGroups = []string{
 	"a1b6f3c0e1d24f7f9a2b3c4d5e6f7009", // D1 Write
 	"a1b6f3c0e1d24f7f9a2b3c4d5e6f700b", // Workers R2 Storage Write
 	"a1b6f3c0e1d24f7f9a2b3c4d5e6f700d", // Workers KV Storage Write
+	"a1b6f3c0e1d24f7f9a2b3c4d5e6f700f", // Queues Write
 }
 
 func (s *Service) createToken(b store.Build, g store.GitConfig) (secret, id string, err error) {

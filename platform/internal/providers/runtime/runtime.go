@@ -20,6 +20,9 @@ type DeployRequest struct {
 	VersionID  string            // Homeflare's deployment ID, exposed to version_metadata
 	Crons      *[]string         // replaces the config's cron triggers when set
 	Vars       map[string]any    // set on the app (Dashboard/API); override the config's vars
+	// QueueConsumers are queues.consumers entries registered through the
+	// Queues API (wrangler deploy); they replace the config's for the same queue.
+	QueueConsumers []map[string]any
 }
 
 // DeployResult describes a successful deployment.

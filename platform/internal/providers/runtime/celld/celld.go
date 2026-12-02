@@ -118,7 +118,10 @@ func (r *Runtime) prepare(req runtime.DeployRequest) (string, Converted, error) 
 	if err != nil {
 		return "", Converted{}, err
 	}
-	conv, err := Convert(cfg, Options{Name: req.App, Secrets: req.Secrets, VersionID: req.VersionID, Crons: req.Crons})
+	conv, err := Convert(cfg, Options{
+		Name: req.App, Secrets: req.Secrets, VersionID: req.VersionID, Crons: req.Crons,
+		Vars: req.Vars, QueueConsumers: req.QueueConsumers,
+	})
 	if err != nil {
 		return "", Converted{}, err
 	}

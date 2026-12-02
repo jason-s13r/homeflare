@@ -187,6 +187,13 @@ func (s *Service) Delete(ctx context.Context, app string, withData bool) (Delete
 			st.D1 = slices.DeleteFunc(st.D1, func(d store.D1Database) bool { return d.App == app })
 			st.R2 = slices.DeleteFunc(st.R2, func(b store.R2Bucket) bool { return b.App == app })
 			st.KV = slices.DeleteFunc(st.KV, func(k store.KVNamespace) bool { return k.App == app })
+			st.Queues = slices.DeleteFunc(st.Queues, func(q store.Queue) bool { return q.App == app })
+		}
+		// The Worker's no longer there to consume its queues.
+		for i := range st.Queues {
+			if c := st.Queues[i].Consumer; c != nil && c.Script == app {
+				st.Queues[i].Consumer = nil
+			}
 		}
 		return nil
 	})

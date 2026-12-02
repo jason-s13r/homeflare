@@ -58,6 +58,9 @@ type Options struct {
 	VersionID string            // value for the version_metadata binding
 	Crons     *[]string         // replaces triggers.crons when set
 	Vars      map[string]any    // override the config's vars
+	// QueueConsumers replace the config's queues.consumers entries for the
+	// same queue (consumers registered through the Queues API).
+	QueueConsumers []map[string]any
 }
 
 // Converted is a celld-ready config plus what Homeflare must handle itself.
@@ -109,6 +112,35 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 		}
 		merged["crons"] = *opt.Crons
 		out.Config["triggers"] = merged
+	}
+
+	if len(opt.QueueConsumers) > 0 {
+		queues := map[string]any{}
+		if q, ok := out.Config["queues"].(map[string]any); ok {
+			for k, v := range q {
+				queues[k] = v
+			}
+		}
+		byQueue := map[string]bool{}
+		for _, c := range opt.QueueConsumers {
+			if name, _ := c["queue"].(string); name != "" {
+				byQueue[name] = true
+			}
+		}
+		var consumers []any
+		if list, ok := queues["consumers"].([]any); ok {
+			for _, c := range list {
+				if m, ok := c.(map[string]any); ok && byQueue[fmt.Sprint(m["queue"])] {
+					continue
+				}
+				consumers = append(consumers, c)
+			}
+		}
+		for _, c := range opt.QueueConsumers {
+			consumers = append(consumers, c)
+		}
+		queues["consumers"] = consumers
+		out.Config["queues"] = queues
 	}
 
 	vars := map[string]any{}
