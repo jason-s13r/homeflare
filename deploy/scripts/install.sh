@@ -174,6 +174,8 @@ else
 fi
 
 # 4. Start
+# The platform lists your containers (for Services) through Podman's API socket.
+systemctl --user enable --now podman.socket
 systemctl --user daemon-reload
 systemctl --user stop homeflare-platform.service homeflare-caddy.service homeflare-cloudflared.service homeflare-rustfs.service 2>/dev/null || true
 systemctl --user restart homeflare-pod.service

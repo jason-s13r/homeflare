@@ -111,6 +111,20 @@ export type S3Key = { access_key: string; name?: string; description?: string; e
 
 export type ServiceHost = Domain & { upstream: string; upstream_tls?: boolean; tls_insecure?: boolean; description?: string };
 export type ServiceInput = { upstream: string; tls_insecure?: boolean; exposure: Exposure; description?: string };
+export type Candidates = {
+  containers: {
+    id: string;
+    name: string;
+    image: string;
+    state: string;
+    unit?: string;
+    networks: string[];
+    addresses: { upstream: string; note: string; used_by?: string }[];
+  }[];
+  user_services: { unit: string; description: string; active_state: string; sub_state: string }[];
+  podman_error?: string;
+  systemd_error?: string;
+};
 export type RuleAction = "redirect" | "worker" | "upstream";
 export type Rule = {
   id: string;
@@ -434,6 +448,7 @@ export const api = {
     request<{ key: S3Key; secret_key: string }>("POST", "/homeflare/v1/s3/keys", body).then((r) => r.result),
   s3DeleteKey: (key: string) => request<null>("DELETE", `/homeflare/v1/s3/keys/${encodeURIComponent(key)}`),
   services: () => get<{ services: ServiceHost[]; tunnel: boolean; domain: string }>("/homeflare/v1/services"),
+  serviceCandidates: () => get<Candidates>("/homeflare/v1/services/candidates"),
   putService: (name: string, body: ServiceInput) =>
     request<ServiceHost>("PUT", `/homeflare/v1/services/${encodeURIComponent(name)}`, body).then((r) => r.result),
   deleteService: (name: string) => request<null>("DELETE", `/homeflare/v1/services/${encodeURIComponent(name)}`),

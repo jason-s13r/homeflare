@@ -1,0 +1,4 @@
+2201 0::/user.slice/user-1000.slice/user@1000.service/user.slice/libpod-abc.scope
+3101 0::/user.slice/user-1000.slice/user@1000.service/app.slice/dashboard-dev.service
+3555 0::/user.slice/user-1000.slice/user@1000.service/app.slice/ollama.service
+4100 0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.kde.krfb@12ab.scope

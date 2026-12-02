@@ -22,7 +22,7 @@ import {
   TrashIcon,
   WarningIcon,
 } from "@phosphor-icons/react";
-import { api, type Exposure, type ServiceHost } from "../api";
+import { api, type Candidates, type Exposure, type ServiceHost } from "../api";
 import { notifyError, toasts, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
 
@@ -183,6 +183,7 @@ export function ServicesPage() {
                 }
               : undefined
           }
+          domain={data.data.domain}
           tunnel={data.data.tunnel}
           onClose={() => setEditing(undefined)}
           onSaved={() => {
@@ -198,12 +199,14 @@ export function ServicesPage() {
 function ServiceDialog({
   service,
   preset,
+  domain,
   tunnel,
   onClose,
   onSaved,
 }: {
   service?: ServiceHost;
   preset?: { name: string; upstream: string; description: string };
+  domain: string;
   tunnel: boolean;
   onClose: () => void;
   onSaved: () => void;
@@ -254,6 +257,16 @@ function ServiceDialog({
             }
           }}
         >
+          {!service && !preset && (
+            <Candidates
+              picked={upstream}
+              onPick={(c) => {
+                setUpstream(c.upstream);
+                if (!name.trim() && domain) setName(`${c.name}.${domain}`);
+                if (!description.trim()) setDescription(c.description);
+              }}
+            />
+          )}
           <Input
             className="w-full font-mono"
             label="Hostname"
@@ -323,5 +336,176 @@ function ServiceDialog({
         </form>
       </Dialog>
     </Dialog.Root>
+  );
+}
+
+// Candidates: containers and user services on this machine, to pick an
+// address from instead of typing it.
+function Candidates({
+  picked,
+  onPick,
+}: {
+  picked: string;
+  onPick: (c: { upstream: string; name: string; description: string }) => void;
+}) {
+  const data = useLoad(api.serviceCandidates);
+  const [open, setOpen] = useState(true);
+  const d: Candidates | undefined = data.data;
+  const slug = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/\.service$/, "")
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  return (
+    <div className="rounded-lg border border-kumo-line">
+      <button
+        type="button"
+        className="flex w-full items-center justify-between px-3 py-2 text-sm font-medium"
+        onClick={() => setOpen(!open)}
+      >
+        <span>Pick from this machine</span>
+        <span className="text-xs text-kumo-subtle">
+          {open ? "Hide" : "Show"}
+        </span>
+      </button>
+      {open && (
+        <div className="max-h-72 overflow-y-auto border-t border-kumo-line">
+          {!d && !data.error && (
+            <div className="p-3">
+              <Loader />
+            </div>
+          )}
+          {data.error && (
+            <p className="p-3 text-sm text-kumo-danger">{data.error.message}</p>
+          )}
+          {d?.podman_error && (
+            <p className="p-3 text-xs text-kumo-subtle">{d.podman_error}</p>
+          )}
+          {d && d.containers.length > 0 && (
+            <ul className="divide-y divide-kumo-line">
+              {d.containers.map((c) => (
+                <li key={c.id} className="px-3 py-2">
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className="shrink-0 whitespace-nowrap font-medium">{c.name}</span>
+                    {c.state !== "running" && (
+                      <Badge variant="secondary">{c.state}</Badge>
+                    )}
+                    <span className="truncate font-mono text-xs text-kumo-subtle">
+                      {c.unit ?? c.image}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {c.addresses.length === 0 &&
+                      (c.networks.includes("host") ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onPick({
+                              upstream: "host.containers.internal:",
+                              name: slug(c.name),
+                              description: c.unit
+                                ? `${c.unit} (${c.image})`
+                                : c.image,
+                            })
+                          }
+                          className="rounded border border-kumo-line px-2 py-0.5 text-xs hover:bg-kumo-tint"
+                        >
+                          Shares the host's network:{" "}
+                          <span className="font-mono">
+                            host.containers.internal:
+                          </span>{" "}
+                          and its port
+                        </button>
+                      ) : (
+                        <span className="text-xs text-kumo-subtle">
+                          No ports published, and not on the homeflare network.
+                        </span>
+                      ))}
+                    {c.addresses.map((a) => (
+                      <button
+                        key={a.upstream}
+                        type="button"
+                        title={
+                          a.used_by
+                            ? `${a.note}. Already used by ${a.used_by}.`
+                            : a.note
+                        }
+                        disabled={!!a.used_by}
+                        onClick={() =>
+                          onPick({
+                            upstream: a.upstream,
+                            name: slug(c.name),
+                            description: c.unit
+                              ? `${c.unit} (${c.image})`
+                              : c.image,
+                          })
+                        }
+                        className={`rounded border px-2 py-0.5 font-mono text-xs ${a.upstream === picked ? "border-kumo-brand bg-kumo-tint" : "border-kumo-line hover:bg-kumo-tint"} disabled:cursor-not-allowed disabled:opacity-50`}
+                      >
+                        {a.upstream}
+                        {a.used_by && (
+                          <span className="ml-1 font-sans text-kumo-subtle">
+                            (in use)
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {d && d.user_services.length > 0 && (
+            <>
+              <div className="border-t border-kumo-line px-3 pt-2 text-xs font-medium text-kumo-subtle">
+                Your systemd user services (type their port below)
+              </div>
+              <ul className="divide-y divide-kumo-line">
+                {d.user_services.map((u) => (
+                  <li key={u.unit}>
+                    <button
+                      type="button"
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-kumo-tint"
+                      onClick={() =>
+                        onPick({
+                          upstream: "host.containers.internal:",
+                          name: slug(u.unit),
+                          description: u.description || u.unit,
+                        })
+                      }
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-mono">
+                          {u.unit}
+                        </span>
+                        <span className="block truncate text-xs text-kumo-subtle">
+                          {u.description}
+                        </span>
+                      </span>
+                      <Badge
+                        variant={
+                          u.active_state === "active" ? "green" : "secondary"
+                        }
+                      >
+                        {u.sub_state}
+                      </Badge>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {d &&
+            !d.podman_error &&
+            d.containers.length === 0 &&
+            d.user_services.length === 0 && (
+              <p className="p-3 text-sm text-kumo-subtle">
+                No containers or user services found besides Homeflare's own.
+              </p>
+            )}
+        </div>
+      )}
+    </div>
   );
 }
