@@ -16,6 +16,8 @@ Volume=%h/.config/homeflare/Caddyfile:/etc/caddy/Caddyfile:ro,Z
 Volume=%h/.config/homeflare/public.caddy:/etc/caddy/public.caddy:ro,Z
 # Custom domains, written by the platform.
 Volume=%h/.config/homeflare/edge:/etc/caddy/edge:ro,z
+# Your own Caddy config, one file per site or snippet: caddy.d/*.caddy.
+Volume=%h/.config/homeflare/caddy.d:/etc/caddy/caddy.d:ro,Z
 Volume=homeflare-caddy-data:/data
 Volume=homeflare-caddy-config:/config
 

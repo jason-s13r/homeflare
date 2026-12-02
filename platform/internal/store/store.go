@@ -30,6 +30,8 @@ type State struct {
 	Builds []Build `json:"builds,omitempty"`
 	// GitAccounts are connected GitHub, Forgejo/Gitea and GitLab accounts.
 	GitAccounts []GitAccount `json:"git_accounts,omitempty"`
+	// Rules are redirects and path routes, in front of hostnames.
+	Rules []Rule `json:"rules,omitempty"`
 	// Webhooks is the public hostname for git webhooks, if one is set.
 	Webhooks *WebhookEndpoint `json:"webhooks,omitempty"`
 }
@@ -139,6 +141,36 @@ type Hostname struct {
 	// Warning is a problem Homeflare can't fix itself, such as a public name
 	// that Cloudflare's Universal SSL certificate won't cover.
 	Warning string `json:"warning,omitempty"`
+
+	// A Service is a hostname for something that isn't a Worker: App is
+	// empty and requests go to Upstream (host:port), over https when
+	// UpstreamTLS is set (TLSInsecure skips verifying its certificate).
+	Upstream    string `json:"upstream,omitempty"`
+	UpstreamTLS bool   `json:"upstream_tls,omitempty"`
+	TLSInsecure bool   `json:"tls_insecure,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+// IsService reports whether the hostname points at an upstream rather than a Worker.
+func (h Hostname) IsService() bool { return h.Upstream != "" }
+
+// Rule acts on requests to a hostname Homeflare serves whose path matches,
+// before they reach the hostname's Worker or Service: a redirect, or sending
+// them to another Worker or address. Rules run in Order.
+type Rule struct {
+	ID          string    `json:"id"`
+	Host        string    `json:"host"`
+	Path        string    `json:"path"`               // a Caddy path pattern, e.g. /blog/* (default /*)
+	Action      string    `json:"action"`             // redirect | worker | upstream
+	Target      string    `json:"target"`             // URL, Worker name, or host:port
+	Status      int       `json:"status,omitempty"`   // redirects: 301, 302, 307 or 308
+	KeepURI     bool      `json:"keep_uri,omitempty"` // redirects: append the request's path and query
+	UpstreamTLS bool      `json:"upstream_tls,omitempty"`
+	TLSInsecure bool      `json:"tls_insecure,omitempty"`
+	Enabled     bool      `json:"enabled"`
+	Description string    `json:"description,omitempty"`
+	Order       int       `json:"order"`
+	CreatedOn   time.Time `json:"created_on"`
 }
 
 // FindHostname returns a pointer into st.Hostnames, or nil.

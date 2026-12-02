@@ -15,9 +15,29 @@ type Route struct {
 	// anything else on the hostname gets a 404.
 	Paths   []string
 	Methods []string
+	// Service routes go to something that isn't a Worker: no Worker logs,
+	// and the upstream may be https (TLSInsecure: self-signed).
+	Service     bool
+	UpstreamTLS bool
+	TLSInsecure bool
+}
+
+// Rule runs before a hostname's own route, in order: requests to Host whose
+// path matches Path are redirected (Redirect, Status, KeepURI) or proxied
+// to Upstream.
+type Rule struct {
+	Host        string
+	Path        string
+	Redirect    string
+	Status      int
+	KeepURI     bool
+	Upstream    string
+	UpstreamTLS bool
+	TLSInsecure bool
+	Worker      bool // the upstream is a Worker runtime
 }
 
 type Proxy interface {
-	// Apply replaces every platform-managed route with routes.
-	Apply(ctx context.Context, routes []Route) error
+	// Apply replaces every platform-managed route and rule.
+	Apply(ctx context.Context, routes []Route, rules []Rule) error
 }

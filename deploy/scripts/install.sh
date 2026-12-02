@@ -56,10 +56,19 @@ fi
 install -m 644 "$DEPLOY_DIR/caddy/Caddyfile" "$HOMEFLARE_CONFIG_DIR/Caddyfile"
 [ -f "$HOMEFLARE_CONFIG_DIR/public.caddy" ] ||
   install -m 644 "$DEPLOY_DIR/caddy/public.caddy" "$HOMEFLARE_CONFIG_DIR/public.caddy"
+# caddy.d/*.caddy is yours: extra sites and snippets, imported by the Caddyfile.
+mkdir -p "$HOMEFLARE_CONFIG_DIR/caddy.d"
+[ -e "$HOMEFLARE_CONFIG_DIR/caddy.d/README" ] || cat > "$HOMEFLARE_CONFIG_DIR/caddy.d/README" <<'README'
+Files here ending in .caddy are imported by Homeflare's Caddyfile, at the
+top level: add whole site blocks, one file per site if you like. They can
+use the (client_ip) and (worker_logs) snippets. Homeflare never edits them.
+Most things fit Services and Routes in the Dashboard instead.
+After editing: systemctl --user reload homeflare-caddy
+README
 # Custom domains: the platform writes these files. Caddy needs them to exist
 # before the platform's first start.
 mkdir -p "$HOMEFLARE_CONFIG_DIR/edge"
-for f in sites.caddy public.caddy; do
+for f in sites.caddy public.caddy rules.caddy; do
   [ -f "$HOMEFLARE_CONFIG_DIR/edge/$f" ] || : > "$HOMEFLARE_CONFIG_DIR/edge/$f"
 done
 

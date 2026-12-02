@@ -95,6 +95,8 @@ Setup creates your user (username + password for the Dashboard) and an admin API
 - **Worker → Domains**: the default domain plus custom domains; add one, switch it between internal and public, remove it.
 - **Worker → Settings**: restart, stop (stays stopped across reboots and deploys until started), archive (removes the runtime unit and takes the domains offline but keeps data, deployments and settings; unarchive brings it all back), and delete, optionally with the Worker's data.
 - **Worker → Variables and Secrets**: plain text and JSON variables; secrets (values are never shown again). Changes redeploy the current build.
+- **Services**: hostnames for things that aren't Workers, like an app on this machine (`host.containers.internal:8024`), a NAS on the LAN, or RustFS's S3 port. Same TLS and DNS as Worker domains, internal or public through the tunnel.
+- **Routes**: redirects and path routes for any hostname Homeflare serves, in order: send `/old/*` somewhere else, or `example.com/api/*` to another Worker or address.
 - **D1 SQL databases**: each database's tables and rows, and a console to run SQL.
 - **R2 object storage**: browse a bucket by folder, upload, download and delete objects.
 - **Durable Objects**: each Worker's classes and their stored instances.
@@ -289,6 +291,23 @@ Cloudflare's `/accounts/<id>/workers/domains` endpoints work too.
 2. Give `CF_API_TOKEN` Account → Cloudflare Tunnel → Edit.
 
 Homeflare then owns the tunnel's public hostnames and replaces any added in the Cloudflare dashboard. For a hostname you'd rather manage by hand, add it to the tunnel yourself with service `http://localhost:8000` and map it to an app in `~/.config/homeflare/public.caddy`.
+
+### Services
+
+A service gives something that isn't a Worker a Homeflare hostname: `jellyfin.homeflare.example.com` → `host.containers.internal:8096`. Caddy serves it with the same certificate and DNS handling as Worker custom domains, on your network (internal) or through the Cloudflare Tunnel (public; only for apps with their own login). Addresses are `host:port`, or `https://host:port` for something that serves https itself (with an option to skip checking a self-signed certificate). Caddy runs in a container, so something on the same machine is `host.containers.internal:PORT`; containers on the `homeflare` network can use their container names. The S3 storage page offers an `s3.<domain>` service pointing at RustFS, for other machines on your network.
+
+### Routes
+
+Rules in front of any hostname Homeflare serves (Worker domains, custom domains, services), checked in order before the hostname's own Worker or service:
+- **Redirect** a path (`/old/*`) to a URL with 301, 302, 307 or 308, optionally adding the request's path and query.
+- **Send to a Worker**: `example.com/api/*` to another Worker.
+- **Send to an address**, as for services.
+
+Paths use Caddy's patterns: `*` matches anything, as in `/blog/*` or `/*.pdf`. Rules can be switched off without deleting them, and they go when their hostname does.
+
+### Your own Caddy config
+
+`~/.config/homeflare/caddy.d/*.caddy` is imported by Homeflare's Caddyfile at the top level and never edited by Homeflare: whole site blocks, one file per site if you like, for anything Services and Routes don't cover (headers, basic auth, matchers). They can use the `(client_ip)` and `(worker_logs)` snippets. After editing, `systemctl --user reload homeflare-caddy`.
 
 ## Day-to-day
 

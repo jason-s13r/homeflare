@@ -40,6 +40,7 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	registerSource(mux, d, h)
 	registerBuilds(mux, d, h)
 	registerS3(mux, d, h)
+	registerRouting(mux, d, h)
 	mux.HandleFunc(prefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "No route for that URI")
 	})

@@ -109,6 +109,25 @@ export type S3Object = { key: string; size: number; last_modified: string; etag:
 export type S3Listing = { objects: S3Object[]; prefixes: string[]; next?: string };
 export type S3Key = { access_key: string; name?: string; description?: string; expiration?: string; status?: string };
 
+export type ServiceHost = Domain & { upstream: string; upstream_tls?: boolean; tls_insecure?: boolean; description?: string };
+export type ServiceInput = { upstream: string; tls_insecure?: boolean; exposure: Exposure; description?: string };
+export type RuleAction = "redirect" | "worker" | "upstream";
+export type Rule = {
+  id: string;
+  host: string;
+  path: string;
+  action: RuleAction;
+  target: string;
+  status?: number;
+  keep_uri?: boolean;
+  upstream_tls?: boolean;
+  tls_insecure?: boolean;
+  enabled: boolean;
+  description?: string;
+  order: number;
+};
+export type RuleInput = Omit<Rule, "id" | "order" | "upstream_tls">;
+
 export type BuildStatus = "queued" | "running" | "success" | "failure" | "canceled";
 
 export type Build = {
@@ -400,6 +419,15 @@ export const api = {
   s3CreateKey: (body: { name: string; description?: string; buckets: string[]; read_only: boolean; expires_in_days?: number }) =>
     request<{ key: S3Key; secret_key: string }>("POST", "/homeflare/v1/s3/keys", body).then((r) => r.result),
   s3DeleteKey: (key: string) => request<null>("DELETE", `/homeflare/v1/s3/keys/${encodeURIComponent(key)}`),
+  services: () => get<{ services: ServiceHost[]; tunnel: boolean; domain: string }>("/homeflare/v1/services"),
+  putService: (name: string, body: ServiceInput) =>
+    request<ServiceHost>("PUT", `/homeflare/v1/services/${encodeURIComponent(name)}`, body).then((r) => r.result),
+  deleteService: (name: string) => request<null>("DELETE", `/homeflare/v1/services/${encodeURIComponent(name)}`),
+  rules: () => get<{ rules: Rule[]; hosts: string[]; workers: string[] }>("/homeflare/v1/rules"),
+  putRule: (id: string | undefined, body: RuleInput) =>
+    request<Rule>(id ? "PUT" : "POST", id ? `/homeflare/v1/rules/${id}` : "/homeflare/v1/rules", body).then((r) => r.result),
+  deleteRule: (id: string) => request<null>("DELETE", `/homeflare/v1/rules/${id}`),
+  moveRule: (id: string, up: boolean) => request<Rule[]>("POST", `/homeflare/v1/rules/${id}/move`, { up }),
   webhookSettings: () => get<WebhookSettings>("/homeflare/v1/settings/webhooks"),
   putWebhookSettings: (body: { enabled: boolean; hostname: string }) =>
     request<WebhookSettings>("PUT", "/homeflare/v1/settings/webhooks", body).then((r) => r.result),
