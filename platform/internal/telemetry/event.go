@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -225,10 +226,24 @@ func first(h map[string][]string, key string) string {
 
 // flatHeaders keeps one value per header, lower-cased like Cloudflare's tail.
 // Caddy already redacts Cookie and Authorization.
+// ServicePrefix marks a Service's events: they're stored as "@<hostname>",
+// next to the Workers' own.
+const ServicePrefix = "@"
+
+// secretHeader matches headers that carry credentials. Caddy redacts
+// Cookie and Authorization itself; self-hosted apps use others
+// (X-Emby-Token, X-Api-Key, X-Auth-Token…).
+var secretHeader = regexp.MustCompile(`(?i)(auth|token|key|secret|session|cookie|password|credential|signature)`)
+
 func flatHeaders(h map[string][]string) map[string]string {
 	out := make(map[string]string, len(h))
 	for k, v := range h {
-		out[strings.ToLower(k)] = strings.Join(v, ", ")
+		k = strings.ToLower(k)
+		if secretHeader.MatchString(k) && k != "sec-websocket-key" {
+			out[k] = "REDACTED"
+			continue
+		}
+		out[k] = strings.Join(v, ", ")
 	}
 	return out
 }

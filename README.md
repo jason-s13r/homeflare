@@ -301,6 +301,10 @@ A service gives something that isn't a Worker a Homeflare hostname: `jellyfin.ho
 
 Adding a service starts from **Pick from this machine**: your rootless Podman containers (through Podman's API socket, which `install.sh` enables as `podman.socket`) with the addresses Caddy can reach them at (`host.containers.internal:<published port>`, or `<name>:<port>` for containers on the `homeflare` network), and your own systemd user services from `~/.config/systemd/user` (type their port). Picking one fills in the address, a hostname and a description. Homeflare's own containers aren't listed. Containers in a pod show the pod's published ports and networks (the pod's infra container holds them), and on the `homeflare` network a pod is reached by its name.
 
+Each service has its own page with Metrics (requests by status, 5xx rate, median and 99th percentile duration) and Logs (every request, live or searched), from Caddy's access log, the same way as for Workers. Headers that look like credentials (`Authorization`, `Cookie`, anything with token, key, secret, session or password in its name) are stored as `REDACTED`, for services and Workers alike.
+
+![A service's metrics](docs/dashboard-service.png)
+
 ### Routes
 
 Rules in front of any hostname Homeflare serves (Worker domains, custom domains, services), checked in order before the hostname's own Worker or service:

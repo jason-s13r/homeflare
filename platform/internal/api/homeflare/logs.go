@@ -22,6 +22,10 @@ func registerLogs(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+prefix+"/logs", d.Require(auth.WorkersScriptsRead, h.queryLogs))
 	mux.HandleFunc("GET "+prefix+"/logs/live", d.Require(auth.WorkersScriptsRead, h.liveLogs))
 	mux.HandleFunc("GET "+prefix+"/metrics", d.Require(auth.WorkersScriptsRead, h.metrics))
+	// A Service's access logs, from Caddy.
+	mux.HandleFunc("GET "+prefix+"/services/{name}/logs", d.Require(auth.WorkersScriptsRead, h.queryLogs))
+	mux.HandleFunc("GET "+prefix+"/services/{name}/logs/live", d.Require(auth.WorkersScriptsRead, h.liveLogs))
+	mux.HandleFunc("GET "+prefix+"/services/{name}/metrics", d.Require(auth.WorkersScriptsRead, h.metrics))
 }
 
 // logsApps is the apps a request covers: the {app} in its path, or every
@@ -34,6 +38,18 @@ func (h *handlers) logsApps(w http.ResponseWriter, r *http.Request) ([]string, b
 	if h.d.Telemetry == nil {
 		api.Fail(w, http.StatusNotImplemented, api.CodeUnsupported, "logs aren't configured on this platform")
 		return nil, false
+	}
+	if name := strings.ToLower(r.PathValue("name")); name != "" {
+		found := false
+		h.d.Store.View(func(st store.State) {
+			h := st.FindHostname(name)
+			found = h != nil && h.IsService()
+		})
+		if !found {
+			api.Fail(w, http.StatusNotFound, api.CodeNotFound, "no such service")
+			return nil, false
+		}
+		return []string{telemetry.ServicePrefix + name}, true
 	}
 	want := map[string]bool{}
 	for _, a := range strings.Split(r.URL.Query().Get("apps"), ",") {
@@ -107,12 +123,17 @@ func (h *handlers) liveLogs(w http.ResponseWriter, r *http.Request, _ auth.Princ
 	if !ok {
 		return
 	}
+	// One Worker or Service streams just its events; Homeflare-wide streams
+	// the Workers' (narrowed by ?apps=).
 	app, only := "", map[string]bool{}
-	if r.PathValue("app") != "" {
+	if r.PathValue("app") != "" || r.PathValue("name") != "" {
 		app = apps[0]
-	} else if r.URL.Query().Get("apps") != "" {
+	} else {
 		for _, a := range apps {
 			only[a] = true
+		}
+		if len(only) == 0 {
+			only[" none"] = true
 		}
 	}
 	rc := http.NewResponseController(w)
@@ -170,7 +191,7 @@ func (h *handlers) metrics(w http.ResponseWriter, r *http.Request, _ auth.Princi
 		rg = metricRanges["24h"]
 	}
 	m, err := h.d.Telemetry.MetricsAll(apps, rg[0], rg[1])
-	if r.PathValue("app") == "" && m.Apps == nil {
+	if r.PathValue("app") == "" && r.PathValue("name") == "" && m.Apps == nil {
 		m.Apps = map[string]telemetry.Totals{}
 		for _, a := range apps { // one app: its totals are the breakdown
 			m.Apps[a] = m.Totals

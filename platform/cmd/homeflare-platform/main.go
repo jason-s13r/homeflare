@@ -291,18 +291,26 @@ func runtimeDropIn(cfg config.Config, tel *telemetry.Service, app string) string
 
 // appForHost finds the app a request's Host belongs to: <app>.<domain>, or a
 // custom domain.
+// appForHost names whose events a request is: a custom domain's Worker, a
+// Service ("@<hostname>"), or the Worker whose default domain it is.
 func appForHost(st *store.Store, domain, host string) string {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	app, found := "", false
+	st.View(func(s store.State) {
+		if h := s.FindHostname(host); h != nil {
+			found, app = true, h.App
+			if h.IsService() {
+				app = telemetry.ServicePrefix + h.Name
+			}
+		}
+	})
+	if found {
+		return app
+	}
 	if name, ok := strings.CutSuffix(host, "."+domain); ok && !strings.Contains(name, ".") {
 		return name
 	}
-	app := ""
-	st.View(func(s store.State) {
-		if h := s.FindHostname(host); h != nil {
-			app = h.App
-		}
-	})
-	return app
+	return ""
 }
 
 // newEdge sets up custom domains when HOMEFLARE_EDGE_DIR is set. DNS records
