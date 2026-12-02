@@ -49,8 +49,8 @@ type Service struct {
 	// Platform is the platform's address as Caddy reaches it (localhost:8787
 	// in the pod), for the public webhook hostname.
 	Platform string
-	Log     *slog.Logger
-	Now     func() time.Time
+	Log      *slog.Logger
+	Now      func() time.Time
 
 	mu sync.Mutex // one change at a time
 }
