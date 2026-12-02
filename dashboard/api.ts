@@ -104,6 +104,11 @@ export type WebhookSettings = {
   path: string;
 };
 
+export type S3Bucket = { name: string; created_on: string; kind: "fleet" | "standalone" | "other"; app?: string };
+export type S3Object = { key: string; size: number; last_modified: string; etag: string };
+export type S3Listing = { objects: S3Object[]; prefixes: string[]; next?: string };
+export type S3Key = { access_key: string; name?: string; description?: string; expiration?: string; status?: string };
+
 export type BuildStatus = "queued" | "running" | "success" | "failure" | "canceled";
 
 export type Build = {
@@ -367,6 +372,34 @@ export const api = {
     request<{ objects: number; warnings: string[] }>("DELETE", `/homeflare/v1/apps/${encodeURIComponent(app)}${withData ? "?data=true" : ""}`).then(
       (r) => r.result,
     ),
+  s3Buckets: () => get<{ buckets: S3Bucket[]; endpoint: string; prefix: string }>("/homeflare/v1/s3/buckets"),
+  s3CreateBucket: (name: string) => request<S3Bucket>("POST", "/homeflare/v1/s3/buckets", { name }).then((r) => r.result),
+  s3DeleteBucket: (bucket: string, force: boolean) =>
+    request<null>("DELETE", `/homeflare/v1/s3/buckets/${encodeURIComponent(bucket)}${force ? "?force=true" : ""}`),
+  s3List: (bucket: string, prefix: string, cursor?: string) =>
+    get<{ listing: S3Listing; kind: S3Bucket["kind"]; app?: string }>(
+      `/homeflare/v1/s3/buckets/${encodeURIComponent(bucket)}/objects?prefix=${encodeURIComponent(prefix)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+    ),
+  s3ObjectURL: (bucket: string, key: string) => `/homeflare/v1/s3/buckets/${encodeURIComponent(bucket)}/object?key=${encodeURIComponent(key)}`,
+  s3Put: async (bucket: string, key: string, file: Blob) => {
+    const res = await fetch(`/homeflare/v1/s3/buckets/${encodeURIComponent(bucket)}/object?key=${encodeURIComponent(key)}`, {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+      body: file,
+    });
+    const env = await res.json().catch(() => ({ success: false, errors: [{ code: 0, message: `Upload failed (${res.status})` }] }));
+    if (!res.ok || !env.success) throw new ApiError(res.status, env.errors ?? []);
+  },
+  s3Delete: (bucket: string, q: { key?: string; prefix?: string }) =>
+    request<{ deleted: number }>(
+      "DELETE",
+      `/homeflare/v1/s3/buckets/${encodeURIComponent(bucket)}/object?${q.prefix ? `prefix=${encodeURIComponent(q.prefix)}` : `key=${encodeURIComponent(q.key ?? "")}`}`,
+    ).then((r) => r.result),
+  s3Keys: () => get<S3Key[]>("/homeflare/v1/s3/keys"),
+  s3CreateKey: (body: { name: string; description?: string; buckets: string[]; read_only: boolean; expires_in_days?: number }) =>
+    request<{ key: S3Key; secret_key: string }>("POST", "/homeflare/v1/s3/keys", body).then((r) => r.result),
+  s3DeleteKey: (key: string) => request<null>("DELETE", `/homeflare/v1/s3/keys/${encodeURIComponent(key)}`),
   webhookSettings: () => get<WebhookSettings>("/homeflare/v1/settings/webhooks"),
   putWebhookSettings: (body: { enabled: boolean; hostname: string }) =>
     request<WebhookSettings>("PUT", "/homeflare/v1/settings/webhooks", body).then((r) => r.result),
