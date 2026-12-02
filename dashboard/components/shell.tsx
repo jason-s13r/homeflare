@@ -10,6 +10,7 @@ import {
   CubeIcon,
   DatabaseIcon,
   GitBranchIcon,
+  GlobeHemisphereWestIcon,
   HammerIcon,
   HardDrivesIcon,
   HouseIcon,
@@ -19,6 +20,7 @@ import {
   PackageIcon,
   PlugsConnectedIcon,
   SignOutIcon,
+  TreeStructureIcon,
 } from "@phosphor-icons/react";
 import { useRecordVisits } from "./recents";
 import { api, type User } from "../api";
@@ -145,6 +147,20 @@ export function Shell(props: {
           <Sidebar.Group>
             <Sidebar.GroupLabel>Networking</Sidebar.GroupLabel>
             <Sidebar.Menu>
+              <Sidebar.MenuButton
+                icon={GlobeHemisphereWestIcon}
+                active={is("/domains")}
+                onClick={() => navigate("/domains")}
+              >
+                Domains
+              </Sidebar.MenuButton>
+              <Sidebar.MenuButton
+                icon={TreeStructureIcon}
+                active={is("/dns")}
+                onClick={() => navigate("/dns")}
+              >
+                DNS
+              </Sidebar.MenuButton>
               <Sidebar.MenuButton
                 icon={PlugsConnectedIcon}
                 active={is("/services")}

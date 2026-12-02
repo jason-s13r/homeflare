@@ -36,12 +36,15 @@ Environment=HOMEFLARE_PODMAN_SOCKET=/run/podman/podman.sock
 # to a FIFO in this directory (%t/homeflare on the host).
 Volume=%t/homeflare:/run/homeflare-host
 Environment=HOMEFLARE_HOST_RUNTIME=%t/homeflare
+# The resolver's config (HOMEFLARE_DNS=on), shared with homeflare-dns.
+Volume=%h/.config/homeflare/dns:/dns:z
+Environment=HOMEFLARE_DNS_DIR=/dns
 # SELinux would otherwise block the bus socket (e.g. on Fedora/Bazzite).
 SecurityLabelDisable=true
 
 [Service]
 Restart=always
-ExecStartPre=/usr/bin/mkdir -p %t/homeflare
+ExecStartPre=/usr/bin/mkdir -p %t/homeflare %h/.config/homeflare/dns
 
 [Install]
 WantedBy=default.target

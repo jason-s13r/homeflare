@@ -100,6 +100,8 @@ Setup creates your user (username + password for the Dashboard) and an admin API
 - **Worker → Settings**: restart, stop (stays stopped across reboots and deploys until started), archive (removes the runtime unit and takes the domains offline but keeps data, deployments and settings; unarchive brings it all back), and delete, optionally with the Worker's data.
 - **Worker → Variables and Secrets**: plain text and JSON variables; secrets (values are never shown again). Changes redeploy the current build.
 - **Services**: hostnames for things that aren't Workers, like an app on this machine (`host.containers.internal:8024`), a NAS on the LAN, or RustFS's S3 port. Same TLS and DNS as Worker domains, internal or public through the tunnel.
+- **Domains**: Homeflare's own domain, the domains its resolver answers on your network, and the ones in your Cloudflare account; each with its DNS records, Homeflare's (from Workers and services) next to your own.
+- **DNS**: the resolver itself: its LAN and tailnet servers, a lookup tool, upstream resolvers and query logging.
 - **Routes**: redirects and path routes for any hostname Homeflare serves, in order: send `/old/*` somewhere else, or `example.com/api/*` to another Worker or address.
 - **D1 SQL databases**: each database's tables and rows, and a console to run SQL.
 - **R2 object storage**: browse a bucket by folder, upload, download and delete objects.
@@ -265,6 +267,22 @@ How it's put together: Caddy gives each request a trace id (its `tracing` direct
 Each event keeps its trace: Caddy's request and celld's spans under it (Durable Object calls, storage, outbound fetches), drawn as a waterfall when you open the event.
 
 The platform gives each runtime its telemetry settings in a Quadlet drop-in (`homeflare-runtime@<app>.container.d/10-homeflare.conf`, with that app's token), and restarts a runtime once when they change. Runtimes reach the platform by the pod's name; `HOMEFLARE_TELEMETRY_URL` overrides that, and `off` turns it off.
+
+## DNS on your network
+
+With `HOMEFLARE_DNS=on`, Homeflare runs CoreDNS (`homeflare-dns`, on the host's network) as the resolver for your LAN and your tailnet:
+
+- Homeflare's domain and everything under it, internal custom domains and services resolve to this machine: its LAN address (`HOMEFLARE_EDGE_IP`) for queries on the LAN, its Tailscale address (`HOMEFLARE_TAILSCALE_IP`, filled in by `install.sh` from `tailscale ip -4`) for queries on the tailnet. Without Tailscale there's just the LAN.
+- Domains you add on the Domains page get the records you give them: an address, this machine (`@`), or TXT, on all networks or one. A domain can exist only here (like `home.arpa`: names without a record don't exist), or override a few names of a real domain (names without a record are looked up publicly).
+- Everything else goes to the upstream resolvers (Cloudflare's by default) and is cached.
+
+Rootless Podman can't use port 53, so CoreDNS listens on 5300 (LAN) and 5301 (tailnet) and the firewall forwards 53 on each address to them; `install.sh` prints the `firewall-cmd` commands. Then point the router's DHCP DNS server at the LAN address (keeping the router's own address handed out as well, so names still resolve while this machine is off), and in Tailscale's admin console add the Tailscale address as a nameserver restricted to your domains.
+
+The platform writes `~/.config/homeflare/dns/` (the `Corefile` and `homeflare.d/`, one file per network) and reloads CoreDNS when it changes; a config CoreDNS rejects leaves the previous one serving. Your own server blocks go in `dns/corefile.d/*.conf`, followed by `systemctl --user reload homeflare-dns`.
+
+With `CF_API_TOKEN` allowed **Zone → Zone → Read**, the Domains page lists your Cloudflare domains too, and adding a custom domain to a Worker starts from that list.
+
+![A domain's DNS records](docs/dashboard-dns-records.png)
 
 ## Processes: containers, user services and the machine
 

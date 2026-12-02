@@ -448,6 +448,83 @@ export type ResourceSeries = {
   samples: ResourceSample[];
 };
 
+// Domains and DNS: Homeflare's resolver and the Cloudflare account's zones.
+export type DomainEntry = {
+  name: string;
+  builtin?: boolean;
+  resolver?: boolean;
+  local?: boolean;
+  cloudflare?: string;
+  status?: string;
+  records: number;
+  generated: number;
+  comment?: string;
+};
+export type ZoneList = {
+  domains: DomainEntry[];
+  resolver: boolean;
+  cloudflare: boolean;
+  cloudflare_error?: string;
+};
+export type DNSNetwork = {
+  name: "lan" | "tailnet";
+  ip: string;
+  port: number;
+  on: boolean;
+};
+export type GeneratedRecord = {
+  name: string;
+  type: string;
+  value: string;
+  source: string;
+  link?: string;
+};
+export type DNSOverview = {
+  enabled: boolean;
+  domain: string;
+  networks?: DNSNetwork[];
+  upstreams?: string[];
+  log_queries?: boolean;
+  outside?: GeneratedRecord[];
+  error?: string;
+};
+export type DNSRecord = {
+  id: string;
+  zone: string;
+  name: string;
+  type: "A" | "AAAA" | "TXT";
+  value: string;
+  ttl?: number;
+  network?: "" | "lan" | "tailnet";
+  comment?: string;
+  created_on: string;
+};
+export type DNSRecordInput = Omit<DNSRecord, "id" | "zone" | "created_on">;
+export type ZoneDetail = {
+  zone: {
+    name: string;
+    builtin?: boolean;
+    local?: boolean;
+    comment?: string;
+    records: number;
+    generated: number;
+  };
+  records: DNSRecord[];
+  generated: GeneratedRecord[];
+  addresses: Record<string, string>;
+};
+export type LookupResult = {
+  name: string;
+  type: string;
+  results: {
+    network: string;
+    server: string;
+    answers: string[];
+    error?: string;
+    ms: number;
+  }[];
+};
+
 const proc = (kind: ProcessKind, name: string) =>
   `/homeflare/v1/processes/${kind}/${encodeURIComponent(name)}`;
 
@@ -909,6 +986,49 @@ export const api = {
     `/homeflare/v1/apps/${encodeURIComponent(app)}/builds/${id}/log${follow ? "?follow=1" : ""}`,
   liveLogsURL: (app: string, f: LogFilter) =>
     `${scope(app)}/logs/live${logQuery(f)}`,
+
+  zones: (refresh = false) =>
+    get<ZoneList>(`/homeflare/v1/zones${refresh ? "?refresh=1" : ""}`),
+  dns: () => get<DNSOverview>("/homeflare/v1/dns"),
+  putDNSSettings: (upstreams: string[], logQueries: boolean) =>
+    request<DNSOverview>("PUT", "/homeflare/v1/dns/settings", {
+      upstreams,
+      log_queries: logQueries,
+    }).then((r) => r.result),
+  dnsLookup: (name: string, type: string) =>
+    get<LookupResult>(
+      `/homeflare/v1/dns/lookup?name=${encodeURIComponent(name)}&type=${type}`,
+    ),
+  dnsZone: (zone: string) =>
+    get<ZoneDetail>(`/homeflare/v1/dns/zones/${encodeURIComponent(zone)}`),
+  addDNSZone: (name: string, local: boolean, comment = "") =>
+    request<unknown>("POST", "/homeflare/v1/dns/zones", {
+      name,
+      local,
+      comment,
+    }),
+  updateDNSZone: (name: string, local: boolean, comment = "") =>
+    request<unknown>(
+      "PUT",
+      `/homeflare/v1/dns/zones/${encodeURIComponent(name)}`,
+      { local, comment },
+    ),
+  deleteDNSZone: (name: string) =>
+    request<unknown>(
+      "DELETE",
+      `/homeflare/v1/dns/zones/${encodeURIComponent(name)}`,
+    ),
+  putDNSRecord: (zone: string, id: string | undefined, body: DNSRecordInput) =>
+    request<DNSRecord>(
+      id ? "PUT" : "POST",
+      `/homeflare/v1/dns/zones/${encodeURIComponent(zone)}/records${id ? `/${id}` : ""}`,
+      body,
+    ).then((r) => r.result),
+  deleteDNSRecord: (zone: string, id: string) =>
+    request<unknown>(
+      "DELETE",
+      `/homeflare/v1/dns/zones/${encodeURIComponent(zone)}/records/${id}`,
+    ),
 
   processes: () => get<ProcessList>("/homeflare/v1/processes"),
   processLogs: (kind: ProcessKind, name: string, tail = 300, until?: number) =>

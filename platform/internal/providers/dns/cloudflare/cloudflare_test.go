@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -125,5 +126,20 @@ func TestNoZone(t *testing.T) {
 	_, err := c.Upsert(context.Background(), dns.Record{Name: "x.other.com", Type: "A", Content: "1.1.1.1"}, nil)
 	if !errors.Is(err, dns.ErrNoZone) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestZones(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/zones" || r.URL.Query().Get("page") != "1" {
+			http.Error(w, "unexpected", 400)
+			return
+		}
+		fmt.Fprint(w, `{"success":true,"errors":[],"result":[{"id":"z1","name":"1j.nz","status":"active"},{"id":"z2","name":"qot.nz","status":"pending"}]}`)
+	}))
+	defer srv.Close()
+	zones, err := (&Client{Token: "t", BaseURL: srv.URL}).Zones(context.Background())
+	if err != nil || len(zones) != 2 || zones[1].Name != "qot.nz" || zones[1].Status != "pending" {
+		t.Fatal(zones, err)
 	}
 }

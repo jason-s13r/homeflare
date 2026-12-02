@@ -34,6 +34,40 @@ type State struct {
 	Rules []Rule `json:"rules,omitempty"`
 	// Webhooks is the public hostname for git webhooks, if one is set.
 	Webhooks *WebhookEndpoint `json:"webhooks,omitempty"`
+	// DNS is the local resolver's settings and extra records.
+	DNS *DNSSettings `json:"dns,omitempty"`
+}
+
+// DNSSettings configure the CoreDNS resolver Homeflare runs for the LAN and
+// the tailnet.
+type DNSSettings struct {
+	Upstreams  []string    `json:"upstreams,omitempty"` // default 1.1.1.1 and 1.0.0.1
+	LogQueries bool        `json:"log_queries,omitempty"`
+	Zones      []DNSZone   `json:"zones,omitempty"` // besides Homeflare's own domain
+	Records    []DNSRecord `json:"records,omitempty"`
+}
+
+// DNSZone is a domain the resolver answers for. Names in it without a
+// record are looked up publicly, unless Local: then they don't exist.
+type DNSZone struct {
+	Name      string    `json:"name"`
+	Local     bool      `json:"local,omitempty"`
+	Comment   string    `json:"comment,omitempty"`
+	CreatedOn time.Time `json:"created_on"`
+}
+
+// DNSRecord is an extra answer the resolver gives. Value "@" means
+// Homeflare's own address on the network the query came in on.
+type DNSRecord struct {
+	ID        string    `json:"id"`
+	Zone      string    `json:"zone"`
+	Name      string    `json:"name"` // a name in Zone, or *.name for everything under it
+	Type      string    `json:"type"` // A | AAAA | TXT
+	Value     string    `json:"value"`
+	TTL       int       `json:"ttl,omitempty"`     // seconds, default 60
+	Network   string    `json:"network,omitempty"` // "" (all) | lan | tailnet
+	Comment   string    `json:"comment,omitempty"`
+	CreatedOn time.Time `json:"created_on"`
 }
 
 // WebhookEndpoint is a public hostname, through the tunnel, that passes
