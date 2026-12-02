@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { Button, Sidebar, useSidebar } from "@cloudflare/kumo";
-import { HardDrivesIcon, ListIcon, CodeIcon, CubeIcon, DatabaseIcon, KeyIcon, PackageIcon, SignOutIcon } from "@phosphor-icons/react";
+import { HardDrivesIcon, ListIcon, CodeIcon, CubeIcon, DatabaseIcon, GitBranchIcon, KeyIcon, PackageIcon, SignOutIcon } from "@phosphor-icons/react";
 import { api, type User } from "../api";
 import { notifyError } from "../lib";
 import { Logo } from "./logo";
@@ -73,6 +73,9 @@ export function Shell(props: { user: User; domain: string; onLogout: () => void;
           <Sidebar.Group>
             <Sidebar.GroupLabel>Manage account</Sidebar.GroupLabel>
             <Sidebar.Menu>
+              <Sidebar.MenuButton icon={GitBranchIcon} active={is("/git-accounts")} onClick={() => navigate("/git-accounts")}>
+                Git accounts
+              </Sidebar.MenuButton>
               <Sidebar.MenuButton icon={KeyIcon} active={is("/tokens")} onClick={() => navigate("/tokens")}>
                 API Tokens
               </Sidebar.MenuButton>

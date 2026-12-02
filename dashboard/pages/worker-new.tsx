@@ -1,7 +1,21 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
-import { Banner, Button, Checkbox, Input, LayerCard, Text } from "@cloudflare/kumo";
-import { ArrowLeftIcon, CodeIcon, FileHtmlIcon, GitBranchIcon, HandWavingIcon, UploadSimpleIcon } from "@phosphor-icons/react";
+import {
+  Banner,
+  Button,
+  Checkbox,
+  Input,
+  LayerCard,
+  Text,
+} from "@cloudflare/kumo";
+import {
+  ArrowLeftIcon,
+  CodeIcon,
+  FileHtmlIcon,
+  GitBranchIcon,
+  HandWavingIcon,
+  UploadSimpleIcon,
+} from "@phosphor-icons/react";
 import { api, type FileChange, type GitInput } from "../api";
 import { GitForm } from "../components/git-form";
 import { notifyError, toasts, useLoad } from "../lib";
@@ -13,7 +27,16 @@ type Kind = "git" | "hello" | "html" | "upload";
 const today = () => new Date().toISOString().slice(0, 10);
 
 const wranglerJSON = (name: string, extra: Record<string, unknown>) =>
-  JSON.stringify({ $schema: "node_modules/wrangler/config-schema.json", name, compatibility_date: today(), ...extra }, null, 2) + "\n";
+  JSON.stringify(
+    {
+      $schema: "node_modules/wrangler/config-schema.json",
+      name,
+      compatibility_date: today(),
+      ...extra,
+    },
+    null,
+    2,
+  ) + "\n";
 
 const helloWorld = `export default {
   async fetch(request, env, ctx) {
@@ -42,11 +65,40 @@ const htmlPage = (name: string) => `<!doctype html>
 </html>
 `;
 
-const kinds: { kind: Kind; icon: ReactNode; title: string; description: string }[] = [
-  { kind: "git", icon: <GitBranchIcon size={28} />, title: "Import a repository", description: "Build and deploy from git on every push. Any Wrangler project works." },
-  { kind: "hello", icon: <HandWavingIcon size={28} />, title: "Start with Hello World", description: "A JavaScript Worker with a fetch handler, ready to edit in the browser." },
-  { kind: "html", icon: <FileHtmlIcon size={28} />, title: "Static HTML page", description: "One index.html served as a static asset. Add more files in the editor." },
-  { kind: "upload", icon: <UploadSimpleIcon size={28} />, title: "Upload static files", description: "Drop a folder of HTML, CSS, JS and images, such as a built single-page app." },
+const kinds: {
+  kind: Kind;
+  icon: ReactNode;
+  title: string;
+  description: string;
+}[] = [
+  {
+    kind: "git",
+    icon: <GitBranchIcon size={28} />,
+    title: "Import a repository",
+    description:
+      "Build and deploy from git on every push. Any Wrangler project works.",
+  },
+  {
+    kind: "hello",
+    icon: <HandWavingIcon size={28} />,
+    title: "Start with Hello World",
+    description:
+      "A JavaScript Worker with a fetch handler, ready to edit in the browser.",
+  },
+  {
+    kind: "html",
+    icon: <FileHtmlIcon size={28} />,
+    title: "Static HTML page",
+    description:
+      "One index.html served as a static asset. Add more files in the editor.",
+  },
+  {
+    kind: "upload",
+    icon: <UploadSimpleIcon size={28} />,
+    title: "Upload static files",
+    description:
+      "Drop a folder of HTML, CSS, JS and images, such as a built single-page app.",
+  },
 ];
 
 export function NewWorkerPage() {
@@ -57,14 +109,20 @@ export function NewWorkerPage() {
     <>
       <PageHeader
         above={
-          <Button variant="ghost" size="sm" icon={ArrowLeftIcon} onClick={() => navigate("/workers")}>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={ArrowLeftIcon}
+            onClick={() => navigate("/workers")}
+          >
             Workers
           </Button>
         }
         title="Create a Worker"
         description={
           <>
-            Start from a template or upload files. To deploy a Wrangler project from your machine, point Wrangler at this Homeflare (see{" "}
+            Start from a template or upload files. To deploy a Wrangler project
+            from your machine, point Wrangler at this Homeflare (see{" "}
             <a className="text-kumo-link hover:underline" href="/workers">
               Workers
             </a>
@@ -86,9 +144,21 @@ export function NewWorkerPage() {
           </button>
         ))}
       </div>
-      {kind === "git" && <ImportForm onCreated={(name) => navigate(`/workers/${name}?tab=builds`)} />}
+      {kind === "git" && (
+        <ImportForm
+          onCreated={(name) => navigate(`/workers/${name}?tab=builds`)}
+        />
+      )}
       {kind && kind !== "git" && (
-        <CreateForm key={kind} kind={kind} onCreated={(name) => navigate(`/workers/${name}?tab=${kind === "upload" ? "overview" : "editor"}`)} />
+        <CreateForm
+          key={kind}
+          kind={kind}
+          onCreated={(name) =>
+            navigate(
+              `/workers/${name}?tab=${kind === "upload" ? "overview" : "editor"}`,
+            )
+          }
+        />
       )}
     </>
   );
@@ -107,7 +177,17 @@ function useNameCheck(name: string) {
         : undefined;
 }
 
-function NameInput({ name, setName, error, description = "Also its subdomain." }: { name: string; setName: (n: string) => void; error?: string; description?: string }) {
+function NameInput({
+  name,
+  setName,
+  error,
+  description = "Also its subdomain.",
+}: {
+  name: string;
+  setName: (n: string) => void;
+  error?: string;
+  description?: string;
+}) {
   return (
     <Input
       className="w-full max-w-md font-mono"
@@ -131,7 +211,12 @@ function ImportForm({ onCreated }: { onCreated: (name: string) => void }) {
     setBusy(true);
     try {
       const res = await api.putGit(name, { ...input, build: true });
-      for (const m of res.messages) toasts.add({ title: "Connected", description: m.message, variant: "warning" });
+      for (const m of res.messages)
+        toasts.add({
+          title: "Connected",
+          description: m.message,
+          variant: "warning",
+        });
       onCreated(name);
     } catch (e) {
       notifyError(e, "Couldn't connect the repository");
@@ -142,7 +227,20 @@ function ImportForm({ onCreated }: { onCreated: (name: string) => void }) {
   return (
     <LayerCard className="mt-4">
       <LayerCard.Primary>
-        <GitForm submitLabel="Connect and deploy" busy={busy} onSubmit={submit}>
+        <GitForm
+          submitLabel="Connect and deploy"
+          busy={busy}
+          onSubmit={submit}
+          onRepoPicked={(r) => {
+            // Like Cloudflare, name the Worker after the repository unless it has a name.
+            const suggested = (r.full_name.split("/").pop() ?? "")
+              .toLowerCase()
+              .replace(/[^a-z0-9-]+/g, "-")
+              .replace(/^-+|-+$/g, "")
+              .slice(0, 45);
+            setName((n) => n || suggested);
+          }}
+        >
           <NameInput
             name={name}
             setName={setName}
@@ -155,27 +253,51 @@ function ImportForm({ onCreated }: { onCreated: (name: string) => void }) {
   );
 }
 
-function CreateForm({ kind, onCreated }: { kind: Kind; onCreated: (name: string) => void }) {
+function CreateForm({
+  kind,
+  onCreated,
+}: {
+  kind: Kind;
+  onCreated: (name: string) => void;
+}) {
   const [name, setName] = useState("");
   const [spa, setSpa] = useState(true);
   const [picked, setPicked] = useState<Picked[]>([]);
   const [busy, setBusy] = useState(false);
 
   const nameError = useNameCheck(name);
-  const ready = name && !nameError && (kind !== "upload" || picked.some((p) => p.path === "index.html" || p.path.endsWith(".html")));
+  const ready =
+    name &&
+    !nameError &&
+    (kind !== "upload" ||
+      picked.some((p) => p.path === "index.html" || p.path.endsWith(".html")));
 
   const create = async () => {
     setBusy(true);
     try {
       const files: Record<string, FileChange> = {};
       if (kind === "hello") {
-        files["wrangler.json"] = { content: wranglerJSON(name, { main: "src/index.js", observability: { enabled: true } }) };
+        files["wrangler.json"] = {
+          content: wranglerJSON(name, {
+            main: "src/index.js",
+            observability: { enabled: true },
+          }),
+        };
         files["src/index.js"] = { content: helloWorld };
       } else {
-        const assets = { directory: "./public", not_found_handling: kind === "upload" && spa ? "single-page-application" : "404-page" };
+        const assets = {
+          directory: "./public",
+          not_found_handling:
+            kind === "upload" && spa ? "single-page-application" : "404-page",
+        };
         files["wrangler.json"] = { content: wranglerJSON(name, { assets }) };
-        if (kind === "html") files["public/index.html"] = { content: htmlPage(name) };
-        for (const p of picked) files[`public/${p.path}`] = { content: await base64(p.file), encoding: "base64" };
+        if (kind === "html")
+          files["public/index.html"] = { content: htmlPage(name) };
+        for (const p of picked)
+          files[`public/${p.path}`] = {
+            content: await base64(p.file),
+            encoding: "base64",
+          };
       }
       await api.putSource(name, files, { fresh: true, source: "dashboard" });
       onCreated(name);
@@ -199,28 +321,54 @@ function CreateForm({ kind, onCreated }: { kind: Kind; onCreated: (name: string)
               onCheckedChange={(v) => setSpa(Boolean(v))}
             />
             {picked.length > 0 && !ready && name && !nameError && (
-              <Banner variant="default">Add an index.html, or any .html file, so the site has a page to serve.</Banner>
+              <Banner variant="default">
+                Add an index.html, or any .html file, so the site has a page to
+                serve.
+              </Banner>
             )}
           </>
         )}
         <div className="flex items-center gap-3">
-          <Button variant="primary" icon={CodeIcon} disabled={!ready} loading={busy} onClick={create}>
+          <Button
+            variant="primary"
+            icon={CodeIcon}
+            disabled={!ready}
+            loading={busy}
+            onClick={create}
+          >
             Deploy
           </Button>
-          {kind !== "upload" && <Text variant="secondary">It opens in the Editor once it's running.</Text>}
+          {kind !== "upload" && (
+            <Text variant="secondary">
+              It opens in the Editor once it's running.
+            </Text>
+          )}
         </div>
       </LayerCard.Primary>
     </LayerCard>
   );
 }
 
-function DropZone({ picked, onPick }: { picked: Picked[]; onPick: (p: Picked[]) => void }) {
+function DropZone({
+  picked,
+  onPick,
+}: {
+  picked: Picked[];
+  onPick: (p: Picked[]) => void;
+}) {
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const total = picked.reduce((n, p) => n + p.file.size, 0);
 
-  const take = (list: Picked[]) => onPick(stripCommonFolder(list.filter((p) => !/(^|\/)(\.git|node_modules|\.DS_Store)(\/|$)/.test(p.path))));
+  const take = (list: Picked[]) =>
+    onPick(
+      stripCommonFolder(
+        list.filter(
+          (p) => !/(^|\/)(\.git|node_modules|\.DS_Store)(\/|$)/.test(p.path),
+        ),
+      ),
+    );
 
   return (
     <div
@@ -252,9 +400,26 @@ function DropZone({ picked, onPick }: { picked: Picked[]; onPick: (p: Picked[]) 
         hidden
         multiple
         {...({ webkitdirectory: "" } as Record<string, string>)}
-        onChange={(e) => take([...(e.target.files ?? [])].map((f) => ({ path: f.webkitRelativePath || f.name, file: f })))}
+        onChange={(e) =>
+          take(
+            [...(e.target.files ?? [])].map((f) => ({
+              path: f.webkitRelativePath || f.name,
+              file: f,
+            })),
+          )
+        }
       />
-      <input ref={files} type="file" hidden multiple onChange={(e) => take([...(e.target.files ?? [])].map((f) => ({ path: f.name, file: f })))} />
+      <input
+        ref={files}
+        type="file"
+        hidden
+        multiple
+        onChange={(e) =>
+          take(
+            [...(e.target.files ?? [])].map((f) => ({ path: f.name, file: f })),
+          )
+        }
+      />
       {picked.length > 0 && (
         <div className="mx-auto mt-4 max-w-md text-left">
           <p className="text-sm font-medium">
@@ -283,17 +448,27 @@ function stripCommonFolder(list: Picked[]): Picked[] {
 }
 
 async function droppedFiles(dt: DataTransfer): Promise<Picked[]> {
-  const entries = [...dt.items].map((i) => i.webkitGetAsEntry()).filter((e): e is FileSystemEntry => !!e);
-  if (!entries.length) return [...dt.files].map((f) => ({ path: f.name, file: f }));
+  const entries = [...dt.items]
+    .map((i) => i.webkitGetAsEntry())
+    .filter((e): e is FileSystemEntry => !!e);
+  if (!entries.length)
+    return [...dt.files].map((f) => ({ path: f.name, file: f }));
   const out: Picked[] = [];
-  const walk = async (entry: FileSystemEntry, prefix: string): Promise<void> => {
+  const walk = async (
+    entry: FileSystemEntry,
+    prefix: string,
+  ): Promise<void> => {
     if (entry.isFile) {
-      const file = await new Promise<File>((ok, fail) => (entry as FileSystemFileEntry).file(ok, fail));
+      const file = await new Promise<File>((ok, fail) =>
+        (entry as FileSystemFileEntry).file(ok, fail),
+      );
       out.push({ path: prefix + entry.name, file });
     } else if (entry.isDirectory) {
       const reader = (entry as FileSystemDirectoryEntry).createReader();
       for (;;) {
-        const batch = await new Promise<FileSystemEntry[]>((ok, fail) => reader.readEntries(ok, fail));
+        const batch = await new Promise<FileSystemEntry[]>((ok, fail) =>
+          reader.readEntries(ok, fail),
+        );
         if (!batch.length) break;
         for (const e of batch) await walk(e, prefix + entry.name + "/");
       }
@@ -306,6 +481,7 @@ async function droppedFiles(dt: DataTransfer): Promise<Picked[]> {
 async function base64(file: File): Promise<string> {
   const buf = new Uint8Array(await file.arrayBuffer());
   let s = "";
-  for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  for (let i = 0; i < buf.length; i += 0x8000)
+    s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
   return btoa(s);
 }

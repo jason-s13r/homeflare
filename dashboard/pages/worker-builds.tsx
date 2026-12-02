@@ -103,6 +103,7 @@ export function BuildsTab({ app, onDeployed }: { app: App; onDeployed: () => voi
         >
           <div className="p-4">
             <GitForm
+              app={app.name}
               initial={cfg}
               busy={busy}
               submitLabel={cfg ? "Save" : "Connect and build"}

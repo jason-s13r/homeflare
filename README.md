@@ -98,6 +98,7 @@ Setup creates your user (username + password for the Dashboard) and an admin API
 - **R2 object storage**: browse a bucket by folder, upload, download and delete objects.
 - **Durable Objects**: each Worker's classes and their stored instances.
 - **Fleet storage**: the storage settings (RustFS or a bucket, the layout, the backup target) and a read-only browser over each Worker's fleet files.
+- **Git accounts**: GitHub, Forgejo/Gitea and GitLab accounts to pick repositories from when connecting a Worker to git.
 - **API Tokens**: create scoped tokens, see when they were last used, revoke them.
 
 It works on phones too: the sidebar becomes a drawer behind the menu button. The Dashboard signs in with a session cookie and uses the same API as everything else.
@@ -149,7 +150,7 @@ Wrangler deploys are stored as builds like any other upload, so they show up in 
 
 ### From git
 
-Connect a repository from Create → Import a repository, or a Worker's Builds tab. Pushes to the branch then build and deploy the Worker, much like Cloudflare's Workers Builds:
+Connect a repository from Create → Import a repository, or a Worker's Builds tab. Pick it from a connected git account, or paste any https clone URL; the production branch is chosen from the repository's branches (its default branch to start with). Pushes to that branch then build and deploy the Worker, much like Cloudflare's Workers Builds:
 
 1. The repository is cloned at the pushed commit (shallow) and, from the root directory you set, dependencies are installed with whatever the lockfile says: npm, pnpm, yarn or bun.
 2. The build command runs, if there is one.
@@ -161,7 +162,12 @@ Homeflare finds new commits two ways:
 - **Polling** (on by default): every 2 minutes it reads the branch's head over https. This needs nothing on the git host and works for repositories Homeflare can reach but which can't reach Homeflare.
 - **A push webhook**: the Builds tab shows a URL and secret for GitHub, Forgejo, Gitea or GitLab. A git host on your network can send it to `api.<HOMEFLARE_DOMAIN>`. For github.com and other hosts on the internet, switch on **Receive webhooks from the internet** under the webhook details and pick a hostname (one level below your zone, like `homeflare-hooks.example.com`, so Universal SSL covers it). Homeflare publishes it through the Cloudflare Tunnel with a DNS record, and Caddy passes only `POST /homeflare/v1/apps/<app>/git/webhook` on to the platform; everything else there is a 404, so the API and Dashboard stay private. Switching it off removes the record and the route. It needs `TUNNEL_TOKEN` and `CF_API_TOKEN`.
 
-Private repositories need an access token with read access (a fine-grained GitHub token with Contents: read, or a Forgejo token with repository read). Give `user:token` if the host wants a specific username.
+**Git accounts** (in the sidebar, or Connect account right in the form) list your repositories, private ones included, so you can search and pick rather than paste URLs. Builds clone with the account's token. Each takes an access token:
+- GitHub: a fine-grained token for the repositories you want (or all), with Contents: Read-only.
+- Forgejo or Gitea: your server's address and a token with `read:repository` and `read:user`.
+- GitLab (gitlab.com or your own): a token with `read_api` and `read_repository`.
+
+A private repository outside your accounts can still use a token of its own in the repository settings (`user:token` if the host wants a specific username).
 
 Each build runs in its own `homeflare-builder` container (Node 24, git, corepack, and a compiler for native modules), started by the platform as a transient `homeflare-build-<id>` unit on the `homeflare` network. Package caches are kept in the `homeflare-build-cache` volume. Settings in `homeflare.env`: `HOMEFLARE_BUILD_POLL` (or `off`), `HOMEFLARE_BUILD_TIMEOUT` (default 20m), `HOMEFLARE_BUILD_MEMORY`, and `HOMEFLARE_BUILDS=off`.
 
