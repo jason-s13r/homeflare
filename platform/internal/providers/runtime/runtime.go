@@ -112,3 +112,25 @@ type KV interface {
 	KVPut(ctx context.Context, app, namespace string, puts []KVPut) error
 	KVDelete(ctx context.Context, app, namespace string, keys ...string) error
 }
+
+// Check is one line of a runtime health check.
+type Check struct {
+	Check   string `json:"check"`
+	Verdict string `json:"verdict"` // ok | warn | fail | skip
+	Detail  string `json:"detail,omitempty"`
+}
+
+// Node is one runtime node in an app's fleet.
+type Node struct {
+	ID      string            `json:"id"`
+	Address string            `json:"address,omitempty"`
+	Live    bool              `json:"live"`
+	Verdict string            `json:"verdict"`
+	Detail  string            `json:"detail,omitempty"`
+	Stats   map[string]string `json:"stats,omitempty"` // owned_cells, rss_bytes, cpu_percent, ...
+}
+
+// Diagnoser checks an app's fleet: storage, leases and each node. Optional.
+type Diagnoser interface {
+	Diagnose(ctx context.Context, app string) ([]Check, []Node, error)
+}

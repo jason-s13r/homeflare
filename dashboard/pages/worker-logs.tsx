@@ -102,7 +102,7 @@ export function LogsTab({ app }: { app: App }) {
       }
     >
       <form onSubmit={submit} className="flex flex-wrap items-center gap-2 border-b border-kumo-line px-4 py-3">
-        <div className="min-w-64 flex-1">
+        <div className="min-w-full flex-1 sm:min-w-64">
           <Input
             className="w-full"
             aria-label="Search logs"
@@ -221,20 +221,20 @@ function EventRow({ ev, open, onToggle }: { ev: LogEvent; open: boolean; onToggl
       type="button"
       onClick={onToggle}
       aria-expanded={open}
-      className="grid w-full grid-cols-[1rem_9.5rem_5.5rem_1fr_auto] items-start gap-3 px-4 py-2.5 text-left text-sm hover:bg-kumo-tint"
+      className="grid w-full grid-cols-[1rem_auto_1fr] items-start gap-x-3 gap-y-1 px-4 py-2.5 text-left text-sm hover:bg-kumo-tint md:grid-cols-[1rem_9.5rem_5.5rem_1fr_auto]"
     >
       <span className="pt-0.5 text-kumo-subtle">{open ? <CaretDownIcon /> : <CaretRightIcon />}</span>
       <span className="font-mono text-xs text-kumo-subtle tabular-nums leading-5">{time(ev.timestamp)}</span>
-      <span>
+      <span className="justify-self-end md:justify-self-start">
         <StatusBadge ev={ev} />
       </span>
-      <span className="min-w-0">
+      <span className="col-span-2 col-start-2 min-w-0 md:col-span-1 md:col-start-auto">
         <span className="block">{summary(ev)}</span>
         {first && !open && (
           <span className={`block truncate font-mono text-xs ${ev.exceptions.length ? "text-kumo-danger" : "text-kumo-subtle"}`}>{first}</span>
         )}
       </span>
-      <span className="flex items-center gap-2 whitespace-nowrap text-xs text-kumo-subtle tabular-nums">
+      <span className="col-span-2 col-start-2 flex items-center gap-2 whitespace-nowrap text-xs text-kumo-subtle tabular-nums md:col-span-1 md:col-start-auto">
         {ev.logs.length > 0 && (
           <span>
             {ev.logs.length} log{ev.logs.length === 1 ? "" : "s"}
@@ -256,7 +256,7 @@ const levelClass: Record<string, string> = {
 
 function EventDetail({ ev }: { ev: LogEvent }) {
   return (
-    <div className="bg-kumo-tint px-4 py-3 pl-11 text-sm">
+    <div className="bg-kumo-tint px-4 py-3 text-sm md:pl-11">
       {ev.exceptions.map((x, i) => (
         <pre key={i} className="mb-3 whitespace-pre-wrap rounded-md border border-kumo-danger/40 bg-kumo-base p-3 font-mono text-xs text-kumo-danger">
           {x.name}: {x.message}
@@ -275,7 +275,7 @@ function EventDetail({ ev }: { ev: LogEvent }) {
       ) : (
         <p className="mb-3 text-kumo-subtle">No console output.</p>
       )}
-      <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 text-xs">
+      <dl className="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-1 text-xs md:grid-cols-[8rem_1fr]">
         {ev.request && (
           <>
             <dt className="text-kumo-subtle">URL</dt>

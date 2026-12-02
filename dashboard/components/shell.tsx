@@ -1,10 +1,26 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useLocation } from "wouter";
-import { Button, Sidebar } from "@cloudflare/kumo";
-import { CodeIcon, CubeIcon, DatabaseIcon, KeyIcon, PackageIcon, SignOutIcon } from "@phosphor-icons/react";
+import { Button, Sidebar, useSidebar } from "@cloudflare/kumo";
+import { ListIcon, CodeIcon, CubeIcon, DatabaseIcon, KeyIcon, PackageIcon, SignOutIcon } from "@phosphor-icons/react";
 import { api, type User } from "../api";
 import { notifyError } from "../lib";
 import { Logo } from "./logo";
+
+// On small screens the sidebar is a drawer; this bar opens it.
+function MobileBar() {
+  const { isMobile, toggleSidebar, setOpenMobile } = useSidebar();
+  const [location] = useLocation();
+  // Close the drawer after navigating.
+  useEffect(() => setOpenMobile(false), [location, setOpenMobile]);
+  if (!isMobile) return null;
+  return (
+    <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-kumo-line bg-kumo-base px-2 py-2">
+      <Button variant="ghost" shape="square" icon={ListIcon} aria-label="Open navigation" onClick={toggleSidebar} />
+      <Logo size={20} />
+      <span className="font-semibold text-kumo-default">Homeflare</span>
+    </div>
+  );
+}
 
 export function Shell(props: { user: User; domain: string; onLogout: () => void; children: ReactNode }) {
   const [location, navigate] = useLocation();
@@ -71,7 +87,8 @@ export function Shell(props: { user: User; domain: string; onLogout: () => void;
         </Sidebar.Footer>
       </Sidebar>
       <main className="min-h-0 flex-1 overflow-y-auto bg-kumo-canvas">
-        <div className="mx-auto max-w-6xl px-6 py-8">{props.children}</div>
+        <MobileBar />
+        <div className="mx-auto max-w-6xl px-4 py-6 md:px-6 md:py-8">{props.children}</div>
       </main>
     </Sidebar.Provider>
   );
