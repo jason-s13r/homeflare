@@ -169,7 +169,7 @@ export function ServicesPage() {
         Something on this machine is at{" "}
         <code>host.containers.internal:PORT</code> (Caddy runs in a container).
         Containers on the <code>homeflare</code> network can be reached by
-        container name.
+        container name, or a pod by its name, without publishing a port.
       </p>
       {editing && data.data && (
         <ServiceDialog
@@ -387,10 +387,13 @@ function Candidates({
               {d.containers.map((c) => (
                 <li key={c.id} className="px-3 py-2">
                   <div className="flex items-center gap-2 text-sm">
-                    <span className="shrink-0 whitespace-nowrap font-medium">{c.name}</span>
+                    <span className="shrink-0 whitespace-nowrap font-medium">
+                      {c.name}
+                    </span>
                     {c.state !== "running" && (
                       <Badge variant="secondary">{c.state}</Badge>
                     )}
+                    {c.pod && <Badge variant="outline">pod {c.pod}</Badge>}
                     <span className="truncate font-mono text-xs text-kumo-subtle">
                       {c.unit ?? c.image}
                     </span>
@@ -419,7 +422,11 @@ function Candidates({
                         </button>
                       ) : (
                         <span className="text-xs text-kumo-subtle">
-                          No ports published, and not on the homeflare network.
+                          Nothing Caddy can reach: publish a port (
+                          <code>PublishPort=</code> in its{" "}
+                          {c.pod ? ".pod" : ".container"} file) or add{" "}
+                          <code>Network=homeflare</code>
+                          {c.pod ? " to the pod" : ""}.
                         </span>
                       ))}
                     {c.addresses.map((a) => (

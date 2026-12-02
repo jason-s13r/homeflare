@@ -118,6 +118,8 @@ export type Candidates = {
     image: string;
     state: string;
     unit?: string;
+    pod?: string;
+    pod_ports?: boolean;
     networks: string[];
     addresses: { upstream: string; note: string; used_by?: string }[];
   }[];
