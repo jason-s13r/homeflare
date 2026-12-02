@@ -11,7 +11,10 @@ const levelSets: Record<string, string[]> = { error: ["error"], warn: ["warn", "
 const PAGE = 50;
 const MAX_LIVE = 500;
 
-export function LogsTab({ app }: { app: App }) {
+// LogsTab shows one Worker's logs, or every Worker's without app.
+export function LogsTab({ app, apps }: { app?: App; apps?: string[] }) {
+  const [worker, setWorker] = useState("all");
+  const name = app?.name ?? "";
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [outcome, setOutcome] = useState("all");
@@ -24,6 +27,7 @@ export function LogsTab({ app }: { app: App }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
 
   const filter: LogFilter = {
+    apps: !app && worker !== "all" ? worker : undefined,
     q: search || undefined,
     outcome: outcome === "all" ? undefined : outcome,
     level: level === "all" ? undefined : levelSets[level].join(","),
@@ -35,7 +39,7 @@ export function LogsTab({ app }: { app: App }) {
       setLoading(true);
       setError(undefined);
       try {
-        const page = await api.logs(app.name, { ...filter, before, limit: PAGE });
+        const page = await api.logs(name, { ...filter, before, limit: PAGE });
         setEvents((prev) => (before ? [...prev, ...page] : page));
         setMore(page.length === PAGE);
       } catch (e) {
@@ -45,7 +49,7 @@ export function LogsTab({ app }: { app: App }) {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [app.name, key],
+    [name, key],
   );
 
   useEffect(() => {
@@ -59,7 +63,7 @@ export function LogsTab({ app }: { app: App }) {
   }, [events]);
   useEffect(() => {
     if (!live) return;
-    const src = new EventSource(api.liveLogsURL(app.name, filter));
+    const src = new EventSource(api.liveLogsURL(name, filter));
     src.onmessage = (m) => {
       const ev = JSON.parse(m.data) as LogEvent;
       if (seen.current.has(ev.id)) return;
@@ -74,7 +78,7 @@ export function LogsTab({ app }: { app: App }) {
     };
     return () => src.close();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live, app.name, key]);
+  }, [live, name, key]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -91,7 +95,11 @@ export function LogsTab({ app }: { app: App }) {
   return (
     <Section
       title="Logs"
-      description="Requests, cron runs and alarms, with their console output and exceptions. The same events stream to wrangler tail."
+      description={
+        app
+          ? "Requests, cron runs and alarms, with their console output and exceptions. The same events stream to wrangler tail."
+          : "Every Worker's requests, cron runs and alarms, newest first."
+      }
       actions={
         <div className="flex items-center gap-3">
           <Switch label="Live" checked={live} onCheckedChange={setLive} />
@@ -113,6 +121,15 @@ export function LogsTab({ app }: { app: App }) {
           />
         </div>
         <Button type="submit" variant="secondary" shape="square" icon={MagnifyingGlassIcon} aria-label="Search" />
+        {!app && apps && (
+          <Select
+            aria-label="Worker"
+            className="w-44"
+            items={{ all: "All Workers", ...Object.fromEntries(apps.map((a) => [a, a])) }}
+            value={worker}
+            onValueChange={(v) => setWorker(String(v))}
+          />
+        )}
         <Select
           aria-label="Outcome"
           className="w-40"
@@ -150,7 +167,7 @@ export function LogsTab({ app }: { app: App }) {
         <div className="divide-y divide-kumo-line">
           {events.map((ev) => (
             <Fragment key={ev.id}>
-              <EventRow ev={ev} open={open.has(ev.id)} onToggle={() => toggle(ev.id)} />
+              <EventRow ev={ev} showApp={!app} open={open.has(ev.id)} onToggle={() => toggle(ev.id)} />
               {open.has(ev.id) && <EventDetail ev={ev} />}
             </Fragment>
           ))}
@@ -213,7 +230,7 @@ function summary(ev: LogEvent) {
   return <>{ev.type}</>;
 }
 
-function EventRow({ ev, open, onToggle }: { ev: LogEvent; open: boolean; onToggle: () => void }) {
+function EventRow({ ev, open, onToggle, showApp }: { ev: LogEvent; open: boolean; onToggle: () => void; showApp?: boolean }) {
   const errors = ev.logs.filter((l) => l.level === "error").length + ev.exceptions.length;
   const first = ev.exceptions[0] ? `${ev.exceptions[0].name}: ${ev.exceptions[0].message}` : ev.logs[0]?.message;
   return (
@@ -229,7 +246,10 @@ function EventRow({ ev, open, onToggle }: { ev: LogEvent; open: boolean; onToggl
         <StatusBadge ev={ev} />
       </span>
       <span className="col-span-2 col-start-2 min-w-0 md:col-span-1 md:col-start-auto">
-        <span className="block">{summary(ev)}</span>
+        <span className="block">
+          {showApp && <span className="mr-2 rounded bg-kumo-tint px-1.5 py-0.5 font-mono text-xs">{ev.app}</span>}
+          {summary(ev)}
+        </span>
         {first && !open && (
           <span className={`block truncate font-mono text-xs ${ev.exceptions.length ? "text-kumo-danger" : "text-kumo-subtle"}`}>{first}</span>
         )}

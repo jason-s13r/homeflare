@@ -297,7 +297,7 @@ func (s *Service) flushLocked(all bool) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Timestamp < out[j].Timestamp })
 	for _, ev := range out {
 		for sub := range s.subs {
-			if sub.app == ev.App && sub.filter.Match(ev) && sub.filter.sample() {
+			if (sub.app == "" || sub.app == ev.App) && sub.filter.Match(ev) && sub.filter.sample() {
 				select {
 				case sub.ch <- ev:
 				default: // a slow reader loses events rather than stalling ingest
@@ -422,6 +422,26 @@ func (s *Service) Query(app string, f Filter, before int64, limit int) ([]Event,
 	return out, nil
 }
 
+// QueryAll is Query across apps, merged newest first.
+func (s *Service) QueryAll(apps []string, f Filter, before int64, limit int) ([]Event, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 100
+	}
+	out := []Event{}
+	for _, app := range apps {
+		evs, err := s.Query(app, f, before, limit)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, evs...)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Timestamp > out[j].Timestamp })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
 func readDay(path string) ([]Event, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -442,7 +462,8 @@ func readDay(path string) ([]Event, error) {
 	return evs, sc.Err()
 }
 
-// Subscribe streams app's new events that match f until cancel is called.
+// Subscribe streams app's new events that match f until cancel is called;
+// app "" streams every app's.
 func (s *Service) Subscribe(app string, f Filter) (<-chan Event, func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

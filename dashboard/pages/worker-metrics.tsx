@@ -69,9 +69,10 @@ function ChartCard(props: { title: string; legend?: React.ReactNode; children: R
   );
 }
 
-export function MetricsTab({ app }: { app: App }) {
+// MetricsTab charts one Worker, or every Worker without app.
+export function MetricsTab({ app, children }: { app?: App; children?: (m: Metrics, range: string) => React.ReactNode }) {
   const [range, setRange] = useState("24h");
-  const { data: m, error, loading } = useMetrics(app.name, range);
+  const { data: m, error, loading } = useMetrics(app?.name ?? "", range);
   const dark = useDarkMode();
   const sc = statusColors(dark);
   const sum = (k: keyof Metrics["buckets"][number]) => (m?.buckets ?? []).reduce((a, b) => a + (b[k] as number), 0);
@@ -94,7 +95,7 @@ export function MetricsTab({ app }: { app: App }) {
     <>
       <div className="mb-4 flex items-center justify-between gap-3">
         <Select aria-label="Time range" className="w-44" items={ranges} value={range} onValueChange={(v) => setRange(String(v))} />
-        <span className="text-xs text-kumo-subtle">From the Worker's logs</span>
+        <span className="text-xs text-kumo-subtle">{app ? "From the Worker's logs" : "From every Worker's logs"}</span>
       </div>
       {error && <Banner variant="error">{error.message}</Banner>}
       {m && <Tiles m={m} />}
@@ -145,6 +146,7 @@ export function MetricsTab({ app }: { app: App }) {
           ariaDescription="Invocations that threw, over time"
         />
       </ChartCard>
+      {m && children?.(m, range)}
     </>
   );
 }

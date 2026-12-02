@@ -18,6 +18,38 @@ func registerLogs(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/logs", d.Require(auth.WorkersScriptsRead, h.queryLogs))
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/logs/live", d.Require(auth.WorkersScriptsRead, h.liveLogs))
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/metrics", d.Require(auth.WorkersScriptsRead, h.metrics))
+	// Across Workers: every app, or ?apps=a,b.
+	mux.HandleFunc("GET "+prefix+"/logs", d.Require(auth.WorkersScriptsRead, h.queryLogs))
+	mux.HandleFunc("GET "+prefix+"/logs/live", d.Require(auth.WorkersScriptsRead, h.liveLogs))
+	mux.HandleFunc("GET "+prefix+"/metrics", d.Require(auth.WorkersScriptsRead, h.metrics))
+}
+
+// logsApps is the apps a request covers: the {app} in its path, or every
+// app (narrowed by ?apps=a,b) on the Homeflare-wide routes.
+func (h *handlers) logsApps(w http.ResponseWriter, r *http.Request) ([]string, bool) {
+	if r.PathValue("app") != "" {
+		app, ok := h.logsApp(w, r)
+		return []string{app}, ok
+	}
+	if h.d.Telemetry == nil {
+		api.Fail(w, http.StatusNotImplemented, api.CodeUnsupported, "logs aren't configured on this platform")
+		return nil, false
+	}
+	want := map[string]bool{}
+	for _, a := range strings.Split(r.URL.Query().Get("apps"), ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			want[a] = true
+		}
+	}
+	var out []string
+	h.d.Store.View(func(st store.State) {
+		for _, a := range st.Apps {
+			if len(want) == 0 || want[a.Name] {
+				out = append(out, a.Name)
+			}
+		}
+	})
+	return out, true
 }
 
 // logFilter reads ?q=&outcome=a,b&level=a,b&type=a,b&method=GET.
@@ -55,13 +87,13 @@ func (h *handlers) logsApp(w http.ResponseWriter, r *http.Request) (string, bool
 // queryLogs lists stored events, newest first. Page with ?before=<timestamp of
 // the last event>.
 func (h *handlers) queryLogs(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	app, ok := h.logsApp(w, r)
+	apps, ok := h.logsApps(w, r)
 	if !ok {
 		return
 	}
 	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	events, err := h.d.Telemetry.Query(app, logFilter(r), before, limit)
+	events, err := h.d.Telemetry.QueryAll(apps, logFilter(r), before, limit)
 	if err != nil {
 		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
 		return
@@ -71,9 +103,17 @@ func (h *handlers) queryLogs(w http.ResponseWriter, r *http.Request, _ auth.Prin
 
 // liveLogs streams new events as Server-Sent Events, one JSON event each.
 func (h *handlers) liveLogs(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	app, ok := h.logsApp(w, r)
+	apps, ok := h.logsApps(w, r)
 	if !ok {
 		return
+	}
+	app, only := "", map[string]bool{}
+	if r.PathValue("app") != "" {
+		app = apps[0]
+	} else if r.URL.Query().Get("apps") != "" {
+		for _, a := range apps {
+			only[a] = true
+		}
 	}
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Time{})
@@ -95,6 +135,9 @@ func (h *handlers) liveLogs(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		case ev, ok := <-events:
 			if !ok {
 				return
+			}
+			if len(only) > 0 && !only[ev.App] {
+				continue
 			}
 			b, _ := json.Marshal(ev)
 			if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
@@ -118,7 +161,7 @@ var metricRanges = map[string][2]time.Duration{
 
 // metrics: GET /apps/{app}/metrics?range=1h|24h|7d
 func (h *handlers) metrics(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	app, ok := h.logsApp(w, r)
+	apps, ok := h.logsApps(w, r)
 	if !ok {
 		return
 	}
@@ -126,7 +169,13 @@ func (h *handlers) metrics(w http.ResponseWriter, r *http.Request, _ auth.Princi
 	if !ok {
 		rg = metricRanges["24h"]
 	}
-	m, err := h.d.Telemetry.Metrics(app, rg[0], rg[1])
+	m, err := h.d.Telemetry.MetricsAll(apps, rg[0], rg[1])
+	if r.PathValue("app") == "" && m.Apps == nil {
+		m.Apps = map[string]telemetry.Totals{}
+		for _, a := range apps { // one app: its totals are the breakdown
+			m.Apps[a] = m.Totals
+		}
+	}
 	if err != nil {
 		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
 		return

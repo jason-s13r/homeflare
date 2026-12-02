@@ -12,13 +12,23 @@ import { TokensPage } from "./pages/tokens";
 import { GitAccountsPage } from "./pages/git-accounts";
 import { S3BucketPage, S3Page } from "./pages/s3";
 import { ServicesPage } from "./pages/services";
+import { HomePage } from "./pages/home";
+import {
+  AllBuildsPage,
+  AllLogsPage,
+  AnalyticsPage,
+} from "./pages/observability";
 import { RoutesPage } from "./pages/routes";
 import { D1DatabasePage, D1Page } from "./pages/d1";
 import { R2BucketPage, R2Page } from "./pages/r2";
 import { DurableObjectsPage } from "./pages/durable-objects";
 import { StoragePage } from "./pages/storage";
 
-type Gate = { kind: "loading" } | { kind: "setup" } | { kind: "login" } | { kind: "in"; user: User; domain: string };
+type Gate =
+  | { kind: "loading" }
+  | { kind: "setup" }
+  | { kind: "login" }
+  | { kind: "in"; user: User; domain: string };
 
 export function App() {
   const [gate, setGate] = useState<Gate>({ kind: "loading" });
@@ -30,7 +40,8 @@ export function App() {
       const s = await api.session();
       setGate({ kind: "in", user: s.user, domain: status.domain });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 403) return setGate({ kind: "login" });
+      if (e instanceof ApiError && e.status === 403)
+        return setGate({ kind: "login" });
       setGate({ kind: "login" });
     }
   };
@@ -51,27 +62,41 @@ export function App() {
       return <LoginPage onDone={check} />;
     case "in":
       return (
-        <Shell user={gate.user} domain={gate.domain} onLogout={() => setGate({ kind: "login" })}>
+        <Shell
+          user={gate.user}
+          domain={gate.domain}
+          onLogout={() => setGate({ kind: "login" })}
+        >
           <Switch>
+            <Route path="/" component={HomePage} />
+            <Route path="/logs" component={AllLogsPage} />
+            <Route path="/analytics" component={AnalyticsPage} />
+            <Route path="/builds" component={AllBuildsPage} />
             <Route path="/workers">
               <WorkersPage domain={gate.domain} />
             </Route>
             <Route path="/workers/new" component={NewWorkerPage} />
-            <Route path="/workers/:name">{(p) => <WorkerPage name={p.name} />}</Route>
+            <Route path="/workers/:name">
+              {(p) => <WorkerPage name={p.name} />}
+            </Route>
             <Route path="/d1" component={D1Page} />
             <Route path="/d1/:id">{(p) => <D1DatabasePage id={p.id} />}</Route>
             <Route path="/r2" component={R2Page} />
-            <Route path="/r2/:bucket">{(p) => <R2BucketPage bucket={p.bucket} />}</Route>
+            <Route path="/r2/:bucket">
+              {(p) => <R2BucketPage bucket={p.bucket} />}
+            </Route>
             <Route path="/durable-objects" component={DurableObjectsPage} />
             <Route path="/storage" component={StoragePage} />
             <Route path="/services" component={ServicesPage} />
             <Route path="/routes" component={RoutesPage} />
             <Route path="/s3" component={S3Page} />
-            <Route path="/s3/:bucket">{(p) => <S3BucketPage bucket={p.bucket} />}</Route>
+            <Route path="/s3/:bucket">
+              {(p) => <S3BucketPage bucket={p.bucket} />}
+            </Route>
             <Route path="/git-accounts" component={GitAccountsPage} />
             <Route path="/tokens" component={TokensPage} />
             <Route>
-              <Redirect to="/workers" />
+              <Redirect to="/" />
             </Route>
           </Switch>
         </Shell>
