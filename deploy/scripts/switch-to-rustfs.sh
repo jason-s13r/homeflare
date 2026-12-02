@@ -62,10 +62,8 @@ case "$old_endpoint" in
   "") old_provider=AWS ;;
   *) old_provider=Other ;;
 esac
-for app in "${apps[@]}"; do
-  from="$(old_location "$app")"; from="${from#s3://}"
-  to="homeflare-$app"
-  info "Copying $app: $from -> RustFS $to"
+# rclone with both stores configured: old: (the current bucket) and new: (RustFS).
+rclone_both() {
   podman run --rm --network homeflare \
     -e RCLONE_CONFIG_OLD_TYPE=s3 -e RCLONE_CONFIG_OLD_PROVIDER="$old_provider" \
     -e RCLONE_CONFIG_OLD_ENDPOINT="$old_endpoint" -e RCLONE_CONFIG_OLD_REGION="${old_region:-us-east-1}" \
@@ -73,7 +71,14 @@ for app in "${apps[@]}"; do
     -e RCLONE_CONFIG_NEW_TYPE=s3 -e RCLONE_CONFIG_NEW_PROVIDER=Other \
     -e RCLONE_CONFIG_NEW_ENDPOINT="$RUSTFS_ENDPOINT" -e RCLONE_CONFIG_NEW_REGION=us-east-1 -e RCLONE_CONFIG_NEW_FORCE_PATH_STYLE=true \
     -e RCLONE_CONFIG_NEW_ACCESS_KEY_ID="$(env_get RUSTFS_ACCESS_KEY)" -e RCLONE_CONFIG_NEW_SECRET_ACCESS_KEY="$(env_get RUSTFS_SECRET_KEY)" \
-    "$RCLONE_IMAGE" sh -c "rclone mkdir new:$to && rclone sync old:$from new:$to --checksum --transfers 8 --stats-one-line --stats 30s"
+    "$RCLONE_IMAGE" "$@"
+}
+for app in "${apps[@]}"; do
+  from="$(old_location "$app")"; from="${from#s3://}"
+  to="homeflare-$app"
+  info "Copying $app: $from -> RustFS $to"
+  rclone_both mkdir "new:$to"
+  rclone_both sync "old:$from" "new:$to" --checksum --transfers 8 --stats-one-line --stats 30s
 done
 
 # 4. Switch and start again
