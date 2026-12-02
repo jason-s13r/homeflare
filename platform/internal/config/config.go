@@ -17,8 +17,9 @@ type Config struct {
 	DataDir string
 	// Domain is the default Worker domain: apps are served at <app>.<Domain>.
 	Domain string
-	// Bucket is the fleet bucket base, e.g. s3://homeflare-fleet. Each app's
-	// fleet lives under <Bucket>/apps/<app>.
+	// Bucket is where app fleets live. A shared bucket (s3://homeflare-fleet)
+	// holds each app under apps/<app>; a bucket with {app} in it
+	// (s3://homeflare-{app}) gives each app its own bucket.
 	Bucket string
 	// CelldBin is the celld executable used for deploys and operator commands.
 	CelldBin string
@@ -82,7 +83,15 @@ func Load() (Config, error) {
 
 // AppBucket is the fleet location for one app.
 func (c Config) AppBucket(app string) string {
+	if c.BucketPerApp() {
+		return strings.ReplaceAll(c.Bucket, "{app}", app)
+	}
 	return c.Bucket + "/apps/" + app
+}
+
+// BucketPerApp reports whether each app has its own bucket.
+func (c Config) BucketPerApp() bool {
+	return strings.Contains(c.Bucket, "{app}")
 }
 
 // parseDays reads a duration that may use a d (days) suffix, like 7d.

@@ -5,7 +5,9 @@
 #     -> homeflare-runtime@.container
 # then started with: systemctl --user start homeflare-runtime@<app>
 #
-# Each app's state lives under <HOMEFLARE_BUCKET>/apps/<app>/ in the fleet bucket.
+# Each app's fleet bucket comes from its drop-in,
+# homeflare-runtime@<app>.container.d/10-homeflare.conf (HOMEFLARE_APP_BUCKET),
+# which the platform (or deploy-app.sh) writes.
 
 [Unit]
 Description=Homeflare runtime for %i
@@ -27,8 +29,8 @@ Volume=homeflare-runtime-%i:/var/lib/celld
 # taking up to CELLD_SHUTDOWN_TOTAL_MS (40s by default). Podman's default
 # 10s would SIGKILL it partway, so give it longer.
 StopTimeout=60
-# ${HOMEFLARE_BUCKET} is expanded by systemd from the [Service] EnvironmentFile.
-Exec=--bucket ${HOMEFLARE_BUCKET}/apps/%i --listen 0.0.0.0:8080 --internal-listen 0.0.0.0:8081 --advertise homeflare-runtime-%i:8081
+# systemd expands ${HOMEFLARE_APP_BUCKET} from the drop-in's [Service] Environment.
+Exec=--bucket ${HOMEFLARE_APP_BUCKET} --listen 0.0.0.0:8080 --internal-listen 0.0.0.0:8081 --advertise homeflare-runtime-%i:8081
 
 [Service]
 EnvironmentFile=%h/.config/homeflare/homeflare.env
