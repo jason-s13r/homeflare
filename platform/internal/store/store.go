@@ -59,6 +59,9 @@ type Hostname struct {
 	Status string `json:"status"`
 	Error  string `json:"error,omitempty"`
 	Note   string `json:"note,omitempty"`
+	// Warning is a problem Homeflare can't fix itself, such as a public name
+	// that Cloudflare's Universal SSL certificate won't cover.
+	Warning string `json:"warning,omitempty"`
 }
 
 // FindHostname returns a pointer into st.Hostnames, or nil.

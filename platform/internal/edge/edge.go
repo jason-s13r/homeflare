@@ -220,7 +220,7 @@ func splitPattern(p string) (host, path string) {
 
 // syncDNS creates/updates the hostname's record and returns it with status set.
 func (s *Service) syncDNS(ctx context.Context, h store.Hostname) store.Hostname {
-	h.Status, h.Error, h.Note = "active", "", ""
+	h.Status, h.Error, h.Note, h.Warning = "active", "", "", ""
 	if s.DNS == nil {
 		h.Note = "DNS isn't managed (no CF_API_TOKEN): point " + h.Name + " at Homeflare yourself."
 		return h
@@ -250,7 +250,30 @@ func (s *Service) syncDNS(ctx context.Context, h store.Hostname) store.Hostname 
 		return h
 	}
 	h.ZoneID, h.ZoneName, h.DNSRecordID = ref.ZoneID, ref.ZoneName, ref.ID
+	if rec.Proxied && levelsBelow(h.Name, ref.ZoneName) > 1 {
+		h.Warning = h.Name + " is more than one level below " + ref.ZoneName +
+			": Cloudflare's free Universal SSL certificate covers " + ref.ZoneName + " and *." + ref.ZoneName +
+			" only, so browsers will get a TLS error. Use a name like " + firstLabel(h.Name) + "." + ref.ZoneName +
+			", or add an Advanced Certificate for it in Cloudflare."
+	}
 	return h
+}
+
+// levelsBelow counts how many labels name has below zone ("a.b.example.com"
+// under "example.com" is 2). It returns 0 when name isn't in zone.
+func levelsBelow(name, zone string) int {
+	name, zone = strings.TrimSuffix(name, "."), strings.TrimSuffix(zone, ".")
+	if zone == "" || !strings.HasSuffix(name, "."+zone) {
+		return 0
+	}
+	return strings.Count(strings.TrimSuffix(name, "."+zone), ".") + 1
+}
+
+func firstLabel(name string) string {
+	if i := strings.Index(name, "."); i >= 0 {
+		return name[:i]
+	}
+	return name
 }
 
 // applyRoutes pushes all hostnames to the proxy and public ones to the tunnel.
@@ -310,7 +333,7 @@ func (s *Service) saveStatus(h store.Hostname) {
 	_ = s.Store.Update(func(st *store.State) error {
 		if x := st.FindHostname(h.Name); x != nil {
 			x.ZoneID, x.ZoneName, x.DNSRecordID = h.ZoneID, h.ZoneName, h.DNSRecordID
-			x.Status, x.Error, x.Note = h.Status, h.Error, h.Note
+			x.Status, x.Error, x.Note, x.Warning = h.Status, h.Error, h.Note, h.Warning
 		}
 		return nil
 	})

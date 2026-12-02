@@ -49,6 +49,12 @@ export function DomainsTab({ app, onChange }: { app: App; onChange: () => void }
                     <a href={`https://${d.name}`} target="_blank" rel="noreferrer" className="font-mono text-sm text-kumo-link hover:underline">
                       {d.name}
                     </a>
+                    {d.warning && (
+                      <div className="mt-1 flex max-w-md gap-1 text-xs text-kumo-warning">
+                        <WarningIcon className="mt-0.5 shrink-0" />
+                        <span>{d.warning}</span>
+                      </div>
+                    )}
                     {d.note && <div className="mt-1 max-w-md text-xs text-kumo-subtle">{d.note}</div>}
                   </Table.Cell>
                   <Table.Cell>
@@ -122,7 +128,7 @@ function AddDomain({ app, status, onDone }: { app: App; status: Status; onDone: 
       toasts.add({
         title: "Domain added",
         description: `${host} now serves ${app.name}.${note ? " " + note : ""}`,
-        variant: res.result.status === "error" ? "warning" : "success",
+        variant: res.result.status === "error" || res.result.warning ? "warning" : "success",
       });
       setOpen(false);
       setName("");
@@ -169,7 +175,7 @@ function AddDomain({ app, status, onDone }: { app: App; status: Status; onDone: 
               disabled={!status.edge.tunnel}
               description={
                 status.edge.tunnel
-                  ? "Served on the internet through the Cloudflare Tunnel."
+                  ? "Served on the internet through the Cloudflare Tunnel. Keep it one level below your zone (app.example.com, not app.lab.example.com): Cloudflare's free certificate doesn't cover deeper names."
                   : "Needs a Cloudflare Tunnel (TUNNEL_TOKEN and CF_API_TOKEN)."
               }
             />
@@ -200,7 +206,7 @@ function SwitchExposure({ domain, tunnel, onDone }: { domain: Domain; tunnel: bo
       toasts.add({
         title: target === "public" ? "Domain is public" : "Domain is internal",
         description: `${domain.name} updated.${note ? " " + note : ""}`,
-        variant: res.result.status === "error" ? "warning" : "success",
+        variant: res.result.status === "error" || res.result.warning ? "warning" : "success",
       });
       setOpen(false);
       onDone();
