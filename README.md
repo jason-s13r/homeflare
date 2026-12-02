@@ -163,6 +163,8 @@ Homeflare finds new commits two ways:
 - **Polling** (on by default): every 2 minutes it reads the branch's head over https. This needs nothing on the git host and works for repositories Homeflare can reach but which can't reach Homeflare.
 - **A push webhook**: the Builds tab shows a URL and secret for GitHub, Forgejo, Gitea or GitLab. A git host on your network can send it to `api.<HOMEFLARE_DOMAIN>`. For github.com and other hosts on the internet, switch on **Receive webhooks from the internet** under the webhook details and pick a hostname (one level below your zone, like `homeflare-hooks.example.com`, so Universal SSL covers it). Homeflare publishes it through the Cloudflare Tunnel with a DNS record, and Caddy passes only `POST /homeflare/v1/apps/<app>/git/webhook` on to the platform; everything else there is a 404, so the API and Dashboard stay private. Switching it off removes the record and the route. It needs `TUNNEL_TOKEN` and `CF_API_TOKEN`.
 
+With a git account, **Create push webhook** in the Builds tab sets the webhook up on the git host for you (the token needs permission to manage webhooks: Webhooks: Read and write on GitHub, `write:repository` on Forgejo/Gitea, `api` on GitLab). It's updated when the webhook address changes and removed when you disconnect the repository or delete the Worker.
+
 **Git accounts** (in the sidebar, or Connect account right in the form) list your repositories, private ones included, so you can search and pick rather than paste URLs. Builds clone with the account's token. Each takes an access token:
 - GitHub: a fine-grained token for the repositories you want (or all), with Contents: Read-only.
 - Forgejo or Gitea: your server's address and a token with `read:repository` and `read:user`.

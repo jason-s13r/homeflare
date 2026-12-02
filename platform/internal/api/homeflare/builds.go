@@ -27,6 +27,8 @@ func registerBuilds(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("PUT "+prefix+"/apps/{app}/git", d.Require(auth.WorkersScriptsEdit, h.putGit))
 	mux.HandleFunc("DELETE "+prefix+"/apps/{app}/git", d.Require(auth.WorkersScriptsEdit, h.deleteGit))
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/git/webhook", h.webhook)
+	mux.HandleFunc("POST "+prefix+"/apps/{app}/git/hook", d.Require(auth.WorkersScriptsEdit, h.setupHook))
+	mux.HandleFunc("DELETE "+prefix+"/apps/{app}/git/hook", d.Require(auth.WorkersScriptsEdit, h.removeHook))
 	mux.HandleFunc("GET "+prefix+"/git/accounts", d.Require(auth.WorkersScriptsRead, h.listAccounts))
 	mux.HandleFunc("POST "+prefix+"/git/accounts", d.Require(auth.WorkersScriptsEdit, h.addAccount))
 	mux.HandleFunc("DELETE "+prefix+"/git/accounts/{id}", d.Require(auth.WorkersScriptsEdit, h.removeAccount))
@@ -59,6 +61,10 @@ type gitView struct {
 	Poll          bool              `json:"poll"`
 	HasToken      bool              `json:"has_token"`
 	AccountID     string            `json:"account_id,omitempty"`
+	// HookCreated is set when Homeflare created the webhook on the git
+	// host; HookStale when it sends somewhere other than WebhookURL now.
+	HookCreated bool `json:"hook_created"`
+	HookStale   bool `json:"hook_stale"`
 	WebhookURL    string            `json:"webhook_url"`
 	WebhookSecret string            `json:"webhook_secret"`
 	ModifiedOn    time.Time         `json:"modified_on"`
@@ -69,11 +75,13 @@ func (h *handlers) gitView(r *http.Request, app string, g store.GitConfig) gitVi
 	if vars == nil {
 		vars = map[string]string{}
 	}
+	hookURL := h.webhookBase(r) + prefix + "/apps/" + app + "/git/webhook"
 	return gitView{
+		HookCreated: g.WebhookID != "", HookStale: g.WebhookID != "" && g.WebhookURL != hookURL,
 		Repo: g.Repo, Branch: g.Branch, RootDir: g.RootDir, BuildCommand: g.BuildCommand,
 		DeployCommand: g.DeployCommand, DefaultDeploy: builds.DefaultDeployCommand,
 		Vars: vars, Poll: g.Poll, HasToken: g.Token != nil, AccountID: g.AccountID, ModifiedOn: g.ModifiedOn,
-		WebhookURL:    h.webhookBase(r) + prefix + "/apps/" + app + "/git/webhook",
+		WebhookURL:    hookURL,
 		WebhookSecret: h.d.Builds.WebhookSecret(app, g),
 	}
 }
@@ -186,6 +194,19 @@ func (h *handlers) putGit(w http.ResponseWriter, r *http.Request, p auth.Princip
 	if !api.DecodeJSON(w, r, &req) {
 		return
 	}
+	var msgs []api.Message
+	var prev *store.GitConfig
+	h.d.Store.View(func(st store.State) {
+		if a := st.FindApp(app); a != nil && a.Git != nil {
+			c := *a.Git
+			prev = &c
+		}
+	})
+	if prev != nil && prev.WebhookID != "" && (prev.Repo != strings.TrimSpace(req.Repo) || prev.AccountID != req.AccountID) {
+		if err := svc.RemoveWebhook(r.Context(), app); err != nil {
+			msgs = append(msgs, api.Message{Code: 10103, Message: "Couldn't remove the old repository's webhook: " + err.Error()})
+		}
+	}
 	g, err := svc.Connect(app, p.User.ID, req.ConfigInput)
 	if err != nil {
 		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
@@ -193,7 +214,6 @@ func (h *handlers) putGit(w http.ResponseWriter, r *http.Request, p auth.Princip
 	}
 	// Check the repository and branch are reachable before saying it worked.
 	sha, herr := svc.Head(r.Context(), app)
-	var msgs []api.Message
 	if herr != nil {
 		msgs = append(msgs, api.Message{Code: 10102, Message: "Saved, but Homeflare couldn't read the branch: " + herr.Error()})
 	}
@@ -211,8 +231,38 @@ func (h *handlers) deleteGit(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	if svc == nil {
 		return
 	}
+	var msgs []api.Message
+	if err := svc.RemoveWebhook(r.Context(), r.PathValue("app")); err != nil {
+		msgs = append(msgs, api.Message{Code: 10103, Message: "Couldn't remove the webhook on the git host: " + err.Error()})
+	}
 	if err := svc.Disconnect(r.PathValue("app")); err != nil {
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, nil, msgs...)
+}
+
+func (h *handlers) setupHook(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	svc := h.builds(w)
+	if svc == nil {
+		return
+	}
+	app := r.PathValue("app")
+	g, err := svc.SetupWebhook(r.Context(), app, h.webhookBase(r)+prefix+"/apps/"+app+"/git/webhook")
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, h.gitView(r, app, g))
+}
+
+func (h *handlers) removeHook(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	svc := h.builds(w)
+	if svc == nil {
+		return
+	}
+	if err := svc.RemoveWebhook(r.Context(), r.PathValue("app")); err != nil {
+		api.Fail(w, http.StatusBadGateway, api.CodeInvalidRequest, err.Error())
 		return
 	}
 	api.OK(w, http.StatusOK, nil)

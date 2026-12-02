@@ -1,6 +1,7 @@
 package builds
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -173,11 +174,26 @@ func apiBase(a store.GitAccount) string {
 }
 
 func (s *Service) api(ctx context.Context, a store.GitAccount, token, path string, out any) (http.Header, error) {
+	return s.call(ctx, a, token, http.MethodGet, path, nil, out)
+}
+
+func (s *Service) call(ctx context.Context, a store.GitAccount, token, method, path string, body, out any) (http.Header, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiBase(a)+path, nil)
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, apiBase(a)+path, rd)
 	if err != nil {
 		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	switch a.Provider {
 	case GitHub:
@@ -202,9 +218,16 @@ func (s *Service) api(ctx context.Context, a store.GitAccount, token, path strin
 	if resp.StatusCode == http.StatusUnauthorized {
 		return nil, errors.New("the token was refused (expired or revoked?)")
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound && method != http.MethodGet {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
+		return nil, fmt.Errorf("%s refused (HTTP %d): the token may lack the permission for this, %s", a.Provider, resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
 		return nil, fmt.Errorf("%s: HTTP %d: %s", a.Provider, resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	if out == nil || resp.StatusCode == http.StatusNoContent {
+		return resp.Header, nil
 	}
 	return resp.Header, json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(out)
 }

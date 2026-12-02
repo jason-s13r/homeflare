@@ -196,8 +196,9 @@ function RepoSummary({
       </dl>
       <div className="border-t border-kumo-line px-4 py-3 text-sm">
         <button type="button" className="font-medium text-kumo-link" onClick={() => setHook(!hook)}>
-          {hook ? "Hide webhook" : "Set up a push webhook"}
+          {hook ? "Hide webhook details" : cfg.account_id ? "Webhook details" : "Set up a push webhook"}
         </button>
+        {cfg.account_id && <HookControl app={app.name} cfg={cfg} onChange={onEndpoint} />}
         {hook && (
           <div className="mt-3 space-y-3">
             <p className="text-kumo-subtle">
@@ -211,6 +212,55 @@ function RepoSummary({
         )}
       </div>
     </Section>
+  );
+}
+
+// HookControl creates the push webhook on the git host through the
+// Worker's git account, or shows the one Homeflare created.
+function HookControl({ app, cfg, onChange }: { app: string; cfg: GitConfig; onChange: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const act = async (fn: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      toasts.add({ title: done, variant: "success" });
+      onChange();
+    } catch (e) {
+      notifyError(e, "Webhook");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const internal = /^https:\/\/api\./.test(cfg.webhook_url) && /github\.com|gitlab\.com/.test(cfg.repo);
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-3">
+      {cfg.hook_created ? (
+        <>
+          <span className="flex items-center gap-1.5 text-sm">
+            <CheckCircleIcon className="text-kumo-success" weight="fill" /> Push webhook set up on the git host
+          </span>
+          {cfg.hook_stale && (
+            <Button size="sm" variant="primary" loading={busy} onClick={() => act(() => api.setupHook(app), "Webhook updated")}>
+              Update to the new address
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" loading={busy} onClick={() => act(() => api.removeHook(app), "Webhook removed")}>
+            Remove
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button size="sm" loading={busy} onClick={() => act(() => api.setupHook(app), "Webhook created")}>
+            Create push webhook
+          </Button>
+          <span className="text-xs text-kumo-subtle">
+            {internal
+              ? "This host is on the internet: switch on public webhooks below first, or it can't reach Homeflare."
+              : "Uses the git account's token, which needs permission to manage webhooks."}
+          </span>
+        </>
+      )}
+    </div>
   );
 }
 
