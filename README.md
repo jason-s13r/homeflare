@@ -98,6 +98,7 @@ Setup creates your user (username + password for the Dashboard) and an admin API
 - **D1 SQL databases**: each database's tables and rows, and a console to run SQL.
 - **R2 object storage**: browse a bucket by folder, upload, download and delete objects.
 - **Durable Objects**: each Worker's classes and their stored instances.
+- **S3 storage**: every bucket on the S3 server (RustFS, usually). Create standalone `r2-<name>` buckets for things that aren't Workers, browse, upload, download and delete their objects (Worker fleet buckets are read-only here), and make access keys limited to chosen buckets, read-only or not, with an optional expiry (RustFS only).
 - **Fleet storage**: the storage settings (RustFS or a bucket, the layout, the backup target) and a read-only browser over each Worker's fleet files.
 - **Git accounts**: GitHub, Forgejo/Gitea and GitLab accounts to pick repositories from when connecting a Worker to git.
 - **API Tokens**: create scoped tokens, see when they were last used, revoke them.
