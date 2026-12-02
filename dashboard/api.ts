@@ -205,6 +205,9 @@ export type StorageInfo = {
 };
 export type FleetListing = { objects: { key: string; size: number; last_modified: string }[]; prefixes: string[]; next?: string };
 
+export type SourceFile = { path: string; size: number; text: boolean; content?: string };
+export type FileChange = { content: string; encoding?: "utf8" | "base64" } | null;
+
 export const api = {
   status: () => get<Status>("/homeflare/v1/status"),
   session: () => get<{ user: User; via: string }>("/homeflare/v1/session"),
@@ -272,6 +275,9 @@ export const api = {
   fleetList: (app: string, prefix: string, token = "") =>
     get<FleetListing>(`/homeflare/v1/storage/${encodeURIComponent(app)}/list?prefix=${encodeURIComponent(prefix)}${token ? `&token=${encodeURIComponent(token)}` : ""}`),
   fleetObjectURL: (app: string, key: string) => `/homeflare/v1/storage/${encodeURIComponent(app)}/object?key=${encodeURIComponent(key)}`,
+  source: (app: string) => get<{ deployment: string; source: string; files: SourceFile[] }>(`/homeflare/v1/apps/${encodeURIComponent(app)}/source`),
+  putSource: (app: string, files: Record<string, FileChange>, opts: { fresh?: boolean; source?: "editor" | "dashboard" } = {}) =>
+    request<unknown>("PUT", `/homeflare/v1/apps/${encodeURIComponent(app)}/source`, { files, ...opts }),
   metrics: (app: string, range: string) => get<Metrics>(`/homeflare/v1/apps/${encodeURIComponent(app)}/metrics?range=${range}`),
   logs: (app: string, f: LogFilter) => get<LogEvent[]>(`/homeflare/v1/apps/${encodeURIComponent(app)}/logs${logQuery(f)}`),
   liveLogsURL: (app: string, f: LogFilter) => `/homeflare/v1/apps/${encodeURIComponent(app)}/logs/live${logQuery(f)}`,

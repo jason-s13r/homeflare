@@ -12,10 +12,11 @@ import { LogsTab } from "./worker-logs";
 import { OverviewTab } from "./worker-overview";
 import { MetricsTab } from "./worker-metrics";
 import { RuntimeTab } from "./worker-runtime";
+import { EditorTab } from "./worker-editor";
 
 export function WorkerPage({ name }: { name: string }) {
   const { data: app, error, loading, reload } = useLoad(() => api.app(name), [name]);
-  const [tab, setTab] = useState("overview");
+  const [tab, setTab] = useState(() => new URLSearchParams(location.search).get("tab") ?? "overview");
 
   return (
     <>
@@ -55,6 +56,7 @@ export function WorkerPage({ name }: { name: string }) {
               { value: "overview", label: "Overview" },
               { value: "metrics", label: "Metrics" },
               { value: "deployments", label: "Deployments" },
+              { value: "editor", label: "Editor" },
               { value: "logs", label: "Logs" },
               { value: "domains", label: "Domains" },
               { value: "settings", label: "Variables and Secrets" },
@@ -69,6 +71,7 @@ export function WorkerPage({ name }: { name: string }) {
             {tab === "logs" && <LogsTab app={app} />}
             {tab === "domains" && <DomainsTab app={app} onChange={reload} />}
             {tab === "runtime" && <RuntimeTab app={app} />}
+            {tab === "editor" && <EditorTab app={app} onDeployed={reload} />}
             {tab === "settings" && <SecretsTab app={app} onChange={reload} />}
           </div>
         </>

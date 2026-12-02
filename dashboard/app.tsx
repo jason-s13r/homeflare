@@ -6,6 +6,7 @@ import { Shell } from "./components/shell";
 import { SetupPage } from "./pages/setup";
 import { LoginPage } from "./pages/login";
 import { WorkersPage } from "./pages/workers";
+import { NewWorkerPage } from "./pages/worker-new";
 import { WorkerPage } from "./pages/worker";
 import { TokensPage } from "./pages/tokens";
 import { D1DatabasePage, D1Page } from "./pages/d1";
@@ -51,6 +52,7 @@ export function App() {
             <Route path="/workers">
               <WorkersPage domain={gate.domain} />
             </Route>
+            <Route path="/workers/new" component={NewWorkerPage} />
             <Route path="/workers/:name">{(p) => <WorkerPage name={p.name} />}</Route>
             <Route path="/d1" component={D1Page} />
             <Route path="/d1/:id">{(p) => <D1DatabasePage id={p.id} />}</Route>
