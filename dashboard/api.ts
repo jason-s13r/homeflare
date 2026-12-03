@@ -82,6 +82,7 @@ export type GitConfig = {
   build_command: string;
   deploy_command: string;
   default_deploy_command: string;
+  output_dir: string;
   vars: Record<string, string>;
   poll: boolean;
   has_token: boolean;
@@ -99,6 +100,7 @@ export type GitInput = {
   root_dir?: string;
   build_command?: string;
   deploy_command?: string;
+  output_dir?: string;
   vars?: Record<string, string>;
   poll: boolean;
   token?: string | null; // undefined keeps it, "" removes it

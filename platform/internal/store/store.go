@@ -81,13 +81,16 @@ type WebhookEndpoint struct {
 // GitConfig connects an app to a git repository (Settings → Build in
 // Cloudflare's dashboard).
 type GitConfig struct {
-	Repo          string            `json:"repo"`   // https clone URL
-	Branch        string            `json:"branch"` // production branch
-	RootDir       string            `json:"root_dir,omitempty"`
-	BuildCommand  string            `json:"build_command,omitempty"`
-	DeployCommand string            `json:"deploy_command,omitempty"` // default "npx wrangler deploy"
-	Vars          map[string]string `json:"vars,omitempty"`           // build variables
-	Poll          bool              `json:"poll"`                     // check the branch every few minutes
+	Repo          string `json:"repo"`   // https clone URL
+	Branch        string `json:"branch"` // production branch
+	RootDir       string `json:"root_dir,omitempty"`
+	BuildCommand  string `json:"build_command,omitempty"`
+	DeployCommand string `json:"deploy_command,omitempty"` // default "npx wrangler deploy"
+	// OutputDir, relative to RootDir, is deployed as a static-assets Worker
+	// (no Wrangler config needed) when there's no DeployCommand.
+	OutputDir string            `json:"output_dir,omitempty"`
+	Vars      map[string]string `json:"vars,omitempty"` // build variables
+	Poll      bool              `json:"poll"`           // check the branch every few minutes
 	// Token is "user:token" or a bare token for private repos (sealed).
 	Token *Secret `json:"token,omitempty"`
 	// AccountID is the git account the repository was picked from; its

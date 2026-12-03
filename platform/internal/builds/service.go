@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -63,6 +64,7 @@ type ConfigInput struct {
 	RootDir       string            `json:"root_dir"`
 	BuildCommand  string            `json:"build_command"`
 	DeployCommand string            `json:"deploy_command"`
+	OutputDir     string            `json:"output_dir"`
 	Vars          map[string]string `json:"vars"`
 	Poll          bool              `json:"poll"`
 	// Token: nil keeps the current one, "" removes it.
@@ -92,6 +94,13 @@ func validate(in *ConfigInput) error {
 	}
 	if slices.Contains(strings.Split(in.RootDir, "/"), "..") {
 		return fmt.Errorf("the root directory must be inside the repository")
+	}
+	in.OutputDir = strings.TrimSpace(in.OutputDir)
+	if in.OutputDir != "" {
+		in.OutputDir = path.Clean(strings.TrimPrefix(in.OutputDir, "/"))
+		if in.OutputDir == ".." || strings.HasPrefix(in.OutputDir, "../") {
+			return fmt.Errorf("the output directory must be inside the root directory")
+		}
 	}
 	for k := range in.Vars {
 		if !varName.MatchString(k) {
@@ -131,6 +140,7 @@ func (s *Service) Connect(app, userID string, in ConfigInput) (store.GitConfig, 
 		}
 		g.Repo, g.Branch, g.RootDir = in.Repo, in.Branch, in.RootDir
 		g.BuildCommand, g.DeployCommand = strings.TrimSpace(in.BuildCommand), strings.TrimSpace(in.DeployCommand)
+		g.OutputDir = in.OutputDir
 		g.Vars, g.Poll, g.UserID, g.ModifiedOn = in.Vars, in.Poll, userID, now
 		g.AccountID = in.AccountID
 		if in.AccountID != "" && in.Token == nil {
@@ -391,7 +401,8 @@ func (s *Service) run(b store.Build) {
 	s.Store.View(func(st store.State) { account = st.Account.ID })
 	env := map[string]string{
 		"HF_BUILD_ID": b.ID, "HF_REPO": g.Repo, "HF_BRANCH": b.Branch, "HF_COMMIT": b.Commit,
-		"HF_ROOT_DIR": g.RootDir, "HF_BUILD_COMMAND": g.BuildCommand, "HF_DEPLOY_COMMAND": g.DeployCommand,
+		"HF_APP": b.App, "HF_ROOT_DIR": g.RootDir, "HF_BUILD_COMMAND": g.BuildCommand, "HF_DEPLOY_COMMAND": g.DeployCommand,
+		"HF_OUTPUT_DIR":           g.OutputDir,
 		"HF_GIT_TOKEN":            s.token(b.App, g),
 		"CLOUDFLARE_API_BASE_URL": s.APIURL, "CLOUDFLARE_API_TOKEN": secret, "CLOUDFLARE_ACCOUNT_ID": account,
 	}

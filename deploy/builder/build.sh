@@ -84,4 +84,38 @@ if [ -n "${HF_BUILD_COMMAND:-}" ]; then
 fi
 
 step "Deploy"
-run "${HF_DEPLOY_COMMAND:-npx wrangler deploy}"
+if [ -n "${HF_DEPLOY_COMMAND:-}" ]; then
+	run "$HF_DEPLOY_COMMAND"
+elif [ -n "${HF_OUTPUT_DIR:-}" ]; then
+	# A static site: deploy the output directory as an assets-only Worker
+	# from a generated config, so the project needs no Wrangler config.
+	# Like Cloudflare Pages, a 404.html makes missing paths a 404 page and
+	# otherwise they get index.html (a single-page app).
+	if [ ! -d "$HF_OUTPUT_DIR" ]; then
+		echo "The output directory $root/$HF_OUTPUT_DIR doesn't exist; check the build command and output directory."
+		exit 1
+	fi
+	export HF_STATIC_CONFIG=$work/static.wrangler.json HF_STATIC_DIR
+	HF_STATIC_DIR=$(cd "$HF_OUTPUT_DIR" && pwd)
+	node -e '
+		const fs = require("fs"), dir = process.env.HF_STATIC_DIR;
+		const notFound = fs.existsSync(dir + "/404.html") ? "404-page" : "single-page-application";
+		const cfg = {
+			name: process.env.HF_APP,
+			compatibility_date: new Date().toISOString().slice(0, 10),
+			assets: { directory: dir, not_found_handling: notFound },
+		};
+		// The repository itself as the site: leave out git and dependencies.
+		const ignore = dir + "/.assetsignore";
+		if (!fs.existsSync(ignore) && ["/.git", "/node_modules"].some((p) => fs.existsSync(dir + p)))
+			fs.writeFileSync(ignore, ".git\nnode_modules\n");
+		fs.writeFileSync(process.env.HF_STATIC_CONFIG, JSON.stringify(cfg, null, 2));
+		console.log(`Deploying ${process.env.HF_OUTPUT_DIR} as static assets (missing paths: ${notFound})`);
+	'
+	run 'npx -y wrangler deploy --config "$HF_STATIC_CONFIG"'
+else
+	if [ ! -e wrangler.json ] && [ ! -e wrangler.jsonc ] && [ ! -e wrangler.toml ]; then
+		echo "No Wrangler config in ${root}. For a static site, set the Worker's build output directory (e.g. dist) instead."
+	fi
+	run "npx wrangler deploy"
+fi

@@ -166,6 +166,8 @@ Connect a repository from Create → Import a repository, or a Worker's Builds t
 2. The build command runs, if there is one.
 3. The deploy command runs: `npx wrangler deploy` unless you set another. It deploys to this Homeflare with a token that only exists for the build, and the deployment records the commit.
 
+A static site needs no Wrangler config: set the build output directory (e.g. `dist`, or `.` for the folder itself) and leave the deploy command empty, and the folder is deployed as static assets. Paths with no file get `404.html` if the folder has one, otherwise `index.html`.
+
 The Wrangler config's `name` has to match the Worker's name; a build for one Worker can't deploy another. Build variables are environment variables for the build and deploy commands (the Worker's own variables and secrets are set as usual). `WORKERS_CI`, `WORKERS_CI_BRANCH` and `WORKERS_CI_COMMIT_SHA` are set as on Cloudflare.
 
 Homeflare finds new commits two ways:
