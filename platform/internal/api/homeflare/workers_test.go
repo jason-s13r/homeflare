@@ -334,3 +334,61 @@ func compact(b []byte) string {
 }
 
 var _ = http.StatusOK
+
+// An assets-only Worker (`assets` and no `main` in its config): Wrangler's
+// upload has no main_module and no modules.
+func TestWranglerDeployAssetsOnly(t *testing.T) {
+	e := newEnv(t)
+	tok := e.setupAdmin()
+	acct := "/client/v4/accounts/" + e.accountID(tok)
+
+	// No main_module and no assets: still refused.
+	body, ct := scriptUpload(t, map[string]any{"compatibility_date": "2026-10-01"}, nil)
+	if r := e.upload("PUT", acct+"/workers/scripts/site", tok, body, ct); r.Success || !strings.Contains(r.Errors[0].Message, "no main_module") {
+		t.Fatalf("upload with neither main_module nor assets: %+v", r.Errors)
+	}
+
+	page := "<h1>puzzle</h1>"
+	manifest := map[string]any{"/index.html": map[string]any{"hash": hash(page), "size": len(page)}}
+	r := e.json("POST", acct+"/workers/scripts/site/assets-upload-session", tok, map[string]any{"manifest": manifest})
+	var sess struct{ JWT string }
+	_ = json.Unmarshal(r.Result, &sess)
+	var ab bytes.Buffer
+	mw := multipart.NewWriter(&ab)
+	fw, _ := mw.CreateFormFile(hash(page), hash(page))
+	fw.Write([]byte(base64.StdEncoding.EncodeToString([]byte(page))))
+	mw.Close()
+	r = e.do("POST", acct+"/workers/assets/upload?base64=true", sess.JWT, &ab, mw.FormDataContentType())
+	var done struct{ JWT string }
+	_ = json.Unmarshal(r.Result, &done)
+	if done.JWT == "" {
+		t.Fatalf("assets upload: %d %s", r.Status, r.Result)
+	}
+
+	body, ct = scriptUpload(t, map[string]any{
+		"compatibility_date": "2026-10-01",
+		"assets":             map[string]any{"jwt": done.JWT, "config": map[string]any{"html_handling": "auto-trailing-slash"}},
+	}, nil)
+	if r := e.upload("PUT", acct+"/workers/scripts/site", tok, body, ct); !r.Success {
+		t.Fatalf("assets-only upload: %+v", r.Errors)
+	}
+	b, err := os.ReadFile(filepath.Join(e.lastBuild(t, "site"), "wrangler.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), `"main"`) || !strings.Contains(compact(b), `"directory":"assets"`) {
+		t.Fatalf("generated config:\n%s", b)
+	}
+	if html, err := os.ReadFile(filepath.Join(e.lastBuild(t, "site"), "assets", "index.html")); err != nil || string(html) != page {
+		t.Fatalf("asset not in build: %q %v", html, err)
+	}
+
+	// A redeploy with unchanged assets keeps them.
+	body, ct = scriptUpload(t, map[string]any{"compatibility_date": "2026-10-01", "keep_assets": true}, nil)
+	if r := e.upload("PUT", acct+"/workers/scripts/site", tok, body, ct); !r.Success {
+		t.Fatalf("assets-only redeploy: %+v", r.Errors)
+	}
+	if _, err := os.Stat(filepath.Join(e.lastBuild(t, "site"), "assets", "index.html")); err != nil {
+		t.Fatal(err)
+	}
+}

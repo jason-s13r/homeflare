@@ -70,9 +70,14 @@ type Builder struct {
 // directory: the modules, the assets and a wrangler.json built from the
 // metadata. prev is the app's current state (zero for a new app); st is read
 // to resolve D1 databases and R2 buckets.
+//
+// An upload with no main_module and assets is an assets-only Worker (what
+// Wrangler sends for a config with `assets` and no `main`); its project has
+// no main either.
 func (b *Builder) Prepare(app string, prev store.App, st store.State, meta Metadata, modules []Module) (*Prepared, error) {
 	main := meta.MainModule
-	if main == "" {
+	assetsOnly := main == "" && meta.BodyPart == "" && (meta.Assets != nil || meta.KeepAssets)
+	if main == "" && !assetsOnly {
 		return nil, fmt.Errorf("only ES module Workers are supported (the upload has no main_module)")
 	}
 	dir, err := os.MkdirTemp("", "homeflare-upload-*")
@@ -103,11 +108,14 @@ func (b *Builder) Prepare(app string, prev store.App, st store.State, meta Metad
 		}
 		hasMain = hasMain || m.Name == main
 	}
-	if !hasMain {
+	if !hasMain && !assetsOnly {
 		return nil, fmt.Errorf("the upload is missing its main module %q", main)
 	}
 
-	cfg := map[string]any{"name": app, "main": main}
+	cfg := map[string]any{"name": app}
+	if main != "" {
+		cfg["main"] = main
+	}
 	if meta.CompatibilityDate != "" {
 		cfg["compatibility_date"] = meta.CompatibilityDate
 	}
@@ -183,6 +191,8 @@ func (b *Builder) Prepare(app string, prev store.App, st store.State, meta Metad
 			}
 		}
 		cfg["assets"] = a
+	} else if assetsOnly {
+		return nil, fmt.Errorf("the upload has no main_module and no assets to serve")
 	}
 
 	body, err := json.MarshalIndent(cfg, "", "  ")
