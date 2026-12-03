@@ -185,8 +185,21 @@ function RepoSummary({
         )}
         <dt className="text-kumo-subtle">Build command</dt>
         <dd className="font-mono">{cfg.build_command || <span className="text-kumo-subtle">none</span>}</dd>
+        {cfg.output_dir && (
+          <>
+            <dt className="text-kumo-subtle">Output directory</dt>
+            <dd className="font-mono">{cfg.output_dir}</dd>
+          </>
+        )}
         <dt className="text-kumo-subtle">Deploy command</dt>
-        <dd className="font-mono">{cfg.deploy_command || cfg.default_deploy_command}</dd>
+        <dd className="font-mono">
+          {cfg.deploy_command ||
+            (cfg.output_dir ? (
+              <span className="text-kumo-subtle">static assets from {cfg.output_dir}</span>
+            ) : (
+              cfg.default_deploy_command
+            ))}
+        </dd>
         {Object.keys(cfg.vars).length > 0 && (
           <>
             <dt className="text-kumo-subtle">Build variables</dt>

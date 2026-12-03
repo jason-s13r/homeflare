@@ -57,6 +57,7 @@ type gitView struct {
 	BuildCommand  string            `json:"build_command"`
 	DeployCommand string            `json:"deploy_command"`
 	DefaultDeploy string            `json:"default_deploy_command"`
+	OutputDir     string            `json:"output_dir"`
 	Vars          map[string]string `json:"vars"`
 	Poll          bool              `json:"poll"`
 	HasToken      bool              `json:"has_token"`
@@ -79,7 +80,7 @@ func (h *handlers) gitView(r *http.Request, app string, g store.GitConfig) gitVi
 	return gitView{
 		HookCreated: g.WebhookID != "", HookStale: g.WebhookID != "" && g.WebhookURL != hookURL,
 		Repo: g.Repo, Branch: g.Branch, RootDir: g.RootDir, BuildCommand: g.BuildCommand,
-		DeployCommand: g.DeployCommand, DefaultDeploy: builds.DefaultDeployCommand,
+		DeployCommand: g.DeployCommand, DefaultDeploy: builds.DefaultDeployCommand, OutputDir: g.OutputDir,
 		Vars: vars, Poll: g.Poll, HasToken: g.Token != nil, AccountID: g.AccountID, ModifiedOn: g.ModifiedOn,
 		WebhookURL:    hookURL,
 		WebhookSecret: h.d.Builds.WebhookSecret(app, g),

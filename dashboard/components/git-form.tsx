@@ -58,6 +58,7 @@ export function GitForm({
   const [root, setRoot] = useState(initial?.root_dir ?? "");
   const [build, setBuild] = useState(initial?.build_command ?? "");
   const [deploy, setDeploy] = useState(initial?.deploy_command ?? "");
+  const [output, setOutput] = useState(initial?.output_dir ?? "");
   const [token, setToken] = useState("");
   const [clearToken, setClearToken] = useState(false);
   const [poll, setPoll] = useState(initial?.poll ?? true);
@@ -69,6 +70,7 @@ export function GitForm({
       initial?.root_dir ||
       initial?.build_command ||
       initial?.deploy_command ||
+      initial?.output_dir ||
       vars.length
     ),
   );
@@ -88,6 +90,7 @@ export function GitForm({
       root_dir: root.trim(),
       build_command: build.trim(),
       deploy_command: deploy.trim(),
+      output_dir: output.trim(),
       vars: Object.fromEntries(
         vars.filter(([k]) => k.trim()).map(([k, v]) => [k.trim(), v]),
       ),
@@ -231,10 +234,24 @@ export function GitForm({
           />
           <Input
             className="w-full max-w-xl font-mono"
+            label="Build output directory"
+            description="For a static site with no Wrangler config: this folder (from the root directory) is deployed as static assets. Paths with no file get 404.html if there is one, otherwise index.html."
+            placeholder="dist"
+            value={output}
+            onChange={(e) => setOutput(e.target.value)}
+          />
+          <Input
+            className="w-full max-w-xl font-mono"
             label="Deploy command"
-            description="It deploys to this Homeflare with a token that lasts as long as the build."
+            description={
+              output.trim()
+                ? "Leave empty to deploy the output directory. A deploy command replaces that."
+                : "It deploys to this Homeflare with a token that lasts as long as the build."
+            }
             placeholder={
-              initial?.default_deploy_command ?? "npx wrangler deploy"
+              output.trim()
+                ? "deploy the output directory"
+                : (initial?.default_deploy_command ?? "npx wrangler deploy")
             }
             value={deploy}
             onChange={(e) => setDeploy(e.target.value)}
