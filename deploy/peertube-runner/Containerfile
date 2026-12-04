@@ -1,0 +1,21 @@
+# homeflare-peertube-runner: PeerTube's remote runner (ffmpeg), making video
+# renditions for a PeerTube-compatible Worker such as palm. install.sh builds
+# it when HOMEFLARE_PEERTUBE_RUNNER_URL is set.
+#
+#   podman build -t localhost/homeflare-peertube-runner:latest deploy/peertube-runner
+ARG NODE_VERSION=22
+ARG RUNNER_VERSION=0.7.0
+
+FROM docker.io/library/node:${NODE_VERSION}-trixie-slim
+ARG RUNNER_VERSION
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm install -g --no-audit --no-fund "@peertube/peertube-runner@${RUNNER_VERSION}"
+COPY entrypoint.sh /usr/local/bin/homeflare-peertube-runner
+# Registration (config.toml), the IPC socket and work files, kept in /data.
+ENV XDG_CONFIG_HOME=/data/config \
+    XDG_DATA_HOME=/data/data \
+    XDG_CACHE_HOME=/data/cache
+USER node
+ENTRYPOINT ["/usr/local/bin/homeflare-peertube-runner"]

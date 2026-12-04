@@ -69,6 +69,10 @@ Runtimes use upstream's celld image by default. To run a celld carrying fixes of
 
 Inputs go up to 1 GB (`HOMEFLARE_MEDIA_MAX_INPUT_MB`), past Cloudflare's 100 MB, and outputs cover at most 60 seconds, as on Cloudflare. Errors come back as `MediaError` with Homeflare's own codes: 9401 bad options, 9413 input too large, 9415 input ffmpeg can't use, 9500 failure, 9502 service unreachable.
 
+### PeerTube runner
+
+For a PeerTube-compatible Worker such as palm, `HOMEFLARE_PEERTUBE_RUNNER_URL` runs PeerTube's own remote runner (`@peertube/peertube-runner` with ffmpeg) as `homeflare-peertube-runner`. It makes the renditions the instance hands out (HLS, and an H.264 MP4 for files that don't play everywhere), so video transcoding happens on this machine rather than through Cloudflare Stream. On first start it registers with the instance using `HOMEFLARE_PEERTUBE_RUNNER_TOKEN` (palm's `PEERTUBE_RUNNER_TOKEN` secret) and keeps the registration in its volume, `homeflare-peertube-runner`; if the instance refuses it, the container exits and systemd tries again. It only calls out to the instance's URL, so nothing is published. `HOMEFLARE_PEERTUBE_RUNNER_JOBS` picks the job types (palm's two by default).
+
 ### Visitors' IP addresses
 
 Workers get the visitor's address in `CF-Connecting-IP` and `X-Real-IP`, as on Cloudflare, and the Logs tab shows it.

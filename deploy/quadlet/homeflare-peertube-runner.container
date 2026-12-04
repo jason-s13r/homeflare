@@ -1,0 +1,27 @@
+# Optional: PeerTube's remote runner, making video renditions (HLS and H.264
+# MP4) for a PeerTube-compatible Worker such as palm. install.sh adds it when
+# HOMEFLARE_PEERTUBE_RUNNER_URL is set; it registers on first start with
+# HOMEFLARE_PEERTUBE_RUNNER_TOKEN and keeps the registration in its volume.
+#
+# The runner only calls out (to the instance's URL), so nothing is published.
+[Unit]
+Description=Homeflare PeerTube runner
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=localhost/homeflare-peertube-runner:latest
+ContainerName=homeflare-peertube-runner
+Network=homeflare.network
+EnvironmentFile=%h/.config/homeflare/homeflare.env
+# The image runs as node (uid 1000); :U gives it the volume.
+Volume=homeflare-peertube-runner:/data:U
+# Let a job in progress notice the stop.
+StopTimeout=30
+
+[Service]
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
