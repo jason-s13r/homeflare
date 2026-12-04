@@ -1,6 +1,6 @@
 import { Link } from "wouter";
 import { Badge, Empty, LayerCard } from "@cloudflare/kumo";
-import { ArrowRightIcon, CubeIcon, DatabaseIcon, GlobeHemisphereWestIcon, HouseIcon, KeyIcon, PackageIcon, StackIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, CubeIcon, DatabaseIcon, FilmStripIcon, GlobeHemisphereWestIcon, HouseIcon, KeyIcon, PackageIcon, StackIcon, TagIcon } from "@phosphor-icons/react";
 import type { App } from "../api";
 import { ago, fullDate, short } from "../lib";
 import { GitSource } from "./worker-deployments";
@@ -11,10 +11,11 @@ const bindingKinds: Record<string, { label: string; icon: React.ElementType; hre
   r2_bucket: { label: "R2 bucket", icon: PackageIcon, href: (t) => `/r2/${t}` },
   kv_namespace: { label: "KV namespace", icon: KeyIcon },
   durable_object_namespace: { label: "Durable Object", icon: CubeIcon, href: () => "/durable-objects" },
-  queue: { label: "Queue", icon: StackIcon },
+  queue: { label: "Queue", icon: StackIcon, href: (t) => `/queues/${encodeURIComponent(t)}` },
+  media: { label: "Media Transformations", icon: FilmStripIcon, href: () => "/media" },
   workflow: { label: "Workflow", icon: StackIcon },
   assets: { label: "Static assets", icon: PackageIcon },
-  version_metadata: { label: "Version metadata", icon: StackIcon },
+  version_metadata: { label: "Version metadata", icon: TagIcon },
 };
 
 function Card(props: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
