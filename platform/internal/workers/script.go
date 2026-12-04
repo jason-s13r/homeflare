@@ -26,7 +26,10 @@ type Metadata struct {
 	Migrations         *Migrations      `json:"migrations"`
 	KeepBindings       []string         `json:"keep_bindings"`
 	KeepAssets         bool             `json:"keep_assets"`
-	Assets             *struct {
+	// Annotations carry Wrangler's --tag and --message
+	// (workers/tag, workers/message).
+	Annotations map[string]any `json:"annotations"`
+	Assets      *struct {
 		JWT    string         `json:"jwt"`
 		Config map[string]any `json:"config"`
 	} `json:"assets"`

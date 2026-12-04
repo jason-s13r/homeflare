@@ -467,6 +467,10 @@ type Deployment struct {
 	Source         string    `json:"source,omitempty"` // "upload", "secrets", "rollback", later "git:<sha>"
 	Warnings       []string  `json:"warnings,omitempty"`
 	Git            *GitRef   `json:"git,omitempty"`
+	// Tag and Message are the version's annotations from Wrangler
+	// (--tag, --message), as Cloudflare keeps them.
+	Tag     string `json:"tag,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 // Store serialises access to State and persists every change.

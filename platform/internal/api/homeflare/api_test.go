@@ -34,6 +34,8 @@ type fakeRuntime struct {
 	deployed []runtime.DeployRequest
 	ensured  []string
 	d1       []string
+	queueOps []string
+	features []string
 }
 
 func (f *fakeRuntime) Deploy(_ context.Context, req runtime.DeployRequest) (runtime.DeployResult, error) {
@@ -51,6 +53,17 @@ func (f *fakeRuntime) Ensure(_ context.Context, app string) error {
 func (f *fakeRuntime) Status(_ context.Context, app string) (runtime.AppStatus, error) {
 	return runtime.AppStatus{App: app, Active: true, State: "active"}, nil
 }
+func (f *fakeRuntime) QueueOp(_ context.Context, app, queue, op string, limit int) (json.RawMessage, error) {
+	f.queueOps = append(f.queueOps, app+" "+queue+" "+op)
+	switch op {
+	case "info":
+		return json.RawMessage(`{"backlogCount":2,"backlogBytes":40,"oldestMessageTimestamp":1764900000000,"stored":2,"paused":false}`), nil
+	case "peek":
+		return json.RawMessage(`{"messages":[{"id":"m1","bodyBase64":"eyJpIjoxfQ==","contentType":"json","size":7,"enqueuedAt":1764900000000,"visibleAt":1764900000000,"attempts":0,"state":"visible"}]}`), nil
+	}
+	return json.RawMessage(`{"paused":true}`), nil
+}
+func (f *fakeRuntime) RuntimeFeatures() []string { return f.features }
 func (f *fakeRuntime) D1Execute(_ context.Context, req runtime.DeployRequest, database, sql string) ([]map[string]any, error) {
 	f.d1 = append(f.d1, database+": "+sql)
 	return []map[string]any{{"name": "0001_init.sql"}}, nil

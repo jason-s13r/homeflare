@@ -155,6 +155,21 @@ func (s *Service) Redeploy(ctx context.Context, app, from, source string) (Resul
 	return s.run(ctx, app, dep.Build, dep.Env, source)
 }
 
+type versionAnnotationsKey struct{}
+
+// VersionAnnotations are a new version's tag and message (Wrangler's --tag
+// and --message), as Cloudflare keeps them.
+type VersionAnnotations struct {
+	Tag     string
+	Message string
+}
+
+// WithVersionAnnotations gives the deployment made under ctx a tag and
+// message.
+func WithVersionAnnotations(ctx context.Context, a VersionAnnotations) context.Context {
+	return context.WithValue(ctx, versionAnnotationsKey{}, a)
+}
+
 // ErrArchived refuses deploys to an archived Worker.
 var ErrArchived = errors.New("the Worker is archived: unarchive it to deploy")
 
@@ -198,18 +213,21 @@ func (s *Service) run(ctx context.Context, app, build, env, source string) (Resu
 		consumers = st.QueueConsumers(app)
 	})
 	id := auth.NewID()
+	annotations, _ := ctx.Value(versionAnnotationsKey{}).(VersionAnnotations)
+	now := s.Now()
 	out, err := s.Runtime.Deploy(ctx, runtime.DeployRequest{
-		App: app, ProjectDir: dir, Env: env, VersionID: id, Secrets: secretValues, Crons: crons, Vars: vars,
+		App: app, ProjectDir: dir, Env: env, Secrets: secretValues, Crons: crons, Vars: vars,
+		VersionID: id, VersionTag: annotations.Tag, VersionTime: now,
 		QueueConsumers: consumers,
 	})
 	if err != nil {
 		return Result{}, UserError{err}
 	}
 
-	now := s.Now()
 	dep := store.Deployment{
 		ID: id, Build: build, RuntimeVersion: out.RuntimeVersion, CreatedOn: now,
 		Env: env, Source: source, Warnings: out.Warnings,
+		Tag: annotations.Tag, Message: annotations.Message,
 	}
 	var saved store.App
 	err = s.Store.Update(func(st *store.State) error {

@@ -121,7 +121,7 @@ func post(t *testing.T, h http.Handler, body []byte, req Request) *httptest.Resp
 }
 
 func testServer() *server {
-	return &server{maxInput: 64 << 20, slots: make(chan struct{}, 1), timeout: time.Minute, ffmpeg: "ffmpeg", ffprobe: "ffprobe"}
+	return &server{maxInput: 64 << 20, slots: make(chan struct{}, 1), timeout: time.Minute, ffmpeg: "ffmpeg", ffprobe: "ffprobe", stats: newStats()}
 }
 
 func TestTransformOutputs(t *testing.T) {
@@ -186,4 +186,28 @@ func TestTransformErrors(t *testing.T) {
 	small := testServer()
 	small.maxInput = 1024
 	check("too large", post(t, small.routes(), clip, Request{Output: Output{Mode: "frame"}}), 413, codeTooLarge)
+}
+
+func TestStats(t *testing.T) {
+	clip := testClip(t)
+	srv := testServer()
+	h := srv.routes()
+	post(t, h, clip, Request{Output: Output{Mode: "frame"}})
+	post(t, h, clip, Request{Output: Output{Mode: "gif"}})
+	r := httptest.NewRequest("GET", "/stats", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	var out struct {
+		Modes  map[string]modeStats `json:"modes"`
+		Recent []jobRecord          `json:"recent"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Modes["frame"].Jobs != 1 || out.Modes["frame"].BytesOut == 0 || out.Modes["gif"].Failures != 1 {
+		t.Errorf("modes = %+v", out.Modes)
+	}
+	if len(out.Recent) != 2 || out.Recent[0].Code != codeBadOptions || out.Recent[1].Mode != "frame" {
+		t.Errorf("recent = %+v", out.Recent)
+	}
 }

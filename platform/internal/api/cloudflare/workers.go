@@ -207,7 +207,10 @@ func (h *handlers) putScript(w http.ResponseWriter, r *http.Request, p auth.Prin
 			a.Deployments[len(a.Deployments)-1].Git = gitRef
 		}
 	}
-	res, err := h.d.Deploy.UploadDir(r.Context(), name, prep.Dir, source, after)
+	tag, _ := meta.Annotations["workers/tag"].(string)
+	message, _ := meta.Annotations["workers/message"].(string)
+	ctx := deploy.WithVersionAnnotations(r.Context(), deploy.VersionAnnotations{Tag: tag, Message: message})
+	res, err := h.d.Deploy.UploadDir(ctx, name, prep.Dir, source, after)
 	if err == nil && gitRef != nil {
 		h.d.Builds.Deployed(gitRef.Build, res.Deployment.ID)
 		res.Deployment.Git = gitRef
@@ -261,7 +264,7 @@ func versionView(dep store.Deployment, number int) map[string]any {
 			"created_on": created, "modified_on": created, "source": "wrangler", "author_email": "",
 			"has_preview": false,
 		},
-		"annotations": map[string]any{"workers/triggered_by": trigger(dep.Source)},
+		"annotations": annotations(dep),
 		"resources": map[string]any{
 			"script":         map[string]any{"etag": dep.ID, "handlers": []string{"fetch"}},
 			"script_runtime": map[string]any{},
@@ -314,8 +317,20 @@ func (h *handlers) deploymentView(app store.App, dep store.Deployment) map[strin
 		"id": dep.ID, "source": "wrangler", "strategy": "percentage",
 		"created_on":  dep.CreatedOn.UTC().Format(time.RFC3339Nano),
 		"versions":    []map[string]any{{"version_id": dep.ID, "percentage": 100}},
-		"annotations": map[string]any{"workers/triggered_by": trigger(dep.Source)},
+		"annotations": annotations(dep),
 	}
+}
+
+// annotations are a version's or deployment's Cloudflare annotations.
+func annotations(dep store.Deployment) map[string]any {
+	a := map[string]any{"workers/triggered_by": trigger(dep.Source)}
+	if dep.Tag != "" {
+		a["workers/tag"] = dep.Tag
+	}
+	if dep.Message != "" {
+		a["workers/message"] = dep.Message
+	}
+	return a
 }
 
 // listDeployments lists every deployment, newest first (Wrangler's rollback

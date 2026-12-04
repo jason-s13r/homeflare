@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/wrangler"
 )
@@ -55,9 +56,13 @@ var unsupported = map[string]string{
 type Options struct {
 	Name      string            // overrides the config's name (the Homeflare app name)
 	Secrets   map[string]string // merged into vars
-	VersionID string            // value for the version_metadata binding
-	Crons     *[]string         // replaces triggers.crons when set
-	Vars      map[string]any    // override the config's vars
+	VersionID string            // version_metadata's id
+	// VersionTag and VersionTime are version_metadata's tag and timestamp
+	// (with a celld that has the binding).
+	VersionTag  string
+	VersionTime time.Time
+	Crons       *[]string      // replaces triggers.crons when set
+	Vars        map[string]any // override the config's vars
 	// QueueConsumers replace the config's queues.consumers entries for the
 	// same queue (consumers registered through the Queues API).
 	QueueConsumers []map[string]any
@@ -65,6 +70,9 @@ type Options struct {
 	// HOMEFLARE_MEDIA=on), so a `media` binding is passed to celld. It needs a
 	// celld with the media binding (celld-homeflare).
 	Media bool
+	// Features are what the celld deploying this supports beyond upstream
+	// (`celld --version`'s homeflare: line).
+	Features Features
 }
 
 // Converted is a celld-ready config plus what Homeflare must handle itself.
@@ -87,8 +95,10 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 			out.Config[k] = v
 		case handled[k]:
 			// applied below or by the edge
-		case k == "media" && opt.Media:
+		case k == "media" && opt.Media && opt.Features["media"]:
 			out.Config[k] = v
+		case k == "media" && opt.Media:
+			bad = append(bad, `"media" (Media Transformations needs a celld built with the media binding: HOMEFLARE_CELLD_SOURCE)`)
 		case k == "media":
 			bad = append(bad, `"media" (Media Transformations needs HOMEFLARE_MEDIA=on and a celld built with the media binding)`)
 		case ignored[k]:
@@ -167,8 +177,10 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 		vars[k] = v
 	}
 
-	// version_metadata: celld vars are strings only, so the binding holds the
-	// version ID itself rather than Cloudflare's {id, tag, timestamp} object.
+	// version_metadata: a celld with the binding gets Cloudflare's {id, tag,
+	// timestamp} from Homeflare's own version record. Upstream celld has
+	// none, and its vars are strings only, so there the binding holds the
+	// version ID itself.
 	if vm, ok := cfg.Raw["version_metadata"].(map[string]any); ok {
 		binding, _ := vm["binding"].(string)
 		if binding == "" {
@@ -177,9 +189,17 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 		if _, clash := vars[binding]; clash {
 			return Converted{}, fmt.Errorf("version_metadata binding %q clashes with a var or secret", binding)
 		}
-		vars[binding] = opt.VersionID
-		out.Warnings = append(out.Warnings, fmt.Sprintf(
-			"version_metadata %q is a string holding the version ID on Homeflare (no .id/.tag/.timestamp)", binding))
+		if opt.Features["version-metadata"] {
+			metadata := map[string]any{"binding": binding, "id": opt.VersionID, "tag": opt.VersionTag}
+			if !opt.VersionTime.IsZero() {
+				metadata["timestamp"] = opt.VersionTime.UTC().Format("2006-01-02T15:04:05.000Z")
+			}
+			out.Config["version_metadata"] = metadata
+		} else {
+			vars[binding] = opt.VersionID
+			out.Warnings = append(out.Warnings, fmt.Sprintf(
+				"version_metadata %q is a string holding the version ID (this celld has no version_metadata binding)", binding))
+		}
 	}
 
 	// celld only accepts string vars; other JSON values are passed as JSON text.
