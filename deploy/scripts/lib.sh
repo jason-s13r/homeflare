@@ -93,3 +93,37 @@ ensure_bucket() {
 bucket_per_app() {
   case "$(env_get HOMEFLARE_BUCKET)" in *"{app}"*) return 0 ;; *) return 1 ;; esac
 }
+
+# Build celld from a git source (HOMEFLARE_CELLD_SOURCE, at
+# HOMEFLARE_CELLD_REF) with the repository's own Dockerfile, and print the
+# image's name. The checkout uses this machine's git credentials, so a private
+# repository works over SSH. An image already built for the commit is reused.
+# Runs in a subshell with errexit, since a command substitution drops it.
+build_celld() (
+  set -euo pipefail
+  local source="$1" ref src commit image profile
+  ref="$(env_get HOMEFLARE_CELLD_REF)"; ref="${ref:-main}"
+  profile="$(env_get HOMEFLARE_CELLD_PROFILE)"; profile="${profile:-release}"
+  src="${XDG_CACHE_HOME:-$HOME/.cache}/homeflare/celld-src"
+  if [ -d "$src/.git" ] && [ "$(git -C "$src" remote get-url origin)" = "$source" ]; then
+    git -C "$src" fetch --quiet origin "$ref" >&2
+  else
+    rm -rf "$src"
+    mkdir -p "$(dirname "$src")"
+    git clone --quiet "$source" "$src" >&2
+    git -C "$src" fetch --quiet origin "$ref" >&2
+  fi
+  git -C "$src" checkout --quiet --detach FETCH_HEAD >&2
+  commit="$(git -C "$src" rev-parse --short=12 HEAD)"
+  image="localhost/homeflare-celld:$commit-$profile"
+  if podman image exists "$image"; then
+    info "Using $image" >&2
+  else
+    info "Building celld $commit ($profile profile; a release build takes a while)" >&2
+    podman build -t "$image" \
+      --build-arg "CELLD_COMMIT=$(git -C "$src" rev-parse HEAD)" \
+      --build-arg "CELLD_PROFILE=$profile" \
+      "$src" >&2
+  fi
+  printf '%s\n' "$image"
+)

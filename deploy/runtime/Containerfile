@@ -1,6 +1,9 @@
 # celld plus esbuild, so the same image can run a fleet node and `celld deploy`.
 # Pin CELLD_VERSION: celld is beta and being merged into workerd.
+# CELLD_IMAGE replaces the upstream image with a celld built from source
+# (install.sh sets it from HOMEFLARE_CELLD_SOURCE).
 ARG CELLD_VERSION=v0.6.3
+ARG CELLD_IMAGE=ghcr.io/denoland/celld:${CELLD_VERSION}
 ARG ESBUILD_VERSION=0.28.2
 
 FROM docker.io/library/node:26-trixie-slim AS esbuild
@@ -13,5 +16,5 @@ RUN npm install --prefix /opt/esbuild --ignore-scripts "esbuild@${ESBUILD_VERSIO
  && head -c 4 /opt/esbuild/esbuild | grep -q ELF \
  && /opt/esbuild/esbuild --version
 
-FROM ghcr.io/denoland/celld:${CELLD_VERSION}
+FROM ${CELLD_IMAGE}
 COPY --from=esbuild /opt/esbuild/esbuild /usr/local/bin/esbuild

@@ -73,8 +73,15 @@ for f in sites.caddy public.caddy rules.caddy; do
 done
 
 # 2. Images
+# celld: upstream's image, or one built from HOMEFLARE_CELLD_SOURCE.
+runtime_args=()
+celld_source="$(env_get HOMEFLARE_CELLD_SOURCE)"
+if [ -n "$celld_source" ]; then
+  celld_image="$(build_celld "$celld_source")"
+  runtime_args+=(--build-arg "CELLD_IMAGE=$celld_image")
+fi
 info "Building $RUNTIME_IMAGE"
-podman build -t "$RUNTIME_IMAGE" "$DEPLOY_DIR/runtime"
+podman build "${runtime_args[@]}" -t "$RUNTIME_IMAGE" "$DEPLOY_DIR/runtime"
 info "Building $CADDY_IMAGE"
 podman build -t "$CADDY_IMAGE" "$DEPLOY_DIR/caddy"
 info "Building $PLATFORM_IMAGE"
