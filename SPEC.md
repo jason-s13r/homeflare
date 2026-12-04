@@ -76,6 +76,8 @@ homeflare/
 | homeflare-cloudflared | Optional public ingress; serves the public custom domains (and any hostnames mapped by hand in `public.caddy`) |
 | homeflare-platform (M2+) | Control plane: API, deploys, runtime/edge management, builds, telemetry, state |
 | dashboard (M2+) | Web UI; a client of the platform API |
+| homeflare-media (optional) | Media Transformations by ffmpeg for `media` bindings (`HOMEFLARE_MEDIA=on`); runtimes reach it at `CELLD_MEDIA_URL` |
+| homeflare-peertube-runner (optional) | PeerTube's remote runner for a PeerTube-compatible Worker such as palm (`HOMEFLARE_PEERTUBE_RUNNER_URL`) |
 
 Containers for Worker code (celld Containers) use a separate rootless Podman socket owned by a dedicated user, isolated from the socket that controls Homeflare.
 
@@ -186,7 +188,7 @@ Done: each runtime exports OTLP/HTTP protobuf to the platform (`CELLD_OTEL=http:
    - Next: maybe a GitHub App; Wrangler path routes could become rules; queues and workflows views when celld's telemetry names them.
 3. Git deploys: done (milestone 2, part 12). Later: preview builds for other branches and pull requests, commit statuses.
 4. First real apps: tessera, a qot.nz seasonal game.
-5. palm (Queues, secrets, version metadata; Media binding replacement).
+5. palm (Queues, secrets, version metadata; video): thumbnails through the `media` binding and homeflare-media, renditions through homeflare-peertube-runner, uploads and playback on R2 (multipart, ranges). Later: palm's per-request size caps (90 MB renditions, 95 MB single uploads, set for Cloudflare) as settings, for a runner that reaches palm without the tunnel.
 6. Wrangler compatibility: `deploy`, `secret`, `versions`, `tail`, D1 and R2 are done (milestone 2, parts 4 and 6).
 7. Containers on the isolated Podman socket.
 
@@ -200,6 +202,8 @@ Done: each runtime exports OTLP/HTTP protobuf to the platform (`CELLD_OTEL=http:
 - D1/R2 on celld: a database's or bucket's data lives in the fleet of the Worker that binds it, so each belongs to one Worker. The registry records the owner; `d1/query` runs `celld d1 execute` against the owner's current build (retrying while its runtime starts).
 - celld gap seen with Tessera: WebCrypto `importKey("raw", ...)` for EC public keys isn't supported (JWK/SPKI are).
 - Patched celld: `jason-s13r/celld-homeflare` (private) carries fixes for celld gaps; upstream stopped at v0.6.3 with the workerd merge. Its `upstream` branch mirrors denoland/celld, `main` adds one commit per patch, and `HOMEFLARE.md` lists them. `HOMEFLARE_CELLD_SOURCE` (+ `_REF`, `_PROFILE`) makes `install.sh` build it locally with its own Dockerfile (no CI) into `localhost/homeflare-celld:<commit>-<profile>`, the runtime image's `CELLD_IMAGE`; empty keeps upstream's image. Patches so far: `node:net` `isIP`/`isIPv4`/`isIPv6` and `node:dns(/promises)` `lookup()` through a `__dns_lookup` op (Fedify's public-URL check, hit by palm's remote search); `Response.clone()` on a streaming body by teeing it (palm's media proxy caches a clone); `node:url` without the legacy parser (`domainToASCII`/`domainToUnicode` for Fedify's WebFinger); `node:process` as the global `process`.
+- Media Transformations: the `media` binding is a celld-homeflare patch; it reads the input and posts it, with `{transform, output}` in the `x-media-transform` header, to `CELLD_MEDIA_URL/transform`. `homeflare-media` (`platform/cmd/homeflare-media`, `deploy/media`) validates Cloudflare's options and runs ffmpeg: frames (jpg/png), H.264 clips, spritesheets (a grid of `imageCount` frames), m4a audio; at most 60s of output; inputs up to `HOMEFLARE_MEDIA_MAX_INPUT_MB` (1024); errors `{code, message}` (9401 options, 9413 size, 9415 input, 9500 ffmpeg, 9502 unreachable, from the binding). `install.sh` sets `CELLD_MEDIA_URL` in `homeflare.env` when `HOMEFLARE_MEDIA=on`; the platform accepts a `media` key or upload binding only then.
+- PeerTube runner: `deploy/peertube-runner` (`@peertube/peertube-runner` 0.7.0 + ffmpeg on node:22). The entrypoint starts the server, registers once (`register` exits 0 when refused, so it checks `config.toml` and exits for systemd to retry), and enables palm's two job types. Its URLs are the instance's public ones, so results still pass the tunnel's 100 MB cap.
 - Auth today: one or more users (password, PBKDF2-SHA256), Dashboard sessions act with full permissions; API tokens carry scoped permission groups.
 
 ## Risks
@@ -212,6 +216,5 @@ Done: each runtime exports OTLP/HTTP protobuf to the platform (`CELLD_OTEL=http:
 - Multi-node port/advertise scheme for per-app runtimes.
 - Platform on every node vs a node agent.
 - How much of the Cloudflare API surface Wrangler needs for milestone 6.
-- Media binding replacement for palm.
 - How cron, Queues and Workflows executions show up in celld telemetry.
 - Logo and light-theme palette.
