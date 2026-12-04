@@ -63,6 +63,12 @@ To start Homeflare at boot without logging in: `loginctl enable-linger $USER`.
 
 Runtimes use upstream's celld image by default. To run a celld carrying fixes of your own, point `HOMEFLARE_CELLD_SOURCE` in `homeflare.env` at its git repository (with `HOMEFLARE_CELLD_REF` for a branch, tag or commit). `install.sh` clones it with this machine's git credentials, so a private repository works over SSH, and builds it with the repository's Dockerfile, which runs celld's tests first. A release build takes a while; `HOMEFLARE_CELLD_PROFILE=lab` builds much faster. The image is reused until the commit changes. Running runtimes pick up a new image when restarted: `systemctl --user restart 'homeflare-runtime@*'`.
 
+### Media Transformations
+
+`HOMEFLARE_MEDIA=on` runs `homeflare-media`, an ffmpeg service on the `homeflare` network, for Workers with a `media` binding: `env.MEDIA.input(stream).transform({ width, height, fit }).output({ mode, time, duration, format, imageCount, audio })` makes video frames (jpg, png), clips (H.264 MP4), spritesheets and audio (m4a), as Cloudflare's Media Transformations does. The binding itself comes from a celld built from source with it ([celld-homeflare](#celld-built-from-source)); upstream celld refuses the `media` key. `install.sh` points runtimes at the service with `CELLD_MEDIA_URL`, which also tells the platform to accept the binding (otherwise deploys with it fail). Restart runtimes after turning it on or off.
+
+Inputs go up to 1 GB (`HOMEFLARE_MEDIA_MAX_INPUT_MB`), past Cloudflare's 100 MB, and outputs cover at most 60 seconds, as on Cloudflare. Errors come back as `MediaError` with Homeflare's own codes: 9401 bad options, 9413 input too large, 9415 input ffmpeg can't use, 9500 failure, 9502 service unreachable.
+
 ### Visitors' IP addresses
 
 Workers get the visitor's address in `CF-Connecting-IP` and `X-Real-IP`, as on Cloudflare, and the Logs tab shows it.

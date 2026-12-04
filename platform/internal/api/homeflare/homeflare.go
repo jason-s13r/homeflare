@@ -279,6 +279,8 @@ func bindingViews(st store.State, a store.App) []bindingView {
 			v.Target = str("queue_name")
 		case "workflow":
 			v.Target = str("workflow_name")
+		case "media":
+			v.Target = "Media Transformations"
 		}
 		out = append(out, v)
 	}

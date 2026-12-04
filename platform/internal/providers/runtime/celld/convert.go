@@ -61,6 +61,10 @@ type Options struct {
 	// QueueConsumers replace the config's queues.consumers entries for the
 	// same queue (consumers registered through the Queues API).
 	QueueConsumers []map[string]any
+	// Media says runtimes have a media service (CELLD_MEDIA_URL, from
+	// HOMEFLARE_MEDIA=on), so a `media` binding is passed to celld. It needs a
+	// celld with the media binding (celld-homeflare).
+	Media bool
 }
 
 // Converted is a celld-ready config plus what Homeflare must handle itself.
@@ -83,6 +87,10 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 			out.Config[k] = v
 		case handled[k]:
 			// applied below or by the edge
+		case k == "media" && opt.Media:
+			out.Config[k] = v
+		case k == "media":
+			bad = append(bad, `"media" (Media Transformations needs HOMEFLARE_MEDIA=on and a celld built with the media binding)`)
 		case ignored[k]:
 			out.Warnings = append(out.Warnings, fmt.Sprintf("%q is ignored on Homeflare", k))
 		default:

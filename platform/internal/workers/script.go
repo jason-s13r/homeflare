@@ -374,6 +374,10 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 			c.config["version_metadata"] = map[string]any{"binding": name}
 		case "assets":
 			c.assetsBinding = name
+		case "media":
+			// Media Transformations: served by homeflare-media when it's on;
+			// the conversion refuses it otherwise.
+			c.config["media"] = map[string]any{"binding": name}
 		default:
 			unsupported = append(unsupported, fmt.Sprintf("%s (%s)", name, typ))
 			continue

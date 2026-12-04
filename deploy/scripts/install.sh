@@ -90,6 +90,11 @@ if [ "$(env_get HOMEFLARE_BUILDS)" != off ]; then
   info "Building $BUILDER_IMAGE (git builds)"
   podman build -t "$BUILDER_IMAGE" "$DEPLOY_DIR/builder"
 fi
+media="$(env_get HOMEFLARE_MEDIA)"
+if [ "$media" = on ]; then
+  info "Building $MEDIA_IMAGE (Media Transformations)"
+  podman build -f "$REPO_DIR/deploy/media/Containerfile" -t "$MEDIA_IMAGE" "$REPO_DIR"
+fi
 
 # 3. Quadlets, in their own folder ($QUADLET_DIR)
 mkdir -p "$QUADLET_DIR"
@@ -141,6 +146,25 @@ if [ -n "$(env_get TUNNEL_TOKEN)" ]; then
 else
   rm -f "$QUADLET_DIR/homeflare-cloudflared.container"
   with_tunnel=0
+fi
+# Media Transformations (HOMEFLARE_MEDIA=on): runtimes find the service
+# through CELLD_MEDIA_URL, which also tells the platform to accept `media`
+# bindings.
+media_changed=0
+if [ "$media" = on ]; then
+  install -m 644 "$DEPLOY_DIR/quadlet/homeflare-media.container" "$QUADLET_DIR/"
+  if [ "$(env_get CELLD_MEDIA_URL)" != "$MEDIA_URL" ]; then
+    env_set CELLD_MEDIA_URL "$MEDIA_URL"
+    media_changed=1
+  fi
+  [ -n "$celld_source" ] ||
+    warn "HOMEFLARE_MEDIA=on, but upstream celld has no media binding: set HOMEFLARE_CELLD_SOURCE to a celld built with it (celld-homeflare)"
+else
+  rm -f "$QUADLET_DIR/homeflare-media.container"
+  if [ -n "$(env_get CELLD_MEDIA_URL)" ]; then
+    sed -i '/^CELLD_MEDIA_URL=/d' "$HOMEFLARE_ENV_FILE"
+    media_changed=1
+  fi
 fi
 if [ "$storage" = rustfs ]; then
   install -m 644 "$DEPLOY_DIR/quadlet/homeflare-rustfs.container" "$QUADLET_DIR/"
@@ -212,6 +236,15 @@ systemctl --user restart homeflare-pod.service
 [ "$storage" = rustfs ] && systemctl --user start homeflare-rustfs.service
 systemctl --user start homeflare-platform.service homeflare-caddy.service
 [ "$with_tunnel" = 1 ] && systemctl --user start homeflare-cloudflared.service
+if [ "$media" = on ]; then
+  systemctl --user restart homeflare-media.service
+else
+  systemctl --user stop homeflare-media.service 2>/dev/null || true
+fi
+if [ "$media_changed" = 1 ] && [ -n "$(installed_apps)" ]; then
+  info "CELLD_MEDIA_URL changed; runtimes pick it up when restarted:"
+  echo "    systemctl --user restart 'homeflare-runtime@*'"
+fi
 if [ "$with_dns" = 1 ]; then
   if systemctl --user is-active --quiet coredns.service; then
     warn "Your own coredns.service is running and probably holds the resolver's ports. Homeflare's replaces it:"
