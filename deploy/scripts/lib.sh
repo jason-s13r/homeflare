@@ -11,6 +11,8 @@ RUNTIME_IMAGE="localhost/homeflare-runtime:latest"
 CADDY_IMAGE="localhost/homeflare-caddy:latest"
 PLATFORM_IMAGE="localhost/homeflare-platform:latest"
 BUILDER_IMAGE="localhost/homeflare-builder:latest"
+MEDIA_IMAGE="localhost/homeflare-media:latest"
+MEDIA_URL="http://homeflare-media:8080"
 
 die() { echo "error: $*" >&2; exit 1; }
 info() { echo "==> $*"; }

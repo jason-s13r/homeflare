@@ -121,6 +121,7 @@ func (r *Runtime) prepare(req runtime.DeployRequest) (string, Converted, error) 
 	conv, err := Convert(cfg, Options{
 		Name: req.App, Secrets: req.Secrets, VersionID: req.VersionID, Crons: req.Crons,
 		Vars: req.Vars, QueueConsumers: req.QueueConsumers,
+		Media: os.Getenv("CELLD_MEDIA_URL") != "",
 	})
 	if err != nil {
 		return "", Converted{}, err

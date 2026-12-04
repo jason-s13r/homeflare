@@ -1,0 +1,23 @@
+# homeflare-media: Media Transformations by ffmpeg, for the `media` binding of
+# a celld built with it (celld-homeflare). Runtimes reach it at
+# http://homeflare-media:8080 (CELLD_MEDIA_URL).
+#
+# Build from the repo root (install.sh does, with HOMEFLARE_MEDIA=on):
+#   podman build -f deploy/media/Containerfile -t localhost/homeflare-media:latest .
+ARG GO_VERSION=1.27
+
+FROM docker.io/library/golang:${GO_VERSION}-trixie AS build
+WORKDIR /src
+COPY platform/go.mod platform/go.sum ./
+RUN go mod download
+COPY platform/ ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/homeflare-media ./cmd/homeflare-media
+
+FROM docker.io/library/debian:trixie-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=build /out/homeflare-media /usr/local/bin/homeflare-media
+USER nobody
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/homeflare-media"]

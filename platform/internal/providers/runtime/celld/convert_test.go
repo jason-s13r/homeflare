@@ -60,6 +60,20 @@ func TestConvertRejectsUnsupportedBindings(t *testing.T) {
 	}
 }
 
+func TestConvertMediaNeedsTheMediaService(t *testing.T) {
+	media := map[string]any{"name": "x", "media": map[string]any{"binding": "MEDIA"}}
+	if _, err := Convert(cfg(media), Options{}); err == nil || !strings.Contains(err.Error(), "HOMEFLARE_MEDIA") {
+		t.Fatalf("without the media service: err = %v", err)
+	}
+	out, err := Convert(cfg(media), Options{Media: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := out.Config["media"].(map[string]any); got["binding"] != "MEDIA" {
+		t.Fatalf("media = %v", out.Config["media"])
+	}
+}
+
 func TestConvertRejectsUnknownKeys(t *testing.T) {
 	_, err := Convert(cfg(map[string]any{"name": "x", "something_new": true}), Options{})
 	if err == nil || !strings.Contains(err.Error(), "something_new") {
