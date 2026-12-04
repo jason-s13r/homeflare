@@ -66,6 +66,92 @@ export type Deployment = {
   source?: string;
   warnings?: string[];
   git?: GitRef;
+  tag?: string;
+  message?: string;
+};
+
+export type QueueConsumer = {
+  id: string;
+  script: string;
+  batch_size?: number;
+  max_retries?: number;
+  max_wait_time_ms?: number;
+  max_concurrency?: number;
+  retry_delay?: number;
+  dead_letter_queue?: string;
+  created_on: string;
+};
+
+// celld's `queue info`.
+export type QueueInfo = {
+  backlogCount: number;
+  backlogBytes: number;
+  oldestMessageTimestamp: number | null;
+  stored: number;
+  paused: boolean;
+};
+
+export type Queue = {
+  id: string;
+  name: string;
+  app?: string;
+  consumer?: QueueConsumer;
+  created_on: string;
+  modified_on: string;
+  producers: { app: string; binding: string }[];
+  dead_letter_queue_for: string[];
+  fleet?: string;
+  info?: QueueInfo;
+  info_error?: string;
+};
+
+export type QueueMessage = {
+  id: string;
+  bodyBase64: string;
+  contentType: string;
+  size: number;
+  enqueuedAt: number;
+  visibleAt: number;
+  attempts: number;
+  state: "visible" | "delayed" | "leased" | "moving" | "purging";
+  leasedUntil: number | null;
+  transferTarget: string | null;
+  deadLetterSource: string | null;
+};
+
+export type QueueAction = "pause" | "resume" | "purge" | "redrive";
+
+export type MediaModeStats = { jobs: number; failures: number; bytes_in: number; bytes_out: number; total_ms: number };
+
+export type MediaJob = {
+  at: string;
+  mode: string;
+  format?: string;
+  width?: number;
+  height?: number;
+  bytes_in: number;
+  bytes_out: number;
+  ms: number;
+  code?: number;
+  error?: string;
+};
+
+export type MediaInfo = {
+  enabled: boolean;
+  url?: string;
+  reachable: boolean;
+  error?: string;
+  celld_binding: boolean;
+  celld_features: string[];
+  stats?: {
+    started: string;
+    running: number;
+    modes: Record<string, MediaModeStats>;
+    recent: MediaJob[];
+    settings: { max_input_mb: number; concurrency: number; timeout_s: number; max_output_s: number };
+  };
+  workers: { app: string; binding: string }[];
+  service_process: string;
 };
 
 export type GitRef = {
@@ -788,6 +874,13 @@ export const api = {
 
   runtimeInfo: (app: string) =>
     get<RuntimeInfo>(`/homeflare/v1/apps/${encodeURIComponent(app)}/runtime`),
+  queues: (info = false) => get<Queue[]>(`/homeflare/v1/queues${info ? "?info=true" : ""}`),
+  queue: (name: string) => get<Queue>(`/homeflare/v1/queues/${encodeURIComponent(name)}`),
+  queueMessages: (name: string, limit = 20) =>
+    get<{ messages: QueueMessage[] }>(`/homeflare/v1/queues/${encodeURIComponent(name)}/messages?limit=${limit}`),
+  queueAction: (name: string, action: QueueAction) =>
+    request<Record<string, unknown>>("POST", `/homeflare/v1/queues/${encodeURIComponent(name)}/${action}`).then((r) => r.result),
+  media: () => get<MediaInfo>("/homeflare/v1/media"),
   storage: () => get<StorageInfo>("/homeflare/v1/storage"),
   fleetList: (app: string, prefix: string, token = "") =>
     get<FleetListing>(

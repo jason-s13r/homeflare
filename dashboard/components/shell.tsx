@@ -9,6 +9,7 @@ import {
   CpuIcon,
   CubeIcon,
   DatabaseIcon,
+  FilmStripIcon,
   GitBranchIcon,
   GlobeHemisphereWestIcon,
   HammerIcon,
@@ -20,6 +21,7 @@ import {
   PackageIcon,
   PlugsConnectedIcon,
   SignOutIcon,
+  StackIcon,
   TreeStructureIcon,
 } from "@phosphor-icons/react";
 import { useRecordVisits } from "./recents";
@@ -141,6 +143,25 @@ export function Shell(props: {
                 onClick={() => navigate("/durable-objects")}
               >
                 Durable Objects
+              </Sidebar.MenuButton>
+              <Sidebar.MenuButton
+                icon={StackIcon}
+                active={is("/queues")}
+                onClick={() => navigate("/queues")}
+              >
+                Queues
+              </Sidebar.MenuButton>
+            </Sidebar.Menu>
+          </Sidebar.Group>
+          <Sidebar.Group>
+            <Sidebar.GroupLabel>Media</Sidebar.GroupLabel>
+            <Sidebar.Menu>
+              <Sidebar.MenuButton
+                icon={FilmStripIcon}
+                active={is("/media")}
+                onClick={() => navigate("/media")}
+              >
+                Media Transformations
               </Sidebar.MenuButton>
             </Sidebar.Menu>
           </Sidebar.Group>
