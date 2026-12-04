@@ -37,6 +37,7 @@ type server struct {
 	timeout  time.Duration
 	ffmpeg   string
 	ffprobe  string
+	stats    *stats
 }
 
 func envInt(name string, fallback int) int {
@@ -53,6 +54,7 @@ func main() {
 		timeout:  time.Duration(envInt("HOMEFLARE_MEDIA_TIMEOUT_S", 300)) * time.Second,
 		ffmpeg:   "ffmpeg",
 		ffprobe:  "ffprobe",
+		stats:    newStats(),
 	}
 	addr := os.Getenv("HOMEFLARE_MEDIA_LISTEN")
 	if addr == "" {
@@ -66,26 +68,66 @@ func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
 	mux.HandleFunc("POST /transform", s.transform)
+	mux.HandleFunc("GET /stats", s.serveStats)
 	return mux
 }
 
 func writeError(w http.ResponseWriter, e *mediaError) {
+	if rw, ok := w.(*recordingWriter); ok {
+		rw.rec.Code, rw.rec.Error = e.Code, e.Message
+	}
 	w.Header().Set("content-type", "application/json")
 	w.WriteHeader(e.Status)
 	json.NewEncoder(w).Encode(e)
 }
 
+// transform does one job and records it in the stats.
 func (s *server) transform(w http.ResponseWriter, r *http.Request) {
+	if s.stats == nil {
+		s.stats = newStats()
+	}
+	started := time.Now()
+	rec := &jobRecord{At: started.UTC(), BytesIn: max(r.ContentLength, 0)}
+	rw := &recordingWriter{ResponseWriter: w, rec: rec}
+	s.stats.begin()
+	s.doTransform(rw, r, rec)
+	s.stats.end()
+	rec.Ms = time.Since(started).Milliseconds()
+	s.stats.record(*rec)
+}
+
+// recordingWriter notes the output's size, and the error a job ends with.
+type recordingWriter struct {
+	http.ResponseWriter
+	rec    *jobRecord
+	status int
+}
+
+func (rw *recordingWriter) WriteHeader(status int) {
+	rw.status = status
+	rw.ResponseWriter.WriteHeader(status)
+}
+
+func (rw *recordingWriter) Write(b []byte) (int, error) {
+	if rw.status == 0 || rw.status == http.StatusOK {
+		rw.rec.BytesOut += int64(len(b))
+	}
+	return rw.ResponseWriter.Write(b)
+}
+
+func (s *server) doTransform(w http.ResponseWriter, r *http.Request, rec *jobRecord) {
 	var req Request
 	if err := json.Unmarshal([]byte(r.Header.Get("x-media-transform")), &req); err != nil {
 		writeError(w, badOptions("x-media-transform: %v", err))
 		return
 	}
+	rec.Mode = req.Output.Mode
 	job, verr := req.Validate()
 	if verr != nil {
 		writeError(w, verr)
 		return
 	}
+	rec.Mode, rec.Format, rec.Width, rec.Height = job.Mode, job.Format, job.Width, job.Height
 	if r.ContentLength > s.maxInput {
 		writeError(w, &mediaError{Status: 413, Code: codeTooLarge, Message: fmt.Sprintf("the input is over %d MB", s.maxInput>>20)})
 		return

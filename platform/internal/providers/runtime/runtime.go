@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/wrangler"
 )
@@ -18,8 +19,11 @@ type DeployRequest struct {
 	Env        string            // optional Wrangler environment
 	Secrets    map[string]string // merged into the Worker's environment
 	VersionID  string            // Homeflare's deployment ID, exposed to version_metadata
-	Crons      *[]string         // replaces the config's cron triggers when set
-	Vars       map[string]any    // set on the app (Dashboard/API); override the config's vars
+	VersionTag string            // the version's tag (wrangler --tag), for version_metadata
+	// VersionTime is when the deployment was made, for version_metadata.
+	VersionTime time.Time
+	Crons       *[]string      // replaces the config's cron triggers when set
+	Vars        map[string]any // set on the app (Dashboard/API); override the config's vars
 	// QueueConsumers are queues.consumers entries registered through the
 	// Queues API (wrangler deploy); they replace the config's for the same queue.
 	QueueConsumers []map[string]any
@@ -125,6 +129,19 @@ type KV interface {
 	KVGet(ctx context.Context, app, namespace, key string, w io.Writer) error
 	KVPut(ctx context.Context, app, namespace string, puts []KVPut) error
 	KVDelete(ctx context.Context, app, namespace string, keys ...string) error
+}
+
+// Queues inspects and operates an app's queues: op is info, peek, pause,
+// resume, purge or redrive; limit applies to peek and redrive. The answer is
+// the runtime's own JSON. Optional.
+type Queues interface {
+	QueueOp(ctx context.Context, app, queue, op string, limit int) (json.RawMessage, error)
+}
+
+// FeatureReporter says what the runtime adds to its upstream (celld-homeflare's
+// patches: media, version-metadata, ...). Optional.
+type FeatureReporter interface {
+	RuntimeFeatures() []string
 }
 
 // Check is one line of a runtime health check.

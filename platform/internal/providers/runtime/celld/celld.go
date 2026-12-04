@@ -48,6 +48,9 @@ type Runtime struct {
 	// PerAppBucket is true when each app has its own bucket, which goes
 	// with the app's data.
 	PerAppBucket bool
+	// FeatureSet overrides what `celld --version` says celld supports
+	// (tests).
+	FeatureSet Features
 }
 
 var _ runtime.Lifecycle = (*Runtime)(nil)
@@ -119,9 +122,11 @@ func (r *Runtime) prepare(req runtime.DeployRequest) (string, Converted, error) 
 		return "", Converted{}, err
 	}
 	conv, err := Convert(cfg, Options{
-		Name: req.App, Secrets: req.Secrets, VersionID: req.VersionID, Crons: req.Crons,
+		Name: req.App, Secrets: req.Secrets, Crons: req.Crons,
+		VersionID: req.VersionID, VersionTag: req.VersionTag, VersionTime: req.VersionTime,
 		Vars: req.Vars, QueueConsumers: req.QueueConsumers,
-		Media: os.Getenv("CELLD_MEDIA_URL") != "",
+		Media:    os.Getenv("CELLD_MEDIA_URL") != "",
+		Features: r.Features(),
 	})
 	if err != nil {
 		return "", Converted{}, err

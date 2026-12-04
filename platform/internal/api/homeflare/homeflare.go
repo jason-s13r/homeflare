@@ -36,6 +36,8 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	registerVars(mux, d, h)
 	registerLogs(mux, d, h)
 	registerRuntime(mux, d, h)
+	registerQueues(mux, d, h)
+	registerMedia(mux, d, h)
 	registerStorage(mux, d, h)
 	registerSource(mux, d, h)
 	registerBuilds(mux, d, h)
@@ -280,7 +282,14 @@ func bindingViews(st store.State, a store.App) []bindingView {
 		case "workflow":
 			v.Target = str("workflow_name")
 		case "media":
-			v.Target = "Media Transformations"
+			v.Target = "homeflare-media"
+		case "version_metadata":
+			if cur, ok := a.Current(); ok {
+				v.Target = cur.ID
+				if cur.Tag != "" {
+					v.Target += " (" + cur.Tag + ")"
+				}
+			}
 		}
 		out = append(out, v)
 	}

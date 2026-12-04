@@ -3,6 +3,7 @@ package celld
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/wrangler"
 )
@@ -65,12 +66,55 @@ func TestConvertMediaNeedsTheMediaService(t *testing.T) {
 	if _, err := Convert(cfg(media), Options{}); err == nil || !strings.Contains(err.Error(), "HOMEFLARE_MEDIA") {
 		t.Fatalf("without the media service: err = %v", err)
 	}
-	out, err := Convert(cfg(media), Options{Media: true})
+	if _, err := Convert(cfg(media), Options{Media: true}); err == nil || !strings.Contains(err.Error(), "HOMEFLARE_CELLD_SOURCE") {
+		t.Fatalf("with upstream celld: err = %v", err)
+	}
+	out, err := Convert(cfg(media), Options{Media: true, Features: Features{"media": true}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := out.Config["media"].(map[string]any); got["binding"] != "MEDIA" {
 		t.Fatalf("media = %v", out.Config["media"])
+	}
+}
+
+func TestConvertVersionMetadata(t *testing.T) {
+	vm := map[string]any{"name": "x", "version_metadata": map[string]any{"binding": "CF_VERSION_METADATA"}}
+	when := time.Date(2026, 12, 5, 8, 0, 0, 0, time.UTC)
+
+	// Upstream celld: a string var holding the version ID.
+	out, err := Convert(cfg(vm), Options{VersionID: "abc", VersionTag: "v1", VersionTime: when})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Config["vars"].(map[string]any)["CF_VERSION_METADATA"] != "abc" || out.Config["version_metadata"] != nil {
+		t.Fatalf("upstream: %v", out.Config)
+	}
+
+	// celld-homeflare: Cloudflare's {id, tag, timestamp}.
+	out, err = Convert(cfg(vm), Options{VersionID: "abc", VersionTag: "v1", VersionTime: when, Features: Features{"version-metadata": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := out.Config["version_metadata"].(map[string]any)
+	want := map[string]any{"binding": "CF_VERSION_METADATA", "id": "abc", "tag": "v1", "timestamp": "2026-12-05T08:00:00.000Z"}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %v, want %v", k, got[k], v)
+		}
+	}
+	if vars, _ := out.Config["vars"].(map[string]any); vars["CF_VERSION_METADATA"] != nil {
+		t.Errorf("the binding is also a var: %v", vars)
+	}
+}
+
+func TestParseFeatures(t *testing.T) {
+	f := ParseFeatures("celld 0.6.3\nhomeflare: media version-metadata\n")
+	if !f["media"] || !f["version-metadata"] || f["node-url"] {
+		t.Fatalf("features = %v", f)
+	}
+	if len(ParseFeatures("celld 0.6.3\n")) != 0 {
+		t.Fatal("upstream celld has features")
 	}
 }
 
