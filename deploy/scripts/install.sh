@@ -90,6 +90,11 @@ if [ "$(env_get HOMEFLARE_BUILDS)" != off ]; then
   info "Building $BUILDER_IMAGE (git builds)"
   podman build -t "$BUILDER_IMAGE" "$DEPLOY_DIR/builder"
 fi
+runner_url="$(env_get HOMEFLARE_PEERTUBE_RUNNER_URL)"
+if [ -n "$runner_url" ]; then
+  info "Building $RUNNER_IMAGE (PeerTube runner)"
+  podman build -t "$RUNNER_IMAGE" "$DEPLOY_DIR/peertube-runner"
+fi
 media="$(env_get HOMEFLARE_MEDIA)"
 if [ "$media" = on ]; then
   info "Building $MEDIA_IMAGE (Media Transformations)"
@@ -166,6 +171,12 @@ else
     media_changed=1
   fi
 fi
+# PeerTube runner (HOMEFLARE_PEERTUBE_RUNNER_URL).
+if [ -n "$runner_url" ]; then
+  install -m 644 "$DEPLOY_DIR/quadlet/homeflare-peertube-runner.container" "$QUADLET_DIR/"
+else
+  rm -f "$QUADLET_DIR/homeflare-peertube-runner.container" # its volume keeps the registration
+fi
 if [ "$storage" = rustfs ]; then
   install -m 644 "$DEPLOY_DIR/quadlet/homeflare-rustfs.container" "$QUADLET_DIR/"
 else
@@ -240,6 +251,11 @@ if [ "$media" = on ]; then
   systemctl --user restart homeflare-media.service
 else
   systemctl --user stop homeflare-media.service 2>/dev/null || true
+fi
+if [ -n "$runner_url" ]; then
+  systemctl --user restart homeflare-peertube-runner.service
+else
+  systemctl --user stop homeflare-peertube-runner.service 2>/dev/null || true
 fi
 if [ "$media_changed" = 1 ] && [ -n "$(installed_apps)" ]; then
   info "CELLD_MEDIA_URL changed; runtimes pick it up when restarted:"
