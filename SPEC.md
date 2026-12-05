@@ -202,7 +202,7 @@ Done: each runtime exports OTLP/HTTP protobuf to the platform (`CELLD_OTEL=http:
 - Store: v1 is an atomically written JSON file behind the `store` package (fine for one installation); SQLite can replace it without changing callers.
 - Naming: every unit, container and volume starts with `homeflare-`; the units live in `~/.config/containers/systemd/homeflare/`. App names are at most 45 characters so `homeflare-runtime-<app>` fits in one DNS label.
 - The platform container mounts the user's systemd bus and Homeflare's Quadlet directory to manage `homeflare-runtime@<app>` units. Containers in a pod share its user namespace, so it runs as root in the default rootless mapping (the host user, as the bus sees it) and sends the host uid (`HOMEFLARE_HOST_UID=%U`) in its D-Bus EXTERNAL login.
-- Reserved app names: `api`, `dash`.
+- Reserved app names: `api`, `dash`, `registry`.
 - Builds: every upload is stored under the platform's data dir (`builds/<app>/<build>.tar.gz`); deployments reference their build. Secret changes and rollbacks redeploy a stored build.
 - Dashboard: served by the platform (`dash.<domain>` → platform, same origin as the API). It stays there rather than moving onto celld: the control panel shouldn't depend on the runtime it manages.
 - D1/R2 on celld: a database's or bucket's data lives in the fleet of the Worker that binds it, so each belongs to one Worker. The registry records the owner; `d1/query` runs `celld d1 execute` against the owner's current build (retrying while its runtime starts).
