@@ -241,6 +241,9 @@ fi
 # 4. Start
 # The platform lists your containers (for Services) through Podman's API socket.
 systemctl --user enable --now podman.socket
+# Containers made in the Dashboard's container manager have a restart policy
+# instead of a unit; podman-restart.service starts them again at boot.
+systemctl --user enable podman-restart.service 2>/dev/null || warn "podman-restart.service isn't available: containers made in the Dashboard won't start at boot"
 systemctl --user daemon-reload
 systemctl --user stop homeflare-platform.service homeflare-caddy.service homeflare-cloudflared.service homeflare-rustfs.service 2>/dev/null || true
 systemctl --user restart homeflare-pod.service

@@ -52,7 +52,11 @@ type Container struct {
 	Ports    []Port   `json:"ports"`
 	// PodPorts is set when Ports and Networks are the pod's: containers in
 	// a pod share its network, and the pod's infra container holds them.
-	PodPorts bool `json:"pod_ports,omitempty"`
+	PodPorts bool              `json:"pod_ports,omitempty"`
+	Status   string            `json:"status,omitempty"` // Podman's "Up 3 hours", "Exited (0) ..."
+	Created  time.Time         `json:"created"`
+	Labels   map[string]string `json:"labels,omitempty"`
+	Managed  bool              `json:"managed"` // created by Homeflare's container manager
 }
 
 // Containers lists the user's containers, running ones first.
@@ -87,6 +91,8 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 		} `json:"Ports"`
 		ExposedPorts map[string][]string `json:"ExposedPorts"`
 		IsInfra      bool                `json:"IsInfra"`
+		Status       string              `json:"Status"`
+		Created      time.Time           `json:"Created"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&raw); err != nil {
 		return nil, fmt.Errorf("podman: %w", err)
@@ -150,6 +156,8 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 		}
 		ct := Container{ID: r.ID, Name: strings.TrimPrefix(r.Names[0], "/"), Image: r.Image, State: r.State, Pod: r.PodName, Networks: r.Networks}
 		ct.Unit = r.Labels["PODMAN_SYSTEMD_UNIT"]
+		ct.Status, ct.Created, ct.Labels = r.Status, r.Created, r.Labels
+		ct.Managed = r.Labels[ManagedLabel] == "true"
 		ct.Ports = toPorts(specs(i), r.ExposedPorts)
 		if pod, ok := pods[r.PodName]; ok && r.PodName != "" {
 			// Members of a pod share its network: its published ports are

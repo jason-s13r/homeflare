@@ -14,6 +14,7 @@ import {
   GlobeHemisphereWestIcon,
   HammerIcon,
   HardDrivesIcon,
+  ShippingContainerIcon,
   HouseIcon,
   KeyIcon,
   ListIcon,
@@ -150,6 +151,13 @@ export function Shell(props: {
                 onClick={() => navigate("/queues")}
               >
                 Queues
+              </Sidebar.MenuButton>
+              <Sidebar.MenuButton
+                icon={ShippingContainerIcon}
+                active={is("/containers")}
+                onClick={() => navigate("/containers")}
+              >
+                Containers
               </Sidebar.MenuButton>
             </Sidebar.Menu>
           </Sidebar.Group>

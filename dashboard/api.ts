@@ -485,6 +485,37 @@ export type TraceSpan = {
 
 // Processes: containers and user service units on this machine.
 export type ProcessKind = "container" | "unit" | "host";
+
+// Containers manager (Podman). Owner says what runs a container: "manager"
+// containers were made here and can be changed here.
+export type ContainerOwner = "manager" | "homeflare" | "worker" | "unit" | "other";
+export type ContainerPort = { container_port: number; host_port?: number; host_ip?: string; protocol?: string };
+export type ManagedContainer = {
+  id: string;
+  name: string;
+  image: string;
+  state: string;
+  status?: string;
+  created: string;
+  unit?: string;
+  pod?: string;
+  networks: string[];
+  ports: ContainerPort[];
+  labels?: Record<string, string>;
+  owner: ContainerOwner;
+  worker?: string;
+  class?: string;
+};
+export type ContainerSpec = {
+  name: string;
+  image: string;
+  command?: string[];
+  env?: Record<string, string>;
+  ports?: ContainerPort[];
+  volumes?: { source: string; dest: string; read_only?: boolean }[];
+  network?: string;
+  restart?: "no" | "on-failure" | "always" | "unless-stopped";
+};
 export type ResourceSample = {
   t: number;
   cpu: number; // percent of one core; -1 when not tracked
@@ -1124,6 +1155,14 @@ export const api = {
       "DELETE",
       `/homeflare/v1/dns/zones/${encodeURIComponent(zone)}/records/${id}`,
     ),
+
+  containers: () => get<ManagedContainer[]>("/homeflare/v1/containers"),
+  createContainer: (spec: ContainerSpec) =>
+    request<{ name: string }>("POST", "/homeflare/v1/containers", spec).then((r) => r.result),
+  containerAction: (name: string, action: "start" | "stop" | "restart") =>
+    request<unknown>("POST", `/homeflare/v1/containers/${encodeURIComponent(name)}/${action}`),
+  deleteContainer: (name: string) =>
+    request<unknown>("DELETE", `/homeflare/v1/containers/${encodeURIComponent(name)}`),
 
   processes: () => get<ProcessList>("/homeflare/v1/processes"),
   processLogs: (kind: ProcessKind, name: string, tail = 300, until?: number) =>
