@@ -16,6 +16,10 @@
 # CLOUDFLARE_API_TOKEN or ~/.config/homeflare/wrangler.env:
 #   CLOUDFLARE_API_TOKEN=...
 # CLOUDFLARE_ACCOUNT_ID is optional: Homeflare has one account.
+#
+# With HOMEFLARE_CONTAINERS=on it also mounts your Podman socket (the image's
+# `docker` is podman-remote on it) and sets CLOUDFLARE_CONTAINER_REGISTRY to
+# Homeflare's registry, so `wrangler deploy` builds and pushes containers.
 set -euo pipefail
 
 config_dir="${HOMEFLARE_CONFIG_DIR:-$HOME/.config/homeflare}"
@@ -62,6 +66,23 @@ env=(
 	-e npm_config_store_dir=/cache/pnpm-store
 )
 [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] && env+=(-e CLOUDFLARE_ACCOUNT_ID)
+
+# Containers (HOMEFLARE_CONTAINERS=on): `docker` in the image is podman-remote
+# on your Podman socket, and Wrangler pushes to Homeflare's registry.
+mounts=()
+env_get() { [ -f "$config_dir/homeflare.env" ] && sed -n "s/^$1=//p" "$config_dir/homeflare.env" | tail -n 1; }
+if [ "$(env_get HOMEFLARE_CONTAINERS)" = on ]; then
+	sock_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman"
+	if [ -S "$sock_dir/podman.sock" ]; then
+		mounts+=(-v "$sock_dir:/run/podman")
+		env+=(-e CONTAINER_HOST=unix:///run/podman/podman.sock -e REGISTRY_AUTH_FILE=/tmp/registry-auth.json)
+	else
+		echo "homeflare-wrangler: no Podman socket at $sock_dir/podman.sock, so container images can't be built (systemctl --user enable --now podman.socket)" >&2
+	fi
+	registry="${HOMEFLARE_REGISTRY_HOST:-$(env_get HOMEFLARE_REGISTRY_HOST)}"
+	[ -n "$registry" ] || registry="registry.$(env_get HOMEFLARE_DOMAIN)"
+	env+=(-e CLOUDFLARE_CONTAINER_REGISTRY="$registry")
+fi
 [ -n "${CI:-}" ] && env+=(-e CI)
 export CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-}"
 
@@ -73,6 +94,7 @@ exec podman run --rm -i "${tty[@]}" \
 	--security-opt label=disable \
 	-v "$root:$root" -w "$here" \
 	-v homeflare-build-cache:/cache \
+	"${mounts[@]}" \
 	"${env[@]}" \
 	--entrypoint "" \
 	"$image" "${cmd[@]}"

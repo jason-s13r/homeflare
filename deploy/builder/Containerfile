@@ -1,5 +1,15 @@
 # Homeflare's git builder: Node (with corepack for pnpm and yarn), git, and the
 # toolchain native npm modules need. The platform runs one container per build.
+# podman-remote, as `docker` for Wrangler's container builds (docker.sh).
+ARG PODMAN_VERSION=v5.5.2
+FROM docker.io/library/golang:1.27-trixie AS podman
+ARG PODMAN_VERSION
+RUN git clone --depth 1 --branch "${PODMAN_VERSION}" https://github.com/containers/podman /src
+WORKDIR /src
+RUN CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags="-s -w" \
+      -tags "remote exclude_graphdriver_btrfs btrfs_noversion exclude_graphdriver_devicemapper containers_image_openpgp" \
+      -o /out/podman-remote ./cmd/podman
+
 FROM docker.io/library/node:24-bookworm-slim
 
 RUN apt-get update \
@@ -10,6 +20,8 @@ RUN apt-get update \
 COPY build.sh /usr/local/bin/homeflare-build
 # A deploy command for projects with containers (deploys through Homeflare).
 COPY homeflare-deploy.sh /usr/local/bin/homeflare-deploy
-RUN chmod 755 /usr/local/bin/homeflare-build /usr/local/bin/homeflare-deploy
+COPY --from=podman /out/podman-remote /usr/local/bin/podman-remote
+COPY docker.sh /usr/local/bin/docker
+RUN chmod 755 /usr/local/bin/homeflare-build /usr/local/bin/homeflare-deploy /usr/local/bin/docker
 
 ENTRYPOINT ["/usr/local/bin/homeflare-build"]
