@@ -32,10 +32,10 @@ import (
 const MaxUpload = 200 << 20
 
 // Reserved app names: hostnames the platform itself uses.
-var Reserved = map[string]bool{"api": true, "dash": true}
+var Reserved = map[string]bool{"api": true, "dash": true, "registry": true}
 
 var (
-	ErrInvalidName = errors.New("invalid or reserved app name (1-45 lowercase letters, digits or inner hyphens; api and dash are reserved)")
+	ErrInvalidName = errors.New("invalid or reserved app name (1-45 lowercase letters, digits or inner hyphens; api, dash and registry are reserved)")
 	ErrNotFound    = errors.New("not found")
 )
 
@@ -204,8 +204,9 @@ func (s *Service) run(ctx context.Context, app, build, env, source string) (Resu
 	}
 	var crons *[]string
 	var vars map[string]any
-	var consumers []map[string]any
+	var consumers, containers []map[string]any
 	s.Store.View(func(st store.State) {
+		containers = st.ContainerEntries(app)
 		if a := st.FindApp(app); a != nil {
 			crons = a.Crons
 			vars = varValues(a.Vars)
@@ -218,7 +219,7 @@ func (s *Service) run(ctx context.Context, app, build, env, source string) (Resu
 	out, err := s.Runtime.Deploy(ctx, runtime.DeployRequest{
 		App: app, ProjectDir: dir, Env: env, Secrets: secretValues, Crons: crons, Vars: vars,
 		VersionID: id, VersionTag: annotations.Tag, VersionTime: now,
-		QueueConsumers: consumers,
+		QueueConsumers: consumers, Containers: containers,
 	})
 	if err != nil {
 		return Result{}, UserError{err}

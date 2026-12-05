@@ -59,6 +59,15 @@ api.{$HOMEFLARE_DOMAIN} {
 	reverse_proxy localhost:8787
 }
 
+# Container image registry (HOMEFLARE_CONTAINERS=on): the platform checks
+# credentials and proxies to homeflare-registry. Without containers the
+# platform answers 404.
+registry.{$HOMEFLARE_DOMAIN} {
+	reverse_proxy localhost:8787 {
+		flush_interval -1
+	}
+}
+
 # Dashboard (same platform, so the session cookie and API share an origin).
 dash.{$HOMEFLARE_DOMAIN} {
 	reverse_proxy localhost:8787

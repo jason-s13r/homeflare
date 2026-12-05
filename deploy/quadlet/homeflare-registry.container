@@ -1,0 +1,24 @@
+# Homeflare's container image registry (HOMEFLARE_CONTAINERS=on): CNCF
+# Distribution on the homeflare network, images on the homeflare-registry
+# volume. It has no auth of its own and publishes no port: the platform
+# checks credentials and proxies to it, and Caddy serves the platform at
+# registry.<HOMEFLARE_DOMAIN> (where Wrangler pushes and celld deploy pulls).
+[Unit]
+Description=Homeflare container registry
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=docker.io/library/registry:3
+ContainerName=homeflare-registry
+Network=homeflare.network
+Volume=homeflare-registry:/var/lib/registry
+# Upload locations relative to the request, so they work through the proxy.
+Environment=REGISTRY_HTTP_RELATIVEURLS=true
+Environment=REGISTRY_STORAGE_DELETE_ENABLED=true
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

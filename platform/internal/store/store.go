@@ -26,8 +26,11 @@ type State struct {
 	KV        []KVNamespace `json:"kv_namespaces,omitempty"`
 	Queues    []Queue       `json:"queues,omitempty"`
 	Workflows []Workflow    `json:"workflows,omitempty"`
-	Sessions  []Session     `json:"sessions,omitempty"`
-	SetupHash string        `json:"setup_hash,omitempty"`
+	// ContainerApps are Wrangler's container applications: an image for a
+	// Durable Object class of a Worker.
+	ContainerApps []ContainerApp `json:"container_apps,omitempty"`
+	Sessions      []Session      `json:"sessions,omitempty"`
+	SetupHash     string         `json:"setup_hash,omitempty"`
 	// Builds are git builds, newest last, the latest few per app.
 	Builds []Build `json:"builds,omitempty"`
 	// GitAccounts are connected GitHub, Forgejo/Gitea and GitLab accounts.
@@ -420,6 +423,42 @@ type Workflow struct {
 	VersionID  string    `json:"version_id"`
 	CreatedOn  time.Time `json:"created_on"`
 	ModifiedOn time.Time `json:"modified_on"`
+}
+
+// ContainerApp is a Cloudflare container application (`wrangler deploy` with
+// `containers`): the image a Worker's Durable Object class runs. Its
+// entry goes into the Worker's celld config as a `containers` entry.
+type ContainerApp struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	App          string    `json:"app"`
+	Class        string    `json:"class"`
+	NamespaceID  string    `json:"namespace_id"`
+	Image        string    `json:"image"`
+	InstanceType string    `json:"instance_type,omitempty"`
+	MaxInstances int       `json:"max_instances,omitempty"`
+	Version      int       `json:"version"`
+	CreatedOn    time.Time `json:"created_on"`
+	ModifiedOn   time.Time `json:"modified_on"`
+}
+
+// ContainerEntries are the celld `containers` entries for app's applications.
+func (s *State) ContainerEntries(app string) []map[string]any {
+	var out []map[string]any
+	for _, c := range s.ContainerApps {
+		if c.App != app {
+			continue
+		}
+		e := map[string]any{"class_name": c.Class, "image": c.Image}
+		if c.InstanceType != "" {
+			e["instance_type"] = c.InstanceType
+		}
+		if c.MaxInstances > 0 {
+			e["max_instances"] = c.MaxInstances
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 func (s *State) FindWorkflow(name string) *Workflow {
