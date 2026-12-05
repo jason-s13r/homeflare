@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Wrangler against this machine's Homeflare instead of Cloudflare.
+#
+#   homeflare-wrangler deploy -c wrangler.jsonc
+#   homeflare-wrangler secret put NAME
+#   homeflare-wrangler run pnpm install      # any command, same environment
+#
+# It runs in the homeflare-builder image (Node, corepack for pnpm and yarn)
+# on the homeflare network, so the host needs no Node and Wrangler talks to
+# the platform directly (http://homeflare:8787/client/v4). The current
+# folder's git repository (or the folder itself) is mounted at the same path,
+# so a Worker in a monorepo still sees the whole workspace. Package-manager
+# caches are kept in the homeflare-build-cache volume, as git builds use.
+#
+# The API token: a Homeflare API token (Dashboard -> API tokens), from
+# CLOUDFLARE_API_TOKEN or ~/.config/homeflare/wrangler.env:
+#   CLOUDFLARE_API_TOKEN=...
+# CLOUDFLARE_ACCOUNT_ID is optional: Homeflare has one account.
+set -euo pipefail
+
+config_dir="${HOMEFLARE_CONFIG_DIR:-$HOME/.config/homeflare}"
+if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] && [ -f "$config_dir/wrangler.env" ]; then
+	CLOUDFLARE_API_TOKEN="$(sed -n 's/^CLOUDFLARE_API_TOKEN=//p' "$config_dir/wrangler.env" | tail -n 1)"
+	[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || CLOUDFLARE_ACCOUNT_ID="$(sed -n 's/^CLOUDFLARE_ACCOUNT_ID=//p' "$config_dir/wrangler.env" | tail -n 1)"
+fi
+if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+	echo "homeflare-wrangler: no API token. Make one in the Homeflare Dashboard (API tokens) and put" >&2
+	echo "  CLOUDFLARE_API_TOKEN=<token>" >&2
+	echo "in $config_dir/wrangler.env (chmod 600), or export it." >&2
+	exit 1
+fi
+
+image="${HOMEFLARE_WRANGLER_IMAGE:-localhost/homeflare-builder:latest}"
+api="${HOMEFLARE_WRANGLER_API:-http://homeflare:8787/client/v4}"
+root="${HOMEFLARE_WRANGLER_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+# Resolved paths on both sides: on Fedora Atomic (Bazzite, Silverblue) /home
+# is a link to /var/home, and git reports the resolved one.
+root="$(cd "$root" && pwd -P)"
+here="$(pwd -P)"
+case "$here/" in
+"$root"/*) ;;
+*) echo "homeflare-wrangler: $here isn't inside $root" >&2; exit 1 ;;
+esac
+
+if [ "${1:-}" = run ]; then
+	shift
+	[ $# -gt 0 ] || { echo "usage: homeflare-wrangler run <command> [args...]" >&2; exit 2; }
+	cmd=("$@")
+else
+	# The project's own Wrangler when it has one, otherwise the latest.
+	cmd=(npx --yes wrangler "$@")
+fi
+
+tty=()
+[ -t 0 ] && [ -t 1 ] && tty=(-t)
+env=(
+	-e CLOUDFLARE_API_BASE_URL="$api"
+	-e CLOUDFLARE_API_TOKEN
+	-e WRANGLER_SEND_METRICS=false
+	-e npm_config_cache=/cache/npm -e COREPACK_HOME=/cache/corepack
+	-e YARN_CACHE_FOLDER=/cache/yarn -e PNPM_HOME=/cache/pnpm
+	-e npm_config_store_dir=/cache/pnpm-store
+)
+[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] && env+=(-e CLOUDFLARE_ACCOUNT_ID)
+[ -n "${CI:-}" ] && env+=(-e CI)
+export CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-}"
+
+# Rootless Podman maps the container's root to you, so files it writes
+# (node_modules, .wrangler) are yours. SELinux labels are left alone so the
+# repository isn't relabelled.
+exec podman run --rm -i "${tty[@]}" \
+	--network homeflare \
+	--security-opt label=disable \
+	-v "$root:$root" -w "$here" \
+	-v homeflare-build-cache:/cache \
+	"${env[@]}" \
+	--entrypoint "" \
+	"$image" "${cmd[@]}"
