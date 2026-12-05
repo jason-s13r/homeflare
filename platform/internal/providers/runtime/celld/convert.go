@@ -78,7 +78,7 @@ type Options struct {
 	ContainerApps []map[string]any
 	// Media says runtimes have a media service (CELLD_MEDIA_URL, from
 	// HOMEFLARE_MEDIA=on), so a `media` binding is passed to celld. It needs a
-	// celld with the media binding (celld-homeflare).
+	// celld with the media binding (jason-s13r/celld).
 	Media bool
 	// Email says runtimes have an email relay (CELLD_EMAIL_URL, from
 	// HOMEFLARE_EMAIL=cloudflare), so `send_email` bindings are passed to

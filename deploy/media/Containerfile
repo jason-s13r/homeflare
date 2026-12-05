@@ -1,5 +1,5 @@
 # homeflare-media: Media Transformations by ffmpeg, for the `media` binding of
-# a celld built with it (celld-homeflare). Runtimes reach it at
+# a celld built with it (jason-s13r/celld). Runtimes reach it at
 # http://homeflare-media:8080 (CELLD_MEDIA_URL).
 #
 # Build from the repo root (install.sh does, with HOMEFLARE_MEDIA=on):

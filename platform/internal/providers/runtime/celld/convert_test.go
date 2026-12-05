@@ -91,7 +91,7 @@ func TestConvertVersionMetadata(t *testing.T) {
 		t.Fatalf("upstream: %v", out.Config)
 	}
 
-	// celld-homeflare: Cloudflare's {id, tag, timestamp}.
+	// jason-s13r/celld: Cloudflare's {id, tag, timestamp}.
 	out, err = Convert(cfg(vm), Options{VersionID: "abc", VersionTag: "v1", VersionTime: when, Features: Features{"version-metadata": true}})
 	if err != nil {
 		t.Fatal(err)

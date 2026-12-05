@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Features are what a patched celld (celld-homeflare) adds to upstream, from
+// Features are what a patched celld (jason-s13r/celld) adds to upstream, from
 // the `homeflare:` line of `celld --version`. Upstream celld prints no such
 // line, so it has none. Homeflare sends a config key only to a celld that
 // accepts it.

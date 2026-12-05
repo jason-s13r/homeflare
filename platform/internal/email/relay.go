@@ -1,5 +1,5 @@
 // Package email relays Workers' send_email bindings to Cloudflare's Email
-// Sending API. celld-homeflare's binding posts each message, already in the
+// Sending API. jason-s13r/celld's binding posts each message, already in the
 // REST API's shape, to CELLD_EMAIL_URL/send (http://homeflare:8787/email/<app>)
 // with that app's token; the relay sends it on with the account's API token
 // and hands Cloudflare's answer back unchanged, so the binding sees

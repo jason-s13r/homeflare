@@ -35,8 +35,8 @@ scripts:
   # from any folder (dispat exec runs where it's called).
   sync-lock: npm install --package-lock-only --ignore-scripts --prefix "$(git rev-parse --show-toplevel)/dashboard"
   # The Homeflare images, tagged with the platform's version. IMAGE_PREFIX
-  # (ghcr.io/<owner>) comes from the release workflow; CELLD_IMAGE too, once
-  # there is a public celld image. Unset (a local release), nothing is pushed.
+  # (ghcr.io/<owner>) comes from the release workflow, and CELLD_IMAGE when the
+  # repository sets it. Unset (a local release), nothing is pushed.
   publish-images: |
     set -eu
     if [ -z "${IMAGE_PREFIX:-}" ]; then echo "IMAGE_PREFIX unset: no images pushed"; exit 0; fi

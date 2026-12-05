@@ -6,10 +6,10 @@ name: Release
 # creates the GitHub releases, and the platform's publish stage pushes
 # Homeflare's images to ghcr.io/<owner>/homeflare-*:X.Y.Z (and :latest).
 #
-# The runtime and platform images sit on celld, so they are only built when
-# the repository variable CELLD_IMAGE names a celld image (Settings → Secrets
-# and variables → Actions → Variables). Until then the other images publish
-# and those two are skipped.
+# The runtime and platform images sit on the celld pinned in
+# deploy/runtime/Containerfile (jason-s13r/celld). The repository variable
+# CELLD_IMAGE, when set, names another (Settings → Secrets and variables →
+# Actions → Variables).
 #
 # Manual, not on push: a release is a decision, and dispat's own release
 # commit would otherwise re-enter the trigger.

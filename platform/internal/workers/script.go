@@ -436,7 +436,7 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 			}
 			producers = append(producers, p)
 		case "ratelimit":
-			// Rate Limiting: counted on each node by celld-homeflare; the
+			// Rate Limiting: counted on each node by jason-s13r/celld; the
 			// conversion refuses it for a celld without the binding.
 			ratelimits = append(ratelimits, map[string]any{"name": name, "namespace_id": bd["namespace_id"], "simple": bd["simple"]})
 		case "send_email":

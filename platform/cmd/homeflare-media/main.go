@@ -1,7 +1,7 @@
 // Command homeflare-media is Homeflare's media service: Cloudflare's Media
 // Transformations (frames, clips, spritesheets and audio from a video) done
 // by ffmpeg, for the `media` binding of a celld built with it
-// (celld-homeflare). celld reaches it at CELLD_MEDIA_URL.
+// (jason-s13r/celld). celld reaches it at CELLD_MEDIA_URL.
 //
 // POST /transform: the body is the input media; the x-media-transform header
 // holds {"transform": {...}, "output": {...}}, the binding's arguments. The

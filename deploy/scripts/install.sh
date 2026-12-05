@@ -73,11 +73,16 @@ for f in sites.caddy public.caddy rules.caddy container-sites.caddy container-ru
 done
 
 # 2. Images
-# celld: upstream's image, or one built from HOMEFLARE_CELLD_SOURCE.
+# celld: the image pinned in deploy/runtime/Containerfile (jason-s13r/celld),
+# HOMEFLARE_CELLD_IMAGE, or one built from HOMEFLARE_CELLD_SOURCE (which wins).
 runtime_args=()
 celld_source="$(env_get HOMEFLARE_CELLD_SOURCE)"
+celld_image="$(env_get HOMEFLARE_CELLD_IMAGE)"
 if [ -n "$celld_source" ]; then
   celld_image="$(build_celld "$celld_source")"
+fi
+if [ -n "$celld_image" ]; then
+  info "celld: $celld_image"
   runtime_args+=(--build-arg "CELLD_IMAGE=$celld_image")
 fi
 info "Building $RUNTIME_IMAGE"
@@ -181,8 +186,9 @@ if [ "$media" = on ]; then
     env_set CELLD_MEDIA_URL "$MEDIA_URL"
     media_changed=1
   fi
-  [ -n "$celld_source" ] ||
-    warn "HOMEFLARE_MEDIA=on, but upstream celld has no media binding: set HOMEFLARE_CELLD_SOURCE to a celld built with it (celld-homeflare)"
+  case "$celld_image" in
+    *denoland/celld*) warn "HOMEFLARE_MEDIA=on, but upstream celld ($celld_image) has no media binding: leave HOMEFLARE_CELLD_IMAGE unset for jason-s13r/celld" ;;
+  esac
 else
   rm -f "$QUADLET_DIR/homeflare-media.container"
   if [ -n "$(env_get CELLD_MEDIA_URL)" ]; then

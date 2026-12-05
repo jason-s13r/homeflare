@@ -2,7 +2,7 @@
 # spritesheets, audio) by ffmpeg for Workers' `media` bindings. install.sh
 # adds it when HOMEFLARE_MEDIA=on and points runtimes at it with
 # CELLD_MEDIA_URL=http://homeflare-media:8080. The binding itself needs a
-# celld built with it (HOMEFLARE_CELLD_SOURCE: celld-homeflare).
+# celld built with it (HOMEFLARE_CELLD_SOURCE: jason-s13r/celld).
 #
 # On the homeflare network only; not published on the host. Inputs and
 # outputs are temporary files in the container.

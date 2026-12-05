@@ -141,7 +141,7 @@ type Queues interface {
 	QueueOp(ctx context.Context, app, queue, op string, limit int) (json.RawMessage, error)
 }
 
-// FeatureReporter says what the runtime adds to its upstream (celld-homeflare's
+// FeatureReporter says what the runtime adds to its upstream (jason-s13r/celld's
 // patches: media, version-metadata, ...). Optional.
 type FeatureReporter interface {
 	RuntimeFeatures() []string

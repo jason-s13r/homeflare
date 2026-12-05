@@ -5,9 +5,9 @@
 #
 #   deploy/scripts/publish-images.sh 0.1.0 ghcr.io/jason-s13r
 #
-# Builds the images the way install.sh does. The runtime and platform images
-# sit on celld, so they are built only when CELLD_IMAGE names the celld image
-# to use (e.g. ghcr.io/jason-s13r/celld:<tag>); without it they are skipped.
+# Builds the images the way install.sh does. The runtime (and so the platform)
+# sits on the celld pinned in deploy/runtime/Containerfile; CELLD_IMAGE names
+# another (e.g. ghcr.io/jason-s13r/celld:main).
 #
 # Env: CELLD_IMAGE (optional), CHANNEL (stable by default; anything else gets
 # no :latest), DRY_RUN=1 prints the podman commands instead of running them.
@@ -39,9 +39,7 @@ publish builder "$repo/deploy/builder"
 publish peertube-runner "$repo/deploy/peertube-runner"
 publish media -f "$repo/deploy/media/Containerfile" "$repo"
 
-if [ -n "${CELLD_IMAGE:-}" ]; then
-  publish runtime --build-arg "CELLD_IMAGE=$CELLD_IMAGE" "$repo/deploy/runtime"
-  publish platform -f "$repo/platform/Containerfile" "$repo"
-else
-  echo "==> skipping homeflare-runtime and homeflare-platform: no CELLD_IMAGE"
-fi
+runtime_args=()
+[ -n "${CELLD_IMAGE:-}" ] && runtime_args+=(--build-arg "CELLD_IMAGE=$CELLD_IMAGE")
+publish runtime "${runtime_args[@]}" "$repo/deploy/runtime"
+publish platform -f "$repo/platform/Containerfile" "$repo"
