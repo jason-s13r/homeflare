@@ -33,10 +33,13 @@ fi
 image="${HOMEFLARE_WRANGLER_IMAGE:-localhost/homeflare-builder:latest}"
 api="${HOMEFLARE_WRANGLER_API:-http://homeflare:8787/client/v4}"
 root="${HOMEFLARE_WRANGLER_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
-root="$(cd "$root" && pwd)"
-case "$PWD/" in
+# Resolved paths on both sides: on Fedora Atomic (Bazzite, Silverblue) /home
+# is a link to /var/home, and git reports the resolved one.
+root="$(cd "$root" && pwd -P)"
+here="$(pwd -P)"
+case "$here/" in
 "$root"/*) ;;
-*) echo "homeflare-wrangler: $PWD isn't inside $root" >&2; exit 1 ;;
+*) echo "homeflare-wrangler: $here isn't inside $root" >&2; exit 1 ;;
 esac
 
 if [ "${1:-}" = run ]; then
@@ -68,7 +71,7 @@ export CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-}"
 exec podman run --rm -i "${tty[@]}" \
 	--network homeflare \
 	--security-opt label=disable \
-	-v "$root:$root" -w "$PWD" \
+	-v "$root:$root" -w "$here" \
 	-v homeflare-build-cache:/cache \
 	"${env[@]}" \
 	--entrypoint "" \
