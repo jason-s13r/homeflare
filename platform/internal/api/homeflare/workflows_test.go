@@ -29,6 +29,8 @@ func TestWorkflowsWranglerDeploy(t *testing.T) {
 		"main_module": "index.js", "compatibility_date": "2026-11-01",
 		"bindings": []map[string]any{
 			{"name": "RUN_WORKFLOW", "type": "workflow", "workflow_name": "diffinery-run", "class_name": "RunWorkflow"},
+			{"name": "RL_AUTH", "type": "ratelimit", "namespace_id": "1001", "simple": map[string]any{"limit": 20, "period": 60}},
+			{"name": "EMAIL", "type": "send_email", "allowed_sender_addresses": []string{"n@example.com"}},
 		},
 	}
 	body, ct := scriptUpload(t, meta, map[string]string{"index.js": "export default {}"})
@@ -42,6 +44,12 @@ func TestWorkflowsWranglerDeploy(t *testing.T) {
 	}
 	if wf, _ := json.Marshal(cfg["workflows"]); string(wf) != `[{"binding":"RUN_WORKFLOW","class_name":"RunWorkflow","name":"diffinery-run"}]` {
 		t.Fatalf("celld config workflows: %s", wf)
+	}
+	if rl, _ := json.Marshal(cfg["ratelimits"]); string(rl) != `[{"name":"RL_AUTH","namespace_id":"1001","simple":{"limit":20,"period":60}}]` {
+		t.Fatalf("ratelimits: %s", rl)
+	}
+	if em, _ := json.Marshal(cfg["send_email"]); string(em) != `[{"allowed_sender_addresses":["n@example.com"],"name":"EMAIL"}]` {
+		t.Fatalf("send_email: %s", em)
 	}
 
 	if r := e.json("PUT", acct+"/workflows/diffinery-run", tok, put); !r.Success {

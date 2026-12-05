@@ -41,6 +41,12 @@ type Config struct {
 	LogRetention    time.Duration // how long Worker logs are kept
 	AccessLogListen string        // where Caddy streams its access log (in the pod)
 	TelemetryURL    string        // OTLP base URL runtimes send to; "off" disables it
+
+	// Email: send_email bindings relayed to Cloudflare Email Sending.
+	Email          string // "cloudflare" turns the relay on; "" or "off" leaves send_email unsupported
+	EmailAPIToken  string // Cloudflare API token with Email Sending Write (default CF_API_TOKEN)
+	EmailAccountID string // the sending Cloudflare account (default: TUNNEL_TOKEN's account)
+	PlatformURL    string // where runtimes reach the platform (the relay's base URL)
 }
 
 func Load() (Config, error) {
@@ -63,6 +69,15 @@ func Load() (Config, error) {
 		AccessLogListen: getenv("HOMEFLARE_ACCESS_LOG_LISTEN", "127.0.0.1:8789"),
 		// Runtimes reach the platform by the pod's name on the homeflare network.
 		TelemetryURL: getenv("HOMEFLARE_TELEMETRY_URL", "http://homeflare:8787/otlp"),
+	}
+	c.Email = getenv("HOMEFLARE_EMAIL", "off")
+	c.EmailAPIToken = getenv("CF_EMAIL_API_TOKEN", c.CFAPIToken)
+	c.EmailAccountID = os.Getenv("CF_ACCOUNT_ID")
+	c.PlatformURL = getenv("HOMEFLARE_PLATFORM_URL", "http://homeflare:8787")
+	switch c.Email {
+	case "off", "cloudflare":
+	default:
+		return c, fmt.Errorf("HOMEFLARE_EMAIL=%q: use cloudflare or off", c.Email)
 	}
 	retention, err := parseDays(getenv("HOMEFLARE_LOG_RETENTION", "7d"))
 	if err != nil {

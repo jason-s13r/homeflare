@@ -188,3 +188,26 @@ func TestConvertVarsAndQueueConsumers(t *testing.T) {
 		t.Errorf("consumers = %#v", cons)
 	}
 }
+
+func TestConvertRateLimitsAndEmailNeedThePatchedCelld(t *testing.T) {
+	c := cfg(map[string]any{
+		"name":       "diffinery",
+		"ratelimits": []any{map[string]any{"name": "RL_AUTH", "namespace_id": "1001", "simple": map[string]any{"limit": 20, "period": 60}}},
+		"send_email": []any{map[string]any{"name": "EMAIL"}},
+	})
+	_, err := Convert(c, Options{})
+	if err == nil || !strings.Contains(err.Error(), "ratelimits binding") || !strings.Contains(err.Error(), "HOMEFLARE_EMAIL=cloudflare") {
+		t.Fatalf("upstream celld, no relay: %v", err)
+	}
+	_, err = Convert(c, Options{Email: true, Features: Features{"ratelimits": true}})
+	if err == nil || strings.Contains(err.Error(), "ratelimits") || !strings.Contains(err.Error(), "send_email binding") {
+		t.Fatalf("relay on, celld without send-email: %v", err)
+	}
+	out, err := Convert(c, Options{Email: true, Features: Features{"ratelimits": true, "send-email": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Config["ratelimits"] == nil || out.Config["send_email"] == nil {
+		t.Fatalf("not passed through: %#v", out.Config)
+	}
+}
