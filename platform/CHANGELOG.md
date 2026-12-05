@@ -1,5 +1,20 @@
 # Changelog
 
+## platform@0.2.0 (2026-12-05)
+
+### Features
+
+- About page with celld's version and source, and the changelogs
+  celld's source and commit come from the runtime image's OCI labels; build_celld now sets them.
+
+- show Homeflare's version in the Dashboard
+  The release sets it from dispat; install.sh from git describe (platform@* tags).
+
+### Dependencies
+
+- dashboard: 0.1.0 -> 0.2.0
+
+
 ## platform@0.1.0 (2026-12-05)
 
 ### Features
