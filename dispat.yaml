@@ -13,13 +13,16 @@
 # package and is never versioned on its own: use the repo scope, which releases
 # nothing: chore(repo):, fix(repo):, docs(repo):.
 #
-# Nothing is published to a registry yet: a release is a changelog entry, one
-# release commit and an annotated tag per package ({name}@{version}).
+# A release is a changelog entry, one release commit and an annotated tag per
+# package ({name}@{version}), plus, for platform, Homeflare's images on GHCR
+# (deploy/scripts/publish-images.sh). Run it from GitHub: Actions → Release.
 
 packages:
   platform:
     path: platform
     dependencies: [dashboard]
+    flow:
+      publish: publish-images
   dashboard:
     path: dashboard
     # Keep package.json (and its lockfile) at the released version.
@@ -31,6 +34,13 @@ scripts:
   # dashboard/package-lock.json follows package.json. --prefix makes it work
   # from any folder (dispat exec runs where it's called).
   sync-lock: npm install --package-lock-only --ignore-scripts --prefix "$(git rev-parse --show-toplevel)/dashboard"
+  # The Homeflare images, tagged with the platform's version. IMAGE_PREFIX
+  # (ghcr.io/<owner>) comes from the release workflow; CELLD_IMAGE too, once
+  # there is a public celld image. Unset (a local release), nothing is pushed.
+  publish-images: |
+    set -eu
+    if [ -z "${IMAGE_PREFIX:-}" ]; then echo "IMAGE_PREFIX unset: no images pushed"; exit 0; fi
+    CHANNEL="$DISPAT_CHANNEL" "$(git rev-parse --show-toplevel)/deploy/scripts/publish-images.sh" "$DISPAT_NEW_VERSION" "$IMAGE_PREFIX"
 
 # Scopes that are deliberately not packages, and resolve to nothing.
 #   release  dispat's own release-commit scope
@@ -41,5 +51,8 @@ changelog:
   enabled: true
 commit:
   enabled: true
-  # Run locally for now; push the release commit and tags yourself.
-  push: false
+  push: true
+  name: github-actions[bot]
+  email: github-actions[bot]@users.noreply.github.com
+github:
+  enabled: true

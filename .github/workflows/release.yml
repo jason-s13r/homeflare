@@ -1,0 +1,110 @@
+name: Release
+
+# dispat works out the release from the conventional commits since the last
+# tags: dashboard@X.Y.Z and platform@X.Y.Z (the platform's is Homeflare's
+# version). It writes the changelogs, makes one release commit, tags, pushes,
+# creates the GitHub releases, and the platform's publish stage pushes
+# Homeflare's images to ghcr.io/<owner>/homeflare-*:X.Y.Z (and :latest).
+#
+# The runtime and platform images sit on celld, so they are only built when
+# the repository variable CELLD_IMAGE names a celld image (Settings → Secrets
+# and variables → Actions → Variables). Until then the other images publish
+# and those two are skipped.
+#
+# Manual, not on push: a release is a decision, and dispat's own release
+# commit would otherwise re-enter the trigger.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# dispat takes a release-lock tag on the remote and refuses a concurrent run.
+# Queueing here means a second dispatch waits instead of being refused.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Is there anything to release
+    runs-on: ubuntu-latest
+    outputs:
+      releasing: ${{ steps.status.outputs.releasing }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: yohimik/dispat@v1
+
+      # --require-release exits 3 when the plan releases nothing and 1 when
+      # something is wrong, so a broken config fails rather than reading as
+      # "nothing to release".
+      - name: Compute the plan
+        id: status
+        run: |
+          rc=0
+          dispat status --require-release || rc=$?
+          case "$rc" in
+            0) echo "releasing=true" >> "$GITHUB_OUTPUT" ;;
+            3)
+              echo "releasing=false" >> "$GITHUB_OUTPUT"
+              echo "### Nothing to release" >> "$GITHUB_STEP_SUMMARY"
+              echo "" >> "$GITHUB_STEP_SUMMARY"
+              echo "No package has commits since its last tag." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *) exit "$rc" ;;
+          esac
+
+  test:
+    name: Test
+    needs: plan
+    if: needs.plan.outputs.releasing == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The same toolchains the images build with (platform/Containerfile).
+      - name: Platform tests
+        run: >-
+          podman run --rm -v "$PWD/platform:/src:Z" -w /src
+          docker.io/library/golang:1.27-trixie go test ./...
+
+      - name: Dashboard build
+        run: >-
+          podman run --rm -v "$PWD/dashboard:/src:Z" -w /src
+          docker.io/library/node:26-trixie-slim
+          sh -c 'npm ci --no-audit --no-fund && npm run build'
+
+  release:
+    name: Release
+    needs: [plan, test]
+    if: needs.plan.outputs.releasing == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the release lock, the release commit, tags and releases
+      packages: write # pushing images to GHCR
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # npm, for the dashboard's lockfile sync after its version bump.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - uses: yohimik/dispat@v1
+
+      - name: Sign in to GHCR
+        run: echo "$GITHUB_TOKEN" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run the release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}
+          CELLD_IMAGE: ${{ vars.CELLD_IMAGE }}
+        run: dispat --log-format json
