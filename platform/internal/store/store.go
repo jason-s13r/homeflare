@@ -25,6 +25,7 @@ type State struct {
 	R2        []R2Bucket    `json:"r2_buckets,omitempty"`
 	KV        []KVNamespace `json:"kv_namespaces,omitempty"`
 	Queues    []Queue       `json:"queues,omitempty"`
+	Workflows []Workflow    `json:"workflows,omitempty"`
 	Sessions  []Session     `json:"sessions,omitempty"`
 	SetupHash string        `json:"setup_hash,omitempty"`
 	// Builds are git builds, newest last, the latest few per app.
@@ -405,6 +406,29 @@ func (s *State) QueueConsumers(app string) []map[string]any {
 		}
 	}
 	return out
+}
+
+// Workflow is a Cloudflare Workflow. On celld its instances are cells in the
+// fleet of the Worker that defines its class, so one Worker owns it.
+// Wrangler registers it after each upload; the Worker's config carries the
+// binding that celld runs.
+type Workflow struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	App        string    `json:"app"`
+	ClassName  string    `json:"class_name"`
+	VersionID  string    `json:"version_id"`
+	CreatedOn  time.Time `json:"created_on"`
+	ModifiedOn time.Time `json:"modified_on"`
+}
+
+func (s *State) FindWorkflow(name string) *Workflow {
+	for i := range s.Workflows {
+		if s.Workflows[i].Name == name {
+			return &s.Workflows[i]
+		}
+	}
+	return nil
 }
 
 func (s *State) FindKV(id string) *KVNamespace {
