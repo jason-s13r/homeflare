@@ -204,21 +204,22 @@ else
   rm -f "$QUADLET_DIR/homeflare-peertube-runner.container" # its volume keeps the registration
 fi
 if [ "$storage" = rustfs ]; then
-  # HOMEFLARE_RUSTFS_DIR: a host directory for RustFS's data in place of the
-  # homeflare-rustfs-data volume. Z labels it for the container (SELinux); U
-  # gives it to RustFS's user, as with the volume.
-  rustfs_dir="$(env_get HOMEFLARE_RUSTFS_DIR)"
-  if [ -n "$rustfs_dir" ]; then
-    case "$rustfs_dir" in /*) ;; *) die "HOMEFLARE_RUSTFS_DIR must be an absolute path: $rustfs_dir" ;; esac
-    mkdir -p "$rustfs_dir"
-    sed "s|^Volume=homeflare-rustfs-data:/data:U\$|Volume=${rustfs_dir}:/data:Z,U|" \
-      "$DEPLOY_DIR/quadlet/homeflare-rustfs.container" > "$QUADLET_DIR/homeflare-rustfs.container"
-    chmod 644 "$QUADLET_DIR/homeflare-rustfs.container"
-  else
-    install -m 644 "$DEPLOY_DIR/quadlet/homeflare-rustfs.container" "$QUADLET_DIR/"
-  fi
+  # HOMEFLARE_RUSTFS_VOLUME: where RustFS keeps its data. A Podman volume
+  # name (default homeflare-rustfs-data), or an absolute path to a host
+  # directory. U gives it to RustFS's user; a directory also gets Z, its
+  # SELinux label for the container (a volume is labelled already).
+  rustfs_volume="$(env_get HOMEFLARE_RUSTFS_VOLUME)"; rustfs_volume="${rustfs_volume:-homeflare-rustfs-data}"
+  case "$rustfs_volume" in
+    /*[[:space:]\|:]*) die "HOMEFLARE_RUSTFS_VOLUME can't hold spaces, | or : in a path: $rustfs_volume" ;;
+    /*) mkdir -p "$rustfs_volume"; rustfs_mount="${rustfs_volume}:/data:Z,U" ;;
+    *[!A-Za-z0-9_.-]*|[!A-Za-z0-9]*) die "HOMEFLARE_RUSTFS_VOLUME is neither a volume name nor an absolute path: $rustfs_volume" ;;
+    *) rustfs_mount="${rustfs_volume}:/data:U" ;;
+  esac
+  sed "s|^Volume=homeflare-rustfs-data:/data:U\$|Volume=${rustfs_mount}|" \
+    "$DEPLOY_DIR/quadlet/homeflare-rustfs.container" > "$QUADLET_DIR/homeflare-rustfs.container"
+  chmod 644 "$QUADLET_DIR/homeflare-rustfs.container"
 else
-  rm -f "$QUADLET_DIR/homeflare-rustfs.container" # its volume, homeflare-rustfs-data, is kept
+  rm -f "$QUADLET_DIR/homeflare-rustfs.container" # its data (HOMEFLARE_RUSTFS_VOLUME) is kept
 fi
 # Each runtime reads its fleet bucket from a drop-in. The platform writes
 # them too; this covers instances from before drop-ins existed.
