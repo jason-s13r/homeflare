@@ -35,8 +35,9 @@ Exec=--bucket ${HOMEFLARE_APP_BUCKET} --listen 0.0.0.0:8080 --internal-listen 0.
 [Service]
 EnvironmentFile=%h/.config/homeflare/homeflare.env
 Restart=always
-# Wait at least one celld lease lifetime (default 10s) between restarts.
-RestartSec=15
+# Wait at least one celld lease lifetime (CELLD_TTL_MS, 30s as install.sh
+# sets it) between restarts.
+RestartSec=35
 # Longer than StopTimeout, so systemd doesn't kill the stop either.
 TimeoutStopSec=90
 

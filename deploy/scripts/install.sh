@@ -161,6 +161,16 @@ else
   rm -f "$QUADLET_DIR/homeflare-cloudflared.container"
   with_tunnel=0
 fi
+# celld's node lease. Each runtime renews it in the fleet bucket and halts if a
+# renewal doesn't land in time (a quarter of the TTL per attempt), which on one
+# busy machine (CI containers, RustFS slow under load) restarts every Worker.
+# celld's 10s default suits a fleet of machines handing work over quickly; one
+# machine has no one to hand over to, so Homeflare gives the lease 30s. Change
+# it in homeflare.env; this only fills it in when it's missing.
+if [ -z "$(env_get CELLD_TTL_MS)" ]; then
+  env_set CELLD_TTL_MS 30000
+fi
+
 # Media Transformations (HOMEFLARE_MEDIA=on): runtimes find the service
 # through CELLD_MEDIA_URL, which also tells the platform to accept `media`
 # bindings.
