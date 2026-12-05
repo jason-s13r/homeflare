@@ -25,6 +25,7 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	registerRoutes(mux, d, h)
 	registerKV(mux, d, h)
 	registerQueues(mux, d, h)
+	registerWorkflows(mux, d, h)
 	mux.HandleFunc("GET "+prefix+"/user/tokens/verify", h.verify)
 	// Cloudflare verifies account-owned tokens here. Homeflare has one account
 	// and its tokens work for it, so this answers the same as the user form.

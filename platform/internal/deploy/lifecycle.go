@@ -189,6 +189,9 @@ func (s *Service) Delete(ctx context.Context, app string, withData bool) (Delete
 			st.KV = slices.DeleteFunc(st.KV, func(k store.KVNamespace) bool { return k.App == app })
 			st.Queues = slices.DeleteFunc(st.Queues, func(q store.Queue) bool { return q.App == app })
 		}
+		// A Workflow is its Worker's class: without the Worker it can't run.
+		// Its instances stay in the fleet unless the data goes too.
+		st.Workflows = slices.DeleteFunc(st.Workflows, func(w store.Workflow) bool { return w.App == app })
 		// The Worker's no longer there to consume its queues.
 		for i := range st.Queues {
 			if c := st.Queues[i].Consumer; c != nil && c.Script == app {
