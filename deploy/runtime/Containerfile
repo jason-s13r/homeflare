@@ -4,7 +4,7 @@
 # homeflare-image workflow. Pinned to a commit; HOMEFLARE.md there lists them.
 # install.sh replaces it with HOMEFLARE_CELLD_IMAGE, or with a celld built
 # from HOMEFLARE_CELLD_SOURCE. Upstream's is ghcr.io/denoland/celld:v0.6.3.
-ARG CELLD_IMAGE=ghcr.io/jason-s13r/celld:46ee9a6fbca8
+ARG CELLD_IMAGE=ghcr.io/jason-s13r/celld:ee3f48e1f928
 ARG ESBUILD_VERSION=0.28.2
 
 FROM docker.io/library/node:26-trixie-slim AS esbuild
