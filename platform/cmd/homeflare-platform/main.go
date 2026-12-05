@@ -418,7 +418,10 @@ func runtimeDropIn(cfg config.Config, tel *telemetry.Service, relay *email.Relay
 		// container of its own; under rootless Podman the bridges live in
 		// the rootless network namespace, so the fence joins that one.
 		if ns := cfg.ContainersFenceNetns; ns != "" && ns != "host" {
-			container += "Environment=CELLD_FENCE_NETNS=" + ns + "\n"
+			// The runtime reaches its containers' ports across Podman's
+			// network isolation; the fence marks its own connections.
+			container += "Environment=CELLD_FENCE_NETNS=" + ns + "\n" +
+				"Environment=CELLD_FENCE_NODE=homeflare-runtime-" + app + "\n"
 		}
 		// A Worker's internal hostnames resolve to the edge's LAN address,
 		// which the fence refuses; send containers' HTTPS there to Caddy's
