@@ -56,12 +56,18 @@ type Config struct {
 	// where the container bridges live. "host" keeps celld's own default (the
 	// host's namespace, for a rootful engine).
 	ContainersFenceNetns string
+	// PrivilegedContainersSocket is another user's Podman socket, where celld
+	// runs the container classes CELLD_PRIVILEGED_CONTAINER_CLASSES names
+	// privileged (a CI runner's own Docker daemon); empty: none run
+	// privileged. PrivilegedContainersFenceNetns is that user's rootless-netns.
+	PrivilegedContainersSocket     string
+	PrivilegedContainersFenceNetns string
 	// ContainersEdge sends Workers' containers that call this machine's
 	// HOMEFLARE_EDGE_IP:443 to Caddy's Workers-only listener (:8444) through
 	// celld's fence, which otherwise refuses the LAN (HOMEFLARE_CONTAINERS_EDGE).
-	ContainersEdge bool
-	ContainerBuilder     string // the docker-compatible CLI `celld deploy` builds images with
-	BuildSocket          string // the Podman socket that CLI talks to, in the platform container
+	ContainersEdge   bool
+	ContainerBuilder string // the docker-compatible CLI `celld deploy` builds images with
+	BuildSocket      string // the Podman socket that CLI talks to, in the platform container
 }
 
 func Load() (Config, error) {
@@ -103,6 +109,11 @@ func Load() (Config, error) {
 	}
 	c.ContainersSocket = getenv("HOMEFLARE_CONTAINERS_SOCKET", "%t/podman/podman.sock")
 	c.ContainersFenceNetns = getenv("HOMEFLARE_CONTAINERS_FENCE_NETNS", "%t/containers/networks/rootless-netns/rootless-netns")
+	c.PrivilegedContainersSocket = getenv("HOMEFLARE_PRIVILEGED_CONTAINERS_SOCKET", "")
+	c.PrivilegedContainersFenceNetns = getenv("HOMEFLARE_PRIVILEGED_CONTAINERS_FENCE_NETNS", "")
+	if c.PrivilegedContainersSocket != "" && c.PrivilegedContainersFenceNetns == "" {
+		return c, fmt.Errorf("HOMEFLARE_PRIVILEGED_CONTAINERS_SOCKET needs HOMEFLARE_PRIVILEGED_CONTAINERS_FENCE_NETNS: the other user's rootless-netns, /run/user/<uid>/containers/networks/rootless-netns/rootless-netns")
+	}
 	switch v := getenv("HOMEFLARE_CONTAINERS_EDGE", "on"); v {
 	case "on":
 		c.ContainersEdge = true

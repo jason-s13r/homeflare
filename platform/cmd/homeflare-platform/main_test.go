@@ -43,8 +43,12 @@ func TestRuntimeDropIn(t *testing.T) {
 		t.Errorf("container edge off:\n%s", got)
 	}
 	cfg.ContainersFenceNetns = "host"
-	if got := runtimeDropIn(cfg, tel, nil, "diffinery"); strings.Contains(got, "CELLD_FENCE_NETNS") {
+	if got := runtimeDropIn(cfg, tel, nil, "diffinery"); strings.Contains(got, "CELLD_FENCE_NETNS") || strings.Contains(got, "CELLD_PRIVILEGED") {
 		t.Errorf("fence netns host:\n%s", got)
+	}
+	cfg.PrivilegedContainersSocket, cfg.PrivilegedContainersFenceNetns = "/run/homeflare-ci/podman.sock", "/run/user/1001/containers/networks/rootless-netns/rootless-netns"
+	if got := runtimeDropIn(cfg, tel, nil, "diffinery"); !strings.Contains(got, "Volume=/run/homeflare-ci/podman.sock:/run/homeflare-privileged.sock\nEnvironment=CELLD_PRIVILEGED_CONTAINER_HOST=unix:///run/homeflare-privileged.sock\nEnvironment=CELLD_PRIVILEGED_FENCE_NETNS=/run/user/1001/containers/networks/rootless-netns/rootless-netns\n") {
+		t.Errorf("privileged containers:\n%s", got)
 	}
 	cfg.Containers = false
 	relay := &email.Relay{Key: []byte("k"), URL: "http://homeflare:8787"}

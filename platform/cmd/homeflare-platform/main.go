@@ -425,6 +425,13 @@ func runtimeDropIn(cfg config.Config, tel *telemetry.Service, relay *email.Relay
 			container += "Environment=CELLD_FENCE_NETNS=" + ns + "\n" +
 				"Environment=CELLD_FENCE_NODE=homeflare-runtime-" + app + "\n"
 		}
+		// Privileged classes run on another user's Podman, fenced in that
+		// user's rootless-netns; celld refuses them without it.
+		if cfg.PrivilegedContainersSocket != "" {
+			container += "Volume=" + cfg.PrivilegedContainersSocket + ":/run/homeflare-privileged.sock\n" +
+				"Environment=CELLD_PRIVILEGED_CONTAINER_HOST=unix:///run/homeflare-privileged.sock\n" +
+				"Environment=CELLD_PRIVILEGED_FENCE_NETNS=" + cfg.PrivilegedContainersFenceNetns + "\n"
+		}
 		// A Worker's internal hostnames resolve to the edge's LAN address,
 		// which the fence refuses; send containers' HTTPS there to Caddy's
 		// Workers-only listener, found by the pod's name on the homeflare
