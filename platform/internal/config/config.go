@@ -56,8 +56,12 @@ type Config struct {
 	// where the container bridges live. "host" keeps celld's own default (the
 	// host's namespace, for a rootful engine).
 	ContainersFenceNetns string
-	ContainerBuilder string // the docker-compatible CLI `celld deploy` builds images with
-	BuildSocket      string // the Podman socket that CLI talks to, in the platform container
+	// ContainersEdge sends Workers' containers that call this machine's
+	// HOMEFLARE_EDGE_IP:443 to Caddy's Workers-only listener (:8444) through
+	// celld's fence, which otherwise refuses the LAN (HOMEFLARE_CONTAINERS_EDGE).
+	ContainersEdge bool
+	ContainerBuilder     string // the docker-compatible CLI `celld deploy` builds images with
+	BuildSocket          string // the Podman socket that CLI talks to, in the platform container
 }
 
 func Load() (Config, error) {
@@ -99,6 +103,13 @@ func Load() (Config, error) {
 	}
 	c.ContainersSocket = getenv("HOMEFLARE_CONTAINERS_SOCKET", "%t/podman/podman.sock")
 	c.ContainersFenceNetns = getenv("HOMEFLARE_CONTAINERS_FENCE_NETNS", "%t/containers/networks/rootless-netns/rootless-netns")
+	switch v := getenv("HOMEFLARE_CONTAINERS_EDGE", "on"); v {
+	case "on":
+		c.ContainersEdge = true
+	case "off":
+	default:
+		return c, fmt.Errorf("HOMEFLARE_CONTAINERS_EDGE=%q: use on or off", v)
+	}
 	c.ContainerBuilder = getenv("HOMEFLARE_CONTAINER_BUILDER", "/usr/local/bin/podman-remote")
 	c.BuildSocket = getenv("HOMEFLARE_BUILD_PODMAN_SOCKET", "/run/podman/podman.sock")
 	retention, err := parseDays(getenv("HOMEFLARE_LOG_RETENTION", "7d"))
