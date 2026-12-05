@@ -52,7 +52,7 @@ func registerStorage(mux *http.ServeMux, d *api.Deps, h *handlers) {
 func d1View(db store.D1Database) map[string]any {
 	return map[string]any{
 		"uuid": db.UUID, "name": db.Name, "version": "production", "created_at": db.CreatedOn,
-		"num_tables": 0, "file_size": 0, "running_in_region": "homeflare", "homeflare_worker": db.App,
+		"num_tables": 0, "file_size": 0, "running_in_region": "homeflare", "homeflare_worker": db.App, "homeflare_holder": db.Holder,
 	}
 }
 
@@ -139,6 +139,20 @@ func (h *handlers) deleteD1(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		api.Fail(w, http.StatusConflict, api.CodeConflict, "The database is bound to the Worker "+db.App+", which holds its data. Remove the binding and redeploy first.")
 		return
 	}
+	if db.Holder != "" {
+		holdMu.Lock()
+		exists := false
+		h.d.Store.View(func(st store.State) { exists = st.FindApp(db.Holder) != nil })
+		var err error
+		if exists {
+			_, err = h.d.Deploy.Delete(r.Context(), db.Holder, true)
+		}
+		holdMu.Unlock()
+		if err != nil {
+			api.Fail(w, http.StatusInternalServerError, api.CodeInternal, "remove the holding Worker "+db.Holder+": "+err.Error())
+			return
+		}
+	}
 	_ = h.d.Store.Update(func(st *store.State) error {
 		for i := range st.D1 {
 			if st.D1[i].UUID == db.UUID {
@@ -190,15 +204,16 @@ func (h *handlers) queryD1(w http.ResponseWriter, r *http.Request, _ auth.Princi
 		}
 		sqls = append(sqls, sql)
 	}
-	if db.App == "" {
-		api.Fail(w, http.StatusBadRequest, codeD1Error, "The database "+db.Name+" isn't bound to a deployed Worker yet. On Homeflare a D1 database lives with the Worker that binds it: deploy that Worker, then run this again.")
+	owner, err := h.d1Owner(r.Context(), db)
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, codeD1Error, err.Error())
 		return
 	}
 	raw := strings.HasSuffix(r.URL.Path, "/raw")
 	out := []map[string]any{}
 	for _, sql := range sqls {
 		start := time.Now()
-		rows, err := h.d.Deploy.D1Execute(r.Context(), db.App, db.Name, sql)
+		rows, err := h.d.Deploy.D1Execute(r.Context(), owner, db.Name, sql)
 		if err != nil {
 			api.Fail(w, http.StatusBadRequest, codeD1Error, err.Error())
 			return

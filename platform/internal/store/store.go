@@ -317,6 +317,9 @@ type D1Database struct {
 	Name      string    `json:"name"`
 	App       string    `json:"app,omitempty"`
 	CreatedOn time.Time `json:"created_on"`
+	// Holder is the holding Worker that keeps the data while no Worker
+	// binds the database (queries and migrations before the first deploy).
+	Holder string `json:"holder,omitempty"`
 }
 
 // R2Bucket is an R2 bucket name. On celld its objects live in the fleet of

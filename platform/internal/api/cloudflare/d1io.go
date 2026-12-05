@@ -104,15 +104,19 @@ func transferURL(r *http.Request, token string) string {
 	return scheme + "://" + r.Host + "/homeflare/v1/d1-transfer/" + token
 }
 
+// boundD1 finds the database and the Worker whose fleet holds it, which is
+// a holding Worker while no Worker binds it (db.App is set to that Worker).
 func (h *handlers) boundD1(w http.ResponseWriter, r *http.Request) (store.D1Database, bool) {
 	db, ok := h.findD1(w, r)
 	if !ok {
 		return db, false
 	}
-	if db.App == "" {
-		api.Fail(w, http.StatusBadRequest, codeD1Error, "The database "+db.Name+" isn't bound to a deployed Worker yet: deploy that Worker first.")
+	owner, err := h.d1Owner(r.Context(), db)
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, codeD1Error, err.Error())
 		return db, false
 	}
+	db.App = owner
 	return db, true
 }
 
