@@ -76,9 +76,19 @@ func TestWranglerDeployFlow(t *testing.T) {
 	if r := e.do("GET", acct+"/d1/database/game", tok, nil, ""); !r.Success {
 		t.Fatalf("d1 by name: %+v", r.Errors)
 	}
-	// SQL before any Worker binds the database.
-	if r := e.json("POST", acct+"/d1/database/"+db.UUID+"/query", tok, map[string]string{"sql": "SELECT 1"}); r.Status != 400 || !strings.Contains(r.Errors[0].Message, "isn't bound") {
+	// SQL before any Worker binds the database goes to a holding Worker.
+	if r := e.json("POST", acct+"/d1/database/"+db.UUID+"/query", tok, map[string]string{"sql": "SELECT 1"}); !r.Success {
 		t.Fatalf("query unbound: %d %+v", r.Status, r.Errors)
+	}
+	holder := e.rt.d1Apps[0]
+	if !strings.HasPrefix(holder, "d1-hold-") || e.rt.deployed[len(e.rt.deployed)-1].App != holder {
+		t.Fatalf("holding Worker: %q, deployed %+v", holder, e.rt.deployed)
+	}
+	if hb, _ := os.ReadFile(filepath.Join(e.lastBuild(t, holder), "wrangler.json")); !strings.Contains(compact(hb), `"database_id":"`+db.UUID) {
+		t.Fatalf("holding Worker config:\n%s", hb)
+	}
+	if r := e.json("POST", acct+"/d1/database/"+db.UUID+"/query", tok, map[string]string{"sql": "SELECT 2"}); !r.Success || len(e.rt.deployed) != 1 {
+		t.Fatalf("second query redeployed the holder: %d deploys %+v", len(e.rt.deployed), r.Errors)
 	}
 
 	// Assets: session, upload, completion token.
@@ -219,9 +229,21 @@ func TestWranglerDeployFlow(t *testing.T) {
 		t.Fatalf("deployment: %+v", r.Errors)
 	}
 
+	// The first deploy that binds it took the held data and removed the
+	// holding Worker.
+	if len(e.rt.d1Files) != 1 || !strings.HasPrefix(e.rt.d1Files[0], "game game: ") || !strings.Contains(e.rt.d1Files[0], "CREATE TABLE d1_migrations") {
+		t.Fatalf("adopted data: %q", e.rt.d1Files)
+	}
+	e.st.View(func(st store.State) {
+		if st.FindApp(holder) != nil || st.FindD1(db.UUID).Holder != "" {
+			t.Errorf("holding Worker left behind: %+v", *st.FindD1(db.UUID))
+		}
+	})
+
 	// D1 SQL now goes to the bound Worker's runtime.
 	r = e.json("POST", acct+"/d1/database/"+db.UUID+"/query", tok, map[string]string{"sql": "SELECT name FROM d1_migrations"})
-	if !r.Success || !strings.Contains(string(r.Result), "0001_init.sql") || e.rt.d1[0] != "game: SELECT name FROM d1_migrations" {
+	last := len(e.rt.d1) - 1
+	if !r.Success || !strings.Contains(string(r.Result), "0001_init.sql") || e.rt.d1[last] != "game: SELECT name FROM d1_migrations" || e.rt.d1Apps[last] != "game" {
 		t.Fatalf("query: %s %v", r.Result, e.rt.d1)
 	}
 	// Bound storage can't be deleted or taken by another Worker.

@@ -34,6 +34,8 @@ type fakeRuntime struct {
 	deployed []runtime.DeployRequest
 	ensured  []string
 	d1       []string
+	d1Apps   []string
+	d1Files  []string
 	queueOps []string
 	features []string
 }
@@ -66,7 +68,16 @@ func (f *fakeRuntime) QueueOp(_ context.Context, app, queue, op string, limit in
 func (f *fakeRuntime) RuntimeFeatures() []string { return f.features }
 func (f *fakeRuntime) D1Execute(_ context.Context, req runtime.DeployRequest, database, sql string) ([]map[string]any, error) {
 	f.d1 = append(f.d1, database+": "+sql)
+	f.d1Apps = append(f.d1Apps, req.App)
+	if strings.HasPrefix(sql, "SELECT type, name, tbl_name") {
+		return []map[string]any{{"type": "table", "name": "d1_migrations", "tbl_name": "d1_migrations", "sql": "CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT)"}}, nil
+	}
 	return []map[string]any{{"name": "0001_init.sql"}}, nil
+}
+func (f *fakeRuntime) D1ExecuteFile(_ context.Context, req runtime.DeployRequest, database, path string) ([]map[string]any, error) {
+	b, _ := os.ReadFile(path)
+	f.d1Files = append(f.d1Files, req.App+" "+database+": "+string(b))
+	return nil, nil
 }
 
 type env struct {

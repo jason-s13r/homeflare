@@ -225,6 +225,7 @@ func (h *handlers) putScript(w http.ResponseWriter, r *http.Request, p auth.Prin
 		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, "deploy failed: "+err.Error())
 		return
 	}
+	res.Warnings = append(res.Warnings, h.adoptHeldD1(ctx, name)...)
 	var msgs []api.Message
 	if res.StartErr != nil {
 		msgs = append(msgs, api.Message{Code: 10100, Message: "deployed, but starting the runtime failed: " + res.StartErr.Error()})
