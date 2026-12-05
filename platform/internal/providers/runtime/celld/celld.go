@@ -54,6 +54,12 @@ type Runtime struct {
 	// Email says the platform relays send_email bindings
 	// (HOMEFLARE_EMAIL=cloudflare).
 	Email bool
+	// Containers says runtimes have a container engine
+	// (HOMEFLARE_CONTAINERS=on); DeployEnv is added to `celld deploy`'s
+	// environment so it can build and save their images (CELLD_DOCKER,
+	// CONTAINER_HOST).
+	Containers bool
+	DeployEnv  []string
 }
 
 var _ runtime.Lifecycle = (*Runtime)(nil)
@@ -128,9 +134,10 @@ func (r *Runtime) prepare(req runtime.DeployRequest) (string, Converted, error) 
 		Name: req.App, Secrets: req.Secrets, Crons: req.Crons,
 		VersionID: req.VersionID, VersionTag: req.VersionTag, VersionTime: req.VersionTime,
 		Vars: req.Vars, QueueConsumers: req.QueueConsumers,
-		Media:    os.Getenv("CELLD_MEDIA_URL") != "",
-		Email:    r.Email,
-		Features: r.Features(),
+		Media:      os.Getenv("CELLD_MEDIA_URL") != "",
+		Email:      r.Email,
+		Containers: r.Containers,
+		Features:   r.Features(),
 	})
 	if err != nil {
 		return "", Converted{}, err
@@ -169,6 +176,9 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		}
 	}
 	cmd := exec.CommandContext(ctx, r.Bin, "deploy", work, "--bucket", r.BucketFor(req.App))
+	if len(r.DeployEnv) > 0 {
+		cmd.Env = append(os.Environ(), r.DeployEnv...)
+	}
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out

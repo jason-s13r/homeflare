@@ -6,6 +6,9 @@
 # Needs localhost/homeflare-runtime:latest built first.
 ARG GO_VERSION=1.27
 ARG NODE_VERSION=26
+# podman-remote: `celld deploy` builds Workers' container images with it
+# (HOMEFLARE_CONTAINERS=on), over the user's Podman socket.
+ARG PODMAN_VERSION=v5.5.2
 
 FROM docker.io/library/node:${NODE_VERSION}-trixie-slim AS dashboard
 WORKDIR /src
@@ -21,8 +24,18 @@ RUN go mod download
 COPY platform/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/homeflare-platform ./cmd/homeflare-platform
 
+FROM docker.io/library/golang:${GO_VERSION}-trixie AS podman
+ARG PODMAN_VERSION
+RUN git clone --depth 1 --branch "${PODMAN_VERSION}" https://github.com/containers/podman /src
+WORKDIR /src
+RUN CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags="-s -w" \
+      -tags "remote exclude_graphdriver_btrfs btrfs_noversion exclude_graphdriver_devicemapper containers_image_openpgp" \
+      -o /out/podman-remote ./cmd/podman \
+ && /out/podman-remote --version
+
 FROM localhost/homeflare-runtime:latest
 COPY --from=platform /out/homeflare-platform /usr/local/bin/homeflare-platform
+COPY --from=podman /out/podman-remote /usr/local/bin/podman-remote
 COPY --from=dashboard /src/dist /usr/share/homeflare/dashboard
 ENV HOMEFLARE_DATA_DIR=/var/lib/homeflare \
     HOMEFLARE_QUADLET_DIR=/quadlet \

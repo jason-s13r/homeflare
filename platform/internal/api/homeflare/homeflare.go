@@ -354,9 +354,30 @@ func (h *handlers) getApp(w http.ResponseWriter, r *http.Request, _ auth.Princip
 //	tar -czf - -C my-worker . | curl -X POST --data-binary @- \
 //	  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/gzip" \
 //	  https://api.<domain>/homeflare/v1/apps/my-worker/deployments?env=staging
-func (h *handlers) upload(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	res, err := h.d.Deploy.Upload(r.Context(), r.PathValue("app"), r.URL.Query().Get("env"),
+//
+// A git build's token deploys only its own Worker (homeflare-deploy, for
+// projects with containers), and the deployment records the commit.
+func (h *handlers) upload(w http.ResponseWriter, r *http.Request, p auth.Principal) {
+	app := r.PathValue("app")
+	gitRef, err := h.d.Builds.Claim(p.Token.ID, app)
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	res, err := h.d.Deploy.Upload(r.Context(), app, r.URL.Query().Get("env"),
 		http.MaxBytesReader(w, r.Body, deploy.MaxUpload))
+	if err == nil && gitRef != nil {
+		_ = h.d.Store.Update(func(st *store.State) error {
+			if a := st.FindApp(app); a != nil && len(a.Deployments) > 0 {
+				a.Deployments[len(a.Deployments)-1].Git = gitRef
+				a.Deployments[len(a.Deployments)-1].Source = "git"
+				res.App = *a
+			}
+			return nil
+		})
+		h.d.Builds.Deployed(gitRef.Build, res.Deployment.ID)
+		res.Deployment.Git, res.Deployment.Source = gitRef, "git"
+	}
 	h.respondDeploy(w, r, res, err)
 }
 

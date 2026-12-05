@@ -97,6 +97,14 @@ func run(log *slog.Logger) error {
 		return fmt.Errorf("HOMEFLARE_SECRET_KEY: %w", err)
 	}
 	rt := &celld.Runtime{Bin: cfg.CelldBin, BucketFor: cfg.AppBucket, Units: units, Store: s3.FromEnv(), PerAppBucket: cfg.BucketPerApp(), Email: relay != nil}
+	if cfg.Containers {
+		// celld deploy builds container images with a Podman CLI on the
+		// user's socket and saves them to the fleet bucket; each runtime
+		// loads them into the engine on HOMEFLARE_CONTAINERS_SOCKET.
+		rt.Containers = true
+		rt.DeployEnv = []string{"CELLD_DOCKER=" + cfg.ContainerBuilder, "CONTAINER_HOST=unix://" + cfg.BuildSocket}
+		log.Info("Workers can run containers", "engine", cfg.ContainersSocket)
+	}
 	if cfg.BucketPerApp() {
 		rt.Buckets = s3.FromEnv()
 		log.Info("each app has its own fleet bucket", "pattern", cfg.Bucket)
@@ -364,6 +372,13 @@ func getenv(key, fallback string) string {
 func runtimeDropIn(cfg config.Config, tel *telemetry.Service, relay *email.Relay, app string) string {
 	out := "[Service]\nEnvironment=HOMEFLARE_APP_BUCKET=" + cfg.AppBucket(app) + "\n"
 	var container string
+	if cfg.Containers {
+		// The container engine celld starts the Worker's containers on.
+		// SELinux would otherwise block the socket.
+		container += "Volume=" + cfg.ContainersSocket + ":/run/homeflare-containers.sock\n" +
+			"Environment=DOCKER_HOST=unix:///run/homeflare-containers.sock\n" +
+			"SecurityLabelDisable=true\n"
+	}
 	if relay != nil {
 		env := relay.Env(app)
 		container += "Environment=CELLD_EMAIL_URL=" + env["CELLD_EMAIL_URL"] + "\n" +

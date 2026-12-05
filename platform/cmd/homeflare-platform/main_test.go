@@ -26,6 +26,11 @@ func TestRuntimeDropIn(t *testing.T) {
 	if got := runtimeDropIn(cfg, tel, nil, "tessera"); got != "[Service]\nEnvironment=HOMEFLARE_APP_BUCKET=s3://homeflare-fleet/apps/tessera\n" {
 		t.Errorf("shared bucket, telemetry off:\n%s", got)
 	}
+	cfg.Containers, cfg.ContainersSocket = true, "%t/podman/podman.sock"
+	if got := runtimeDropIn(cfg, tel, nil, "diffinery"); !strings.Contains(got, "Volume=%t/podman/podman.sock:/run/homeflare-containers.sock\nEnvironment=DOCKER_HOST=unix:///run/homeflare-containers.sock\n") {
+		t.Errorf("containers:\n%s", got)
+	}
+	cfg.Containers = false
 	relay := &email.Relay{Key: []byte("k"), URL: "http://homeflare:8787"}
 	got = runtimeDropIn(cfg, tel, relay, "diffinery")
 	want := "[Container]\nEnvironment=CELLD_EMAIL_URL=http://homeflare:8787/email/diffinery\nEnvironment=CELLD_EMAIL_TOKEN=" + relay.Token("diffinery") + "\n"
