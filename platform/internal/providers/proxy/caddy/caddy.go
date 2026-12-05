@@ -59,15 +59,25 @@ func proxyBlock(indent, matcher, upstream string, tls, insecure bool) string {
 	return b.String()
 }
 
+// ContainerEdgePort is Caddy's listener for Workers' containers: Worker
+// hostnames only (default domains and internal custom domains). celld's
+// fence sends a container's connections to this machine's :443 here, as a
+// container on Cloudflare reaches a Worker over the Internet and nothing of
+// the network it runs in.
+const ContainerEdgePort = 8444
+
 func (c *Caddy) Apply(ctx context.Context, routes []proxy.Route, rules []proxy.Rule) error {
 	sorted := append([]proxy.Route(nil), routes...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Host < sorted[j].Host })
 
-	var sites, public, rulesFile bytes.Buffer
+	var sites, public, rulesFile, containerSites, containerRules bytes.Buffer
 	header := "# Managed by the Homeflare platform. Edits are overwritten.\n"
 	sites.WriteString(header)
 	public.WriteString(header)
 	rulesFile.WriteString(header)
+	containerSites.WriteString(header)
+	containerRules.WriteString(header)
+	containerRule := 0
 	for i, r := range sorted {
 		// Hostnames and upstreams are validated before they reach this point;
 		// checking again keeps anything odd out of the Caddyfile.
@@ -90,6 +100,15 @@ func (c *Caddy) Apply(ctx context.Context, routes []proxy.Route, rules []proxy.R
 			fmt.Fprintf(&public, "}\nhandle @hf_public_%d {\n%s}\n", i, proxyBlock("\t", "", r.Upstream, r.UpstreamTLS, r.TLSInsecure))
 			continue
 		}
+		// The container edge (:8444) serves internal Workers' custom domains
+		// to Workers' containers; services answer 404 there.
+		if r.Service {
+			fmt.Fprintf(&containerRules, "@hf_container_%d host %s\nhandle @hf_container_%d {\n\trespond \"Not found\" 404\n}\n", containerRule, r.Host, containerRule)
+			containerRule++
+		} else {
+			fmt.Fprintf(&containerSites, "\n%s:%d {\n\timport worker_logs\n\timport /etc/caddy/edge/container-rules*.caddy\n%s\thandle_errors 502 {\n\t\trespond \"App not running\" 503\n\t}\n}\n",
+				r.Host, ContainerEdgePort, proxyBlock("\t", "", r.Upstream, false, false))
+		}
 		fmt.Fprintf(&sites, "\n%s {\n", r.Host)
 		// Access logs feed Logs and Metrics for Workers and Services alike.
 		sites.WriteString("\timport worker_logs\n")
@@ -111,10 +130,14 @@ func (c *Caddy) Apply(ctx context.Context, routes []proxy.Route, rules []proxy.R
 		if !hostRe.MatchString(r.Host) || !matchRe.MatchString(r.Path) {
 			return fmt.Errorf("refusing to write rule %q %q", r.Host, r.Path)
 		}
-		fmt.Fprintf(&rulesFile, "@hf_rule_%d {\n\thost %s\n\tpath %s\n}\nhandle @hf_rule_%d {\n", i, r.Host, r.Path, i)
+		var block bytes.Buffer
+		fmt.Fprintf(&block, "@hf_rule_%d {\n\thost %s\n\tpath %s\n}\nhandle @hf_rule_%d {\n", i, r.Host, r.Path, i)
+		// The container edge gets the rules that keep to Workers: 404s,
+		// redirects and Worker routes, not routes to other upstreams.
+		forContainers := r.NotFound || r.Redirect != "" || r.Worker
 		switch {
 		case r.NotFound:
-			rulesFile.WriteString("\trespond \"Not found\" 404\n")
+			block.WriteString("\trespond \"Not found\" 404\n")
 		case r.Redirect != "":
 			if !targetRe.MatchString(r.Redirect) {
 				return fmt.Errorf("refusing to write redirect to %q", r.Redirect)
@@ -123,21 +146,28 @@ func (c *Caddy) Apply(ctx context.Context, routes []proxy.Route, rules []proxy.R
 			if r.KeepURI {
 				target = strings.TrimRight(target, "/") + "{uri}"
 			}
-			fmt.Fprintf(&rulesFile, "\tredir %s %d\n", target, r.Status)
+			fmt.Fprintf(&block, "\tredir %s %d\n", target, r.Status)
 		default:
 			if !upstreamRe.MatchString(r.Upstream) {
 				return fmt.Errorf("refusing to write rule upstream %q", r.Upstream)
 			}
-			rulesFile.WriteString(proxyBlock("\t", "", r.Upstream, r.UpstreamTLS, r.TLSInsecure))
+			block.WriteString(proxyBlock("\t", "", r.Upstream, r.UpstreamTLS, r.TLSInsecure))
 		}
-		rulesFile.WriteString("}\n")
+		block.WriteString("}\n")
+		rulesFile.Write(block.Bytes())
+		if forContainers {
+			containerRules.Write(block.Bytes())
+		}
 	}
 
 	if err := os.MkdirAll(c.Dir, 0o755); err != nil {
 		return err
 	}
 	changed := false
-	for name, body := range map[string][]byte{"sites.caddy": sites.Bytes(), "public.caddy": public.Bytes(), "rules.caddy": rulesFile.Bytes()} {
+	for name, body := range map[string][]byte{
+		"sites.caddy": sites.Bytes(), "public.caddy": public.Bytes(), "rules.caddy": rulesFile.Bytes(),
+		"container-sites.caddy": containerSites.Bytes(), "container-rules.caddy": containerRules.Bytes(),
+	} {
 		ch, err := writeIfChanged(filepath.Join(c.Dir, name), body)
 		if err != nil {
 			return err

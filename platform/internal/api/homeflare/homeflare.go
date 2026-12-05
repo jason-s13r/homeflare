@@ -227,23 +227,23 @@ func userView(u store.User) map[string]any {
 
 // appView is an app as the API shows it: secret names only, never values.
 type appView struct {
-	Name        string             `json:"name"`
-	CreatedOn   time.Time          `json:"created_on"`
-	ModifiedOn  time.Time          `json:"modified_on"`
-	URL         string             `json:"url"`
+	Name       string    `json:"name"`
+	CreatedOn  time.Time `json:"created_on"`
+	ModifiedOn time.Time `json:"modified_on"`
+	URL        string    `json:"url"`
 	// DefaultDomain is whether URL (<app>.<domain>) serves the Worker;
 	// Wrangler's workers_dev: false turns it off.
-	DefaultDomain bool `json:"default_domain"`
-	Current     *store.Deployment  `json:"current,omitempty"`
-	Deployments []store.Deployment `json:"deployments"`
-	Secrets     []string           `json:"secrets"`
-	Vars        []deploy.VarInfo   `json:"vars"`
-	Domains     []store.Hostname   `json:"domains"`
-	Runtime     *runtime.AppStatus `json:"runtime,omitempty"`
-	Bindings    []bindingView      `json:"bindings"`
-	Git         *appGit            `json:"git,omitempty"`
-	Stopped     bool               `json:"stopped"`
-	Archived    bool               `json:"archived"`
+	DefaultDomain bool               `json:"default_domain"`
+	Current       *store.Deployment  `json:"current,omitempty"`
+	Deployments   []store.Deployment `json:"deployments"`
+	Secrets       []string           `json:"secrets"`
+	Vars          []deploy.VarInfo   `json:"vars"`
+	Domains       []store.Hostname   `json:"domains"`
+	Runtime       *runtime.AppStatus `json:"runtime,omitempty"`
+	Bindings      []bindingView      `json:"bindings"`
+	Git           *appGit            `json:"git,omitempty"`
+	Stopped       bool               `json:"stopped"`
+	Archived      bool               `json:"archived"`
 }
 
 // appGit is the connected repository, in brief.
@@ -304,7 +304,7 @@ func bindingViews(st store.State, a store.App) []bindingView {
 func (h *handlers) appView(r *http.Request, a store.App) appView {
 	v := appView{
 		Name: a.Name, CreatedOn: a.CreatedOn, ModifiedOn: a.ModifiedOn,
-		URL:         "https://" + a.Name + "." + h.d.Config.Domain, DefaultDomain: !a.NoDefaultDomain,
+		URL: "https://" + a.Name + "." + h.d.Config.Domain, DefaultDomain: !a.NoDefaultDomain,
 		Deployments: a.Deployments, Secrets: []string{}, Domains: h.domains(a.Name),
 		Vars: deploy.ListVars(a),
 	}

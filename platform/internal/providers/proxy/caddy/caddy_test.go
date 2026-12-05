@@ -89,3 +89,43 @@ func TestServicesAndRulesSnippets(t *testing.T) {
 		}
 	}
 }
+
+// The container edge (:8444) serves internal Workers only: their custom
+// domains and Worker-bound rules, with services answering 404.
+func TestContainerEdgeSnippets(t *testing.T) {
+	dir := t.TempDir()
+	c := &Caddy{Dir: dir}
+	routes := []proxy.Route{
+		{Host: "git.example.com", Upstream: "homeflare-runtime-diffinery:8080"},
+		{Host: "pub.example.com", Upstream: "homeflare-runtime-pub:8080", Public: true},
+		{Host: "jelly.example.com", Upstream: "host.containers.internal:8096", Service: true},
+	}
+	rules := []proxy.Rule{
+		{Host: "diffinery.example.com", Path: "*", NotFound: true},
+		{Host: "www.example.com", Path: "/api/*", Upstream: "homeflare-runtime-api:8080", Worker: true},
+		{Host: "www.example.com", Path: "/nas/*", Upstream: "192.168.1.20:5001"},
+	}
+	if err := c.Apply(context.Background(), routes, rules); err != nil {
+		t.Fatal(err)
+	}
+	sites, _ := os.ReadFile(filepath.Join(dir, "container-sites.caddy"))
+	cr, _ := os.ReadFile(filepath.Join(dir, "container-rules.caddy"))
+	if !strings.Contains(string(sites), "git.example.com:8444 {\n\timport worker_logs\n\timport /etc/caddy/edge/container-rules*.caddy\n\treverse_proxy homeflare-runtime-diffinery:8080") {
+		t.Errorf("Worker custom domain:\n%s", sites)
+	}
+	if strings.Contains(string(sites), "pub.example.com") || strings.Contains(string(sites), "jelly.example.com") {
+		t.Errorf("public domain or service on the container edge:\n%s", sites)
+	}
+	for _, want := range []string{
+		"host jelly.example.com\nhandle @hf_container_0 {\n\trespond \"Not found\" 404",
+		"host diffinery.example.com\n\tpath *\n}\nhandle @hf_rule_0 {\n\trespond \"Not found\" 404",
+		"handle @hf_rule_1 {\n\treverse_proxy homeflare-runtime-api:8080",
+	} {
+		if !strings.Contains(string(cr), want) {
+			t.Errorf("container-rules.caddy lacks %q:\n%s", want, cr)
+		}
+	}
+	if strings.Contains(string(cr), "192.168.1.20") {
+		t.Errorf("a route to a non-Worker upstream reached the container edge:\n%s", cr)
+	}
+}

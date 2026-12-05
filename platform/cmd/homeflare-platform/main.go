@@ -420,6 +420,15 @@ func runtimeDropIn(cfg config.Config, tel *telemetry.Service, relay *email.Relay
 		if ns := cfg.ContainersFenceNetns; ns != "" && ns != "host" {
 			container += "Environment=CELLD_FENCE_NETNS=" + ns + "\n"
 		}
+		// A Worker's internal hostnames resolve to the edge's LAN address,
+		// which the fence refuses; send containers' HTTPS there to Caddy's
+		// Workers-only listener, found by the pod's name on the homeflare
+		// network (celld resolves it each time it starts a container).
+		if ip := net.ParseIP(cfg.EdgeIP); cfg.ContainersEdge && ip != nil && ip.To4() != nil {
+			edge := fmt.Sprintf("homeflare:%d", caddy.ContainerEdgePort)
+			container += "Environment=CELLD_FENCE_DNAT=" + ip.String() + ":443=" + edge + "\n" +
+				"Environment=CELLD_FENCE_ALLOW=" + edge + "\n"
+		}
 	}
 	if relay != nil {
 		env := relay.Env(app)

@@ -83,6 +83,23 @@ dash.{$HOMEFLARE_DOMAIN} {
 	import route_app
 }
 
+# Container edge: what Workers' containers reach when they call a Worker on
+# this machine. A Worker's internal hostname resolves to the LAN, which
+# celld's fence keeps containers out of; the fence sends their connections to
+# HOMEFLARE_EDGE_IP:443 here instead (HOMEFLARE_CONTAINERS_EDGE). Workers only,
+# as a container on Cloudflare reaches Workers over the Internet: the
+# Dashboard, API, registry and services answer 404. Not published on the host.
+*.{$HOMEFLARE_DOMAIN}:8444 {
+	import worker_logs
+	@platform host {$HOMEFLARE_DOMAIN} dash.{$HOMEFLARE_DOMAIN} api.{$HOMEFLARE_DOMAIN} registry.{$HOMEFLARE_DOMAIN}
+	handle @platform {
+		respond "Not found" 404
+	}
+	import /etc/caddy/edge/container-rules*.caddy
+	import route_app
+}
+import /etc/caddy/edge/container-sites*.caddy
+
 # Custom domains and services served on the LAN (internal exposure), one
 # site each.
 import /etc/caddy/edge/sites.caddy

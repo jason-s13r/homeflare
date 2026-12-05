@@ -68,7 +68,7 @@ README
 # Custom domains: the platform writes these files. Caddy needs them to exist
 # before the platform's first start.
 mkdir -p "$HOMEFLARE_CONFIG_DIR/edge"
-for f in sites.caddy public.caddy rules.caddy; do
+for f in sites.caddy public.caddy rules.caddy container-sites.caddy container-rules.caddy; do
   [ -f "$HOMEFLARE_CONFIG_DIR/edge/$f" ] || : > "$HOMEFLARE_CONFIG_DIR/edge/$f"
 done
 
