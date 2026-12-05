@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Badge, Banner, Breadcrumbs, Button, LayerCard, Loader, Tabs } from "@cloudflare/kumo";
 import { ArrowSquareOutIcon } from "@phosphor-icons/react";
-import { api, type App } from "../api";
+import { api, appUrls, type App } from "../api";
 import { useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { RuntimeBadge } from "../components/runtime-badge";
@@ -39,9 +39,11 @@ export function WorkerPage({ name }: { name: string }) {
         description={app && <Overview app={app} />}
         actions={
           app?.current && (
-            <Button icon={ArrowSquareOutIcon} onClick={() => window.open(app.url, "_blank", "noreferrer")}>
-              Visit
-            </Button>
+            appUrls(app)[0] && (
+              <Button icon={ArrowSquareOutIcon} onClick={() => window.open(appUrls(app)[0], "_blank", "noreferrer")}>
+                Visit
+              </Button>
+            )
           )
         }
       />
@@ -89,9 +91,15 @@ export function WorkerPage({ name }: { name: string }) {
 function Overview({ app }: { app: App }) {
   return (
     <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <a href={app.url} target="_blank" rel="noreferrer" className="text-kumo-link hover:underline">
-        {app.url.replace(/^https:\/\//, "")}
-      </a>
+      {appUrls(app).length > 0 ? (
+        appUrls(app).map((url) => (
+          <a key={url} href={url} target="_blank" rel="noreferrer" className="text-kumo-link hover:underline">
+            {url.replace(/^https:\/\//, "")}
+          </a>
+        ))
+      ) : (
+        <span className="text-sm text-kumo-subtle">No domain</span>
+      )}
       {app.current?.env && <Badge variant="outline">env: {app.current.env}</Badge>}
       <span className="text-sm text-kumo-subtle">
         {app.deployments.length} deployment{app.deployments.length === 1 ? "" : "s"}
