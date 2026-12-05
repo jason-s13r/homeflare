@@ -204,7 +204,19 @@ else
   rm -f "$QUADLET_DIR/homeflare-peertube-runner.container" # its volume keeps the registration
 fi
 if [ "$storage" = rustfs ]; then
-  install -m 644 "$DEPLOY_DIR/quadlet/homeflare-rustfs.container" "$QUADLET_DIR/"
+  # HOMEFLARE_RUSTFS_DIR: a host directory for RustFS's data in place of the
+  # homeflare-rustfs-data volume. Z labels it for the container (SELinux); U
+  # gives it to RustFS's user, as with the volume.
+  rustfs_dir="$(env_get HOMEFLARE_RUSTFS_DIR)"
+  if [ -n "$rustfs_dir" ]; then
+    case "$rustfs_dir" in /*) ;; *) die "HOMEFLARE_RUSTFS_DIR must be an absolute path: $rustfs_dir" ;; esac
+    mkdir -p "$rustfs_dir"
+    sed "s|^Volume=homeflare-rustfs-data:/data:U\$|Volume=${rustfs_dir}:/data:Z,U|" \
+      "$DEPLOY_DIR/quadlet/homeflare-rustfs.container" > "$QUADLET_DIR/homeflare-rustfs.container"
+    chmod 644 "$QUADLET_DIR/homeflare-rustfs.container"
+  else
+    install -m 644 "$DEPLOY_DIR/quadlet/homeflare-rustfs.container" "$QUADLET_DIR/"
+  fi
 else
   rm -f "$QUADLET_DIR/homeflare-rustfs.container" # its volume, homeflare-rustfs-data, is kept
 fi
