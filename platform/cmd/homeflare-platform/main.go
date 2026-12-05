@@ -414,6 +414,12 @@ func runtimeDropIn(cfg config.Config, tel *telemetry.Service, relay *email.Relay
 		container += "Volume=" + cfg.ContainersSocket + ":/run/homeflare-containers.sock\n" +
 			"Environment=DOCKER_HOST=unix:///run/homeflare-containers.sock\n" +
 			"SecurityLabelDisable=true\n"
+		// celld's fence (nftables rules on its container bridges) runs in a
+		// container of its own; under rootless Podman the bridges live in
+		// the rootless network namespace, so the fence joins that one.
+		if ns := cfg.ContainersFenceNetns; ns != "" && ns != "host" {
+			container += "Environment=CELLD_FENCE_NETNS=" + ns + "\n"
+		}
 	}
 	if relay != nil {
 		env := relay.Env(app)
