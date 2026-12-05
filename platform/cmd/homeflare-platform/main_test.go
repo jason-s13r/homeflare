@@ -31,7 +31,7 @@ func TestRuntimeDropIn(t *testing.T) {
 		t.Errorf("containers:\n%s", got)
 	}
 	cfg.ContainersFenceNetns = "%t/containers/networks/rootless-netns/rootless-netns"
-	if got := runtimeDropIn(cfg, tel, nil, "diffinery"); !strings.Contains(got, "Environment=CELLD_FENCE_NETNS=%t/containers/networks/rootless-netns/rootless-netns\n") {
+	if got := runtimeDropIn(cfg, tel, nil, "diffinery"); !strings.Contains(got, "Environment=CELLD_FENCE_NETNS=%t/containers/networks/rootless-netns/rootless-netns\nEnvironment=CELLD_FENCE_NODE=homeflare-runtime-diffinery\n") {
 		t.Errorf("fence netns:\n%s", got)
 	}
 	cfg.EdgeIP, cfg.ContainersEdge = "192.168.50.189", true
