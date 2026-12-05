@@ -290,6 +290,7 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 
 	var (
 		dos, d1s, r2s, kvs, workflows, producers []map[string]any
+		ratelimits, emails                       []map[string]any
 		unsupported                              []string
 	)
 	for _, raw := range meta.Bindings {
@@ -373,6 +374,20 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 				p["delivery_delay"] = d
 			}
 			producers = append(producers, p)
+		case "ratelimit":
+			// Rate Limiting: counted on each node by celld-homeflare; the
+			// conversion refuses it for a celld without the binding.
+			ratelimits = append(ratelimits, map[string]any{"name": name, "namespace_id": bd["namespace_id"], "simple": bd["simple"]})
+		case "send_email":
+			// Email Sending: relayed to Cloudflare when HOMEFLARE_EMAIL is
+			// on; the conversion refuses it otherwise.
+			e := map[string]any{"name": name}
+			for _, k := range []string{"destination_address", "allowed_destination_addresses", "allowed_sender_addresses"} {
+				if v, ok := bd[k]; ok && v != nil {
+					e[k] = v
+				}
+			}
+			emails = append(emails, e)
 		case "version_metadata":
 			c.config["version_metadata"] = map[string]any{"binding": name}
 		case "assets":
@@ -404,6 +419,8 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 	set("r2_buckets", r2s)
 	set("kv_namespaces", kvs)
 	set("workflows", workflows)
+	set("ratelimits", ratelimits)
+	set("send_email", emails)
 	if len(producers) > 0 {
 		c.config["queues"] = map[string]any{"producers": producers}
 	}

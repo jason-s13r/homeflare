@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	"github.com/jason-s13r/homeflare/platform/internal/config"
+	"github.com/jason-s13r/homeflare/platform/internal/email"
 	"github.com/jason-s13r/homeflare/platform/internal/telemetry"
 )
 
 func TestRuntimeDropIn(t *testing.T) {
 	tel := &telemetry.Service{Key: []byte("k")}
 	cfg := config.Config{Bucket: "s3://homeflare-{app}", TelemetryURL: "http://homeflare:8787/otlp"}
-	got := runtimeDropIn(cfg, tel, "tessera")
+	got := runtimeDropIn(cfg, tel, nil, "tessera")
 	for _, want := range []string{
 		"[Service]\nEnvironment=HOMEFLARE_APP_BUCKET=s3://homeflare-tessera\n",
 		"[Container]\n", "Environment=CELLD_OTEL=http://homeflare:8787/otlp\n", "OTEL_SERVICE_NAME=tessera",
@@ -22,7 +23,13 @@ func TestRuntimeDropIn(t *testing.T) {
 		}
 	}
 	cfg.Bucket, cfg.TelemetryURL = "s3://homeflare-fleet", "off"
-	if got := runtimeDropIn(cfg, tel, "tessera"); got != "[Service]\nEnvironment=HOMEFLARE_APP_BUCKET=s3://homeflare-fleet/apps/tessera\n" {
+	if got := runtimeDropIn(cfg, tel, nil, "tessera"); got != "[Service]\nEnvironment=HOMEFLARE_APP_BUCKET=s3://homeflare-fleet/apps/tessera\n" {
 		t.Errorf("shared bucket, telemetry off:\n%s", got)
+	}
+	relay := &email.Relay{Key: []byte("k"), URL: "http://homeflare:8787"}
+	got = runtimeDropIn(cfg, tel, relay, "diffinery")
+	want := "[Container]\nEnvironment=CELLD_EMAIL_URL=http://homeflare:8787/email/diffinery\nEnvironment=CELLD_EMAIL_TOKEN=" + relay.Token("diffinery") + "\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("email relay settings:\n%s", got)
 	}
 }

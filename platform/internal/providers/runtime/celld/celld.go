@@ -51,6 +51,9 @@ type Runtime struct {
 	// FeatureSet overrides what `celld --version` says celld supports
 	// (tests).
 	FeatureSet Features
+	// Email says the platform relays send_email bindings
+	// (HOMEFLARE_EMAIL=cloudflare).
+	Email bool
 }
 
 var _ runtime.Lifecycle = (*Runtime)(nil)
@@ -126,6 +129,7 @@ func (r *Runtime) prepare(req runtime.DeployRequest) (string, Converted, error) 
 		VersionID: req.VersionID, VersionTag: req.VersionTag, VersionTime: req.VersionTime,
 		Vars: req.Vars, QueueConsumers: req.QueueConsumers,
 		Media:    os.Getenv("CELLD_MEDIA_URL") != "",
+		Email:    r.Email,
 		Features: r.Features(),
 	})
 	if err != nil {

@@ -5,6 +5,7 @@ package api
 import (
 	"encoding/json"
 	"github.com/jason-s13r/homeflare/platform/internal/builds"
+	"github.com/jason-s13r/homeflare/platform/internal/email"
 	"github.com/jason-s13r/homeflare/platform/internal/localdns"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/podman"
 	"github.com/jason-s13r/homeflare/platform/internal/resources"
@@ -34,6 +35,7 @@ type Deps struct {
 	Telemetry *telemetry.Service // logs and tail; nil when off
 	Builds    *builds.Service    // git builds; nil when off
 	Podman    *podman.Client     // the user's Podman socket; nil when not mounted
+	Email     *email.Relay       // send_email relay; nil unless HOMEFLARE_EMAIL=cloudflare
 	Resources *resources.Sampler // CPU, memory and IO of containers, units and the machine; nil when off
 	LocalDNS  *localdns.Service  // Homeflare's resolver (CoreDNS) for the LAN and tailnet; nil when off
 	Log       *slog.Logger

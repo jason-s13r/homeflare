@@ -26,6 +26,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/config"
 	"github.com/jason-s13r/homeflare/platform/internal/deploy"
 	"github.com/jason-s13r/homeflare/platform/internal/edge"
+	"github.com/jason-s13r/homeflare/platform/internal/email"
 	"github.com/jason-s13r/homeflare/platform/internal/localdns"
 	dnscf "github.com/jason-s13r/homeflare/platform/internal/providers/dns/cloudflare"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/ingress/cloudflared"
@@ -78,10 +79,15 @@ func run(log *slog.Logger) error {
 		},
 	}
 
+	relay, err := newEmailRelay(cfg, log)
+	if err != nil {
+		return err
+	}
+
 	var units celld.Units
 	if dir := os.Getenv("HOMEFLARE_QUADLET_DIR"); dir != "" {
 		units = celld.SystemdUnits{QuadletDir: dir, DropIn: func(app string) string {
-			return runtimeDropIn(cfg, tel, app)
+			return runtimeDropIn(cfg, tel, relay, app)
 		}}
 	} else {
 		log.Warn("HOMEFLARE_QUADLET_DIR not set: deploys won't start runtimes")
@@ -90,7 +96,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("HOMEFLARE_SECRET_KEY: %w", err)
 	}
-	rt := &celld.Runtime{Bin: cfg.CelldBin, BucketFor: cfg.AppBucket, Units: units, Store: s3.FromEnv(), PerAppBucket: cfg.BucketPerApp()}
+	rt := &celld.Runtime{Bin: cfg.CelldBin, BucketFor: cfg.AppBucket, Units: units, Store: s3.FromEnv(), PerAppBucket: cfg.BucketPerApp(), Email: relay != nil}
 	if cfg.BucketPerApp() {
 		rt.Buckets = s3.FromEnv()
 		log.Info("each app has its own fleet bucket", "pattern", cfg.Bucket)
@@ -214,6 +220,11 @@ func run(log *slog.Logger) error {
 	// celld's OpenTelemetry export; each app's runtime has its own token.
 	mux.HandleFunc("POST /otlp/v1/logs", tel.HandleOTLP)
 	mux.HandleFunc("POST /otlp/v1/traces", tel.HandleOTLP)
+	if relay != nil {
+		// send_email bindings: each runtime posts with its own token.
+		relay.Register(mux)
+		deps.Email = relay
+	}
 	cloudflare.Register(mux, deps)
 	homeflare.Register(mux, deps)
 	if cfg.DashboardDir != "" {
@@ -313,6 +324,32 @@ func newBuilds(cfg config.Config, st *store.Store, cipher *secrets.Cipher, syste
 	return svc, nil
 }
 
+// newEmailRelay sets up the send_email relay to Cloudflare Email Sending
+// when HOMEFLARE_EMAIL=cloudflare.
+func newEmailRelay(cfg config.Config, log *slog.Logger) (*email.Relay, error) {
+	if cfg.Email != "cloudflare" {
+		return nil, nil
+	}
+	account := cfg.EmailAccountID
+	if account == "" && cfg.TunnelToken != "" {
+		if t, err := cloudflared.FromToken(cfg.TunnelToken, ""); err == nil {
+			account = t.AccountID
+		}
+	}
+	if account == "" {
+		return nil, fmt.Errorf("HOMEFLARE_EMAIL=cloudflare needs the sending account: set CF_ACCOUNT_ID (or TUNNEL_TOKEN)")
+	}
+	if cfg.EmailAPIToken == "" {
+		return nil, fmt.Errorf("HOMEFLARE_EMAIL=cloudflare needs CF_EMAIL_API_TOKEN (or CF_API_TOKEN) with Email Sending Write")
+	}
+	key := sha256.Sum256([]byte("homeflare-email:" + cfg.SecretKey))
+	log.Info("send_email bindings relay to Cloudflare Email Sending", "account", account)
+	return &email.Relay{
+		AccountID: account, APIToken: cfg.EmailAPIToken, API: cfg.CloudflareAPI,
+		Key: key[:], URL: cfg.PlatformURL, Log: log,
+	}, nil
+}
+
 func getenv(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -324,12 +361,21 @@ func getenv(key, fallback string) string {
 // (the template's Exec reads HOMEFLARE_APP_BUCKET), and telemetry: celld
 // sends its traces and console output to the platform, flushing every second
 // so logs and `wrangler tail` are close to live.
-func runtimeDropIn(cfg config.Config, tel *telemetry.Service, app string) string {
+func runtimeDropIn(cfg config.Config, tel *telemetry.Service, relay *email.Relay, app string) string {
 	out := "[Service]\nEnvironment=HOMEFLARE_APP_BUCKET=" + cfg.AppBucket(app) + "\n"
+	var container string
+	if relay != nil {
+		env := relay.Env(app)
+		container += "Environment=CELLD_EMAIL_URL=" + env["CELLD_EMAIL_URL"] + "\n" +
+			"Environment=CELLD_EMAIL_TOKEN=" + env["CELLD_EMAIL_TOKEN"] + "\n"
+	}
 	if cfg.TelemetryURL == "off" {
+		if container != "" {
+			out += "\n[Container]\n" + container
+		}
 		return out
 	}
-	return out + "\n[Container]\n" +
+	return out + "\n[Container]\n" + container +
 		"Environment=CELLD_OTEL=" + cfg.TelemetryURL + "\n" +
 		"Environment=CELLD_OTEL_FLUSH_MS=1000\n" +
 		"Environment=OTEL_SERVICE_NAME=" + app + "\n" +

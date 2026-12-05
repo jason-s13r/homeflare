@@ -40,7 +40,6 @@ var unsupported = map[string]string{
 	"vectorize":                 "Vectorize",
 	"hyperdrive":                "Hyperdrive",
 	"browser":                   "Browser Rendering",
-	"send_email":                "Email Workers",
 	"analytics_engine_datasets": "Workers Analytics Engine",
 	"dispatch_namespaces":       "Workers for Platforms",
 	"mtls_certificates":         "mTLS certificates",
@@ -48,7 +47,6 @@ var unsupported = map[string]string{
 	"media":                     "Media Transformations",
 	"pipelines":                 "Pipelines",
 	"secrets_store_secrets":     "Secrets Store",
-	"ratelimits":                "Rate Limiting",
 	"unsafe_hello_world":        "unsafe bindings",
 }
 
@@ -70,6 +68,10 @@ type Options struct {
 	// HOMEFLARE_MEDIA=on), so a `media` binding is passed to celld. It needs a
 	// celld with the media binding (celld-homeflare).
 	Media bool
+	// Email says runtimes have an email relay (CELLD_EMAIL_URL, from
+	// HOMEFLARE_EMAIL=cloudflare), so `send_email` bindings are passed to
+	// celld. It needs a celld with the send-email feature.
+	Email bool
 	// Features are what the celld deploying this supports beyond upstream
 	// (`celld --version`'s homeflare: line).
 	Features Features
@@ -101,6 +103,16 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 			bad = append(bad, `"media" (Media Transformations needs a celld built with the media binding: HOMEFLARE_CELLD_SOURCE)`)
 		case k == "media":
 			bad = append(bad, `"media" (Media Transformations needs HOMEFLARE_MEDIA=on and a celld built with the media binding)`)
+		case k == "ratelimits" && opt.Features["ratelimits"]:
+			out.Config[k] = v
+		case k == "ratelimits":
+			bad = append(bad, `"ratelimits" (Rate Limiting needs a celld built with the ratelimits binding: HOMEFLARE_CELLD_SOURCE)`)
+		case k == "send_email" && opt.Email && opt.Features["send-email"]:
+			out.Config[k] = v
+		case k == "send_email" && opt.Email:
+			bad = append(bad, `"send_email" (Email Sending needs a celld built with the send_email binding: HOMEFLARE_CELLD_SOURCE)`)
+		case k == "send_email":
+			bad = append(bad, `"send_email" (Email Sending needs HOMEFLARE_EMAIL=cloudflare, which relays it to Cloudflare Email Sending)`)
 		case ignored[k]:
 			out.Warnings = append(out.Warnings, fmt.Sprintf("%q is ignored on Homeflare", k))
 		default:
