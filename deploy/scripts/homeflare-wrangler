@@ -4,6 +4,7 @@
 #   homeflare-wrangler deploy -c wrangler.jsonc
 #   homeflare-wrangler secret put NAME
 #   homeflare-wrangler run pnpm install      # any command, same environment
+#   homeflare-wrangler --env-file deploy.env run scripts/setup.sh
 #
 # It runs in the homeflare-builder image (Node, corepack for pnpm and yarn)
 # on the homeflare network, so the host needs no Node and Wrangler talks to
@@ -45,6 +46,15 @@ case "$here/" in
 "$root"/*) ;;
 *) echo "homeflare-wrangler: $here isn't inside $root" >&2; exit 1 ;;
 esac
+
+# --env-file FILE (repeatable): more variables for the command, such as a
+# project's deploy settings.
+env_files=()
+while [ "${1:-}" = --env-file ]; do
+	[ -f "${2:-}" ] || { echo "homeflare-wrangler: no env file ${2:-}" >&2; exit 2; }
+	env_files+=(--env-file "$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")")
+	shift 2
+done
 
 if [ "${1:-}" = run ]; then
 	shift
@@ -95,6 +105,7 @@ exec podman run --rm -i "${tty[@]}" \
 	-v "$root:$root" -w "$here" \
 	-v homeflare-build-cache:/cache \
 	"${mounts[@]}" \
+	"${env_files[@]}" \
 	"${env[@]}" \
 	--entrypoint "" \
 	"$image" "${cmd[@]}"
