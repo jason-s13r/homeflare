@@ -141,7 +141,7 @@ func (h *handlers) putScript(w http.ResponseWriter, r *http.Request, p auth.Prin
 				metaJSON = string(b)
 				continue
 			}
-			modules = append(modules, workers.Module{Name: field, Content: b})
+			modules = append(modules, workers.Module{Name: field, Content: b, Type: fh.Header.Get("Content-Type")})
 		}
 	}
 	var meta workers.Metadata
