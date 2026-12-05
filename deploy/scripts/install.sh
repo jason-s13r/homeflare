@@ -305,7 +305,8 @@ if [ "$http_port" = 80 ] && [ "$https_port" = 443 ]; then
     { ! firewall-cmd --query-service=https >/dev/null 2>&1 || ! firewall-cmd --query-port=443/udp >/dev/null 2>&1; }; then
     echo
     echo "hint: let other devices reach Caddy on 80/443 (and HTTP/3):"
-    echo "    sudo firewall-cmd --permanent --add-service=http --add-service=https --add-port=443/udp"
+    echo "    sudo firewall-cmd --permanent --add-service=http --add-service=https"
+    echo "    sudo firewall-cmd --permanent --add-port=443/udp"
     echo "    sudo firewall-cmd --reload"
   fi
   if firewall-cmd --query-forward-port=port=443:proto=tcp:toport=8443 >/dev/null 2>&1; then
