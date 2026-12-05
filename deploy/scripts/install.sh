@@ -140,6 +140,15 @@ install -m 644 "$DEPLOY_DIR/quadlet/homeflare.network" \
   "$QUADLET_DIR/"
 http_port="$(env_get HOMEFLARE_HTTP_PORT)"; http_port="${http_port:-8880}"
 https_port="$(env_get HOMEFLARE_HTTPS_PORT)"; https_port="${https_port:-8443}"
+# Ports below 1024 need rootless Podman to be allowed to bind them.
+low_port=$(( http_port < https_port ? http_port : https_port ))
+if [ "$low_port" -lt 1024 ]; then
+  start="$(sysctl -n net.ipv4.ip_unprivileged_port_start 2>/dev/null || echo 1024)"
+  [ "$start" -le "$low_port" ] || die "Caddy is set to port $low_port, but rootless Podman can't bind ports below $start. Allow it once:
+    echo 'net.ipv4.ip_unprivileged_port_start=$low_port' | sudo tee /etc/sysctl.d/90-homeflare-ports.conf
+    sudo sysctl --system
+(any program on this machine can then use ports $low_port and up), or set HOMEFLARE_HTTP_PORT/HOMEFLARE_HTTPS_PORT back to 8880/8443."
+fi
 sed -e "s/^PublishPort=8880:80\$/PublishPort=${http_port}:80/" \
   -e "s/^PublishPort=8443:443\$/PublishPort=${https_port}:443/" \
   -e "s|^PublishPort=8443:443/udp\$|PublishPort=${https_port}:443/udp|" \
@@ -290,8 +299,25 @@ done
 
 # 5. Checks and hints
 # Caddy is on high host ports; other devices reach it on 80/443 through a
-# firewall redirect.
-if command -v firewall-cmd >/dev/null &&
+# firewall redirect. On 80/443 itself, the firewall just has to let them in.
+if [ "$http_port" = 80 ] && [ "$https_port" = 443 ]; then
+  if command -v firewall-cmd >/dev/null &&
+    { ! firewall-cmd --query-service=https >/dev/null 2>&1 || ! firewall-cmd --query-port=443/udp >/dev/null 2>&1; }; then
+    echo
+    echo "hint: let other devices reach Caddy on 80/443 (and HTTP/3):"
+    echo "    sudo firewall-cmd --permanent --add-service=http --add-service=https --add-port=443/udp"
+    echo "    sudo firewall-cmd --reload"
+  fi
+  if firewall-cmd --query-forward-port=port=443:proto=tcp:toport=8443 >/dev/null 2>&1; then
+    echo
+    echo "hint: the old redirect to 8880/8443 is no longer needed:"
+    echo "    sudo firewall-cmd --permanent --remove-forward-port=port=80:proto=tcp:toport=8880"
+    echo "    sudo firewall-cmd --permanent --remove-forward-port=port=443:proto=tcp:toport=8443"
+    echo "    sudo firewall-cmd --permanent --remove-forward-port=port=443:proto=udp:toport=8443"
+    echo "    sudo firewall-cmd --reload"
+    echo "    $SCRIPT_DIR/local-redirect.sh --remove"
+  fi
+elif command -v firewall-cmd >/dev/null &&
   { ! firewall-cmd --query-forward-port=port=443:proto=tcp:toport="$https_port" >/dev/null 2>&1 ||
     ! firewall-cmd --query-forward-port=port=443:proto=udp:toport="$https_port" >/dev/null 2>&1; }; then
   echo
