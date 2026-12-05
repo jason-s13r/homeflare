@@ -79,7 +79,7 @@ homeflare/
 | homeflare-media (optional) | Media Transformations by ffmpeg for `media` bindings (`HOMEFLARE_MEDIA=on`); runtimes reach it at `CELLD_MEDIA_URL` |
 | homeflare-peertube-runner (optional) | PeerTube's remote runner for a PeerTube-compatible Worker such as palm (`HOMEFLARE_PEERTUBE_RUNNER_URL`) |
 
-Containers for Worker code (celld Containers) use a separate rootless Podman socket owned by a dedicated user, isolated from the socket that controls Homeflare.
+Containers for Worker code (celld Containers, `HOMEFLARE_CONTAINERS=on`) run on the Podman socket in `HOMEFLARE_CONTAINERS_SOCKET`. The original plan was a separate user's socket, isolated from the one that controls Homeflare; see Risks for why it's the same user's for now. Plain containers made in the Dashboard's container manager run on the user's socket, labelled `homeflare.managed=true`.
 
 ### Platform manages runtimes (M2+)
 - On deploy: `celld deploy` into `apps/<app>`; for a new app, create and start `homeflare-runtime@<app>`.
@@ -108,7 +108,7 @@ Containers for Worker code (celld Containers) use a separate rootless Podman soc
 2. Dashboard manages domains, TLS and DNS.
 3. Deploy from git: generic webhook (token URL) or polling → Homeflare build runner; or the host's own CI runs `wrangler deploy` against Homeflare.
 4. Deployment and build history; versions + rollback.
-5. Containers (celld, experimental) on the isolated Podman socket; optional gVisor/kata.
+5. Containers (celld, experimental) on a Podman engine, with optional gVisor/kata; a manager for plain Podman containers.
 6. Cloudflare-compatible API usable by Wrangler (deploy, secrets, tail, versions first).
 7. Vars and secrets per Worker/environment.
 8. Observability: logs, tail, traces, request analytics.
