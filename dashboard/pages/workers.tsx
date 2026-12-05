@@ -1,7 +1,7 @@
 import { Link, useLocation } from "wouter";
 import { Badge, Banner, Button, CodeBlock, Empty, LayerCard, Loader, Table } from "@cloudflare/kumo";
 import { CodeIcon, PlusIcon } from "@phosphor-icons/react";
-import { api, type App } from "../api";
+import { api, appUrls, type App } from "../api";
 import { ago, fullDate, short, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { RuntimeBadge } from "../components/runtime-badge";
@@ -109,7 +109,7 @@ function WorkerRow({ app }: { app: App }) {
       <Table.Cell>
         {(() => {
           // With the default domain off, link the first custom domain instead.
-          const url = app.default_domain ? app.url : app.domains[0] ? `https://${app.domains[0].name}` : "";
+          const url = appUrls(app)[0] ?? "";
           return url ? (
             <a href={url} target="_blank" rel="noreferrer" className="text-kumo-link hover:underline">
               {url.replace(/^https:\/\//, "")}

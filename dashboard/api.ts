@@ -1209,3 +1209,12 @@ export const api = {
   deleteToken: (id: string) =>
     request<{ id: string }>("DELETE", `/client/v4/user/tokens/${id}`),
 };
+
+/**
+ * The addresses that serve a Worker, best first: its default domain when
+ * that's on, then its custom domains (active ones before any with an error).
+ */
+export function appUrls(app: App): string[] {
+  const domains = [...app.domains].sort((a, b) => Number(a.status !== "active") - Number(b.status !== "active"));
+  return [...(app.default_domain ? [app.url] : []), ...domains.map((d) => `https://${d.name}`)];
+}
