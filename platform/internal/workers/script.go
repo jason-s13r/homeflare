@@ -47,6 +47,60 @@ type Migrations struct {
 type Module struct {
 	Name    string
 	Content []byte
+	// Type is the part's Content-Type, which is how Wrangler says what kind
+	// of module it is (application/octet-stream for Data, text/plain for
+	// Text, application/wasm for CompiledWasm).
+	Type string
+}
+
+// ruleType is the Wrangler module rule for a non-JavaScript module's
+// Content-Type, or "" for JavaScript, source maps and unknown types.
+func ruleType(contentType string) string {
+	ct, _, _ := strings.Cut(contentType, ";")
+	switch strings.TrimSpace(strings.ToLower(ct)) {
+	case "text/plain":
+		return "Text"
+	case "application/octet-stream":
+		return "Data"
+	case "application/wasm":
+		return "CompiledWasm"
+	}
+	return ""
+}
+
+// moduleRules turns the upload's non-JavaScript modules into Wrangler
+// `rules` by extension, which is how celld's esbuild picks a loader.
+func moduleRules(modules []Module) ([]map[string]any, error) {
+	byExt := map[string]string{}
+	var order []string
+	for _, m := range modules {
+		typ := ruleType(m.Type)
+		if typ == "" {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(m.Name))
+		switch ext {
+		case "":
+			return nil, fmt.Errorf("module %q is %s but has no file extension, which celld needs to load it", m.Name, typ)
+		case ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".json", ".map":
+			// Code (and source maps) whatever the part says: some clients
+			// send every part as application/octet-stream.
+			continue
+		}
+		if prev, ok := byExt[ext]; ok {
+			if prev != typ {
+				return nil, fmt.Errorf("modules ending in %s are both %s and %s; celld loads by extension, so one extension needs one type", ext, prev, typ)
+			}
+			continue
+		}
+		byExt[ext] = typ
+		order = append(order, ext)
+	}
+	var rules []map[string]any
+	for _, ext := range order {
+		rules = append(rules, map[string]any{"type": byExt[ext], "globs": []string{"**/*" + ext}})
+	}
+	return rules, nil
 }
 
 // Prepared is a project directory built from an upload, plus what to record
@@ -132,6 +186,13 @@ func (b *Builder) Prepare(app string, prev store.App, st store.State, meta Metad
 	}
 	for k, v := range conv.config {
 		cfg[k] = v
+	}
+	rules, err := moduleRules(modules)
+	if err != nil {
+		return nil, err
+	}
+	if len(rules) > 0 {
+		cfg["rules"] = rules
 	}
 
 	// Durable Object migrations: celld needs the whole list each deploy.
