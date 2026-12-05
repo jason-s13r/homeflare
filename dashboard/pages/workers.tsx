@@ -107,9 +107,17 @@ function WorkerRow({ app }: { app: App }) {
         <span title={fullDate(app.current?.created_on)}>{ago(app.current?.created_on)}</span>
       </Table.Cell>
       <Table.Cell>
-        <a href={app.url} target="_blank" rel="noreferrer" className="text-kumo-link hover:underline">
-          {app.url.replace(/^https:\/\//, "")}
-        </a>
+        {(() => {
+          // With the default domain off, link the first custom domain instead.
+          const url = app.default_domain ? app.url : app.domains[0] ? `https://${app.domains[0].name}` : "";
+          return url ? (
+            <a href={url} target="_blank" rel="noreferrer" className="text-kumo-link hover:underline">
+              {url.replace(/^https:\/\//, "")}
+            </a>
+          ) : (
+            <span className="text-kumo-subtle">No domain</span>
+          );
+        })()}
       </Table.Cell>
     </Table.Row>
   );

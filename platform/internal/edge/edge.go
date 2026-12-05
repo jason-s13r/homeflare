@@ -304,7 +304,7 @@ func (s *Service) applyRoutes(ctx context.Context) {
 			}
 		}
 		hooks = st.Webhooks
-		rules = proxyRules(st)
+		rules = append(s.defaultDomainRules(st), proxyRules(st)...)
 	})
 	routes := make([]proxy.Route, 0, len(all)+1)
 	var public []string
@@ -348,6 +348,21 @@ func (s *Service) applyRoutes(ctx context.Context) {
 			s.clearErrors("tunnel: ")
 		}
 	}
+}
+
+// defaultDomainRules answer 404 at <app>.<domain> for Workers whose default
+// domain is off (Wrangler's workers_dev: false), ahead of every other rule.
+func (s *Service) defaultDomainRules(st store.State) []proxy.Rule {
+	var out []proxy.Rule
+	if s.Domain == "" {
+		return nil
+	}
+	for _, a := range st.Apps {
+		if a.NoDefaultDomain {
+			out = append(out, proxy.Rule{Host: a.Name + "." + s.Domain, Path: "*", NotFound: true})
+		}
+	}
+	return out
 }
 
 // proxyRules turns the enabled rules into proxy rules, in order. Rules for
