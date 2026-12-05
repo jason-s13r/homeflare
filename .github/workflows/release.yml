@@ -66,9 +66,11 @@ jobs:
       - uses: actions/checkout@v7
 
       # The same toolchains the images build with (platform/Containerfile).
+      # The whole repository is mounted: the build tests run
+      # deploy/builder/build.sh.
       - name: Platform tests
         run: >-
-          podman run --rm -v "$PWD/platform:/src:Z" -w /src
+          podman run --rm -v "$PWD:/src:Z" -w /src/platform
           docker.io/library/golang:1.27-trixie go test ./...
 
       - name: Dashboard build
