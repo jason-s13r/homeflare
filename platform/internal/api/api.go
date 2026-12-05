@@ -8,6 +8,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/email"
 	"github.com/jason-s13r/homeflare/platform/internal/localdns"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/podman"
+	"github.com/jason-s13r/homeflare/platform/internal/registry"
 	"github.com/jason-s13r/homeflare/platform/internal/resources"
 	"log/slog"
 	"net/http"
@@ -36,6 +37,7 @@ type Deps struct {
 	Builds    *builds.Service    // git builds; nil when off
 	Podman    *podman.Client     // the user's Podman socket; nil when not mounted
 	Email     *email.Relay       // send_email relay; nil unless HOMEFLARE_EMAIL=cloudflare
+	Registry  *registry.Service  // container image registry; nil unless HOMEFLARE_CONTAINERS=on
 	Resources *resources.Sampler // CPU, memory and IO of containers, units and the machine; nil when off
 	LocalDNS  *localdns.Service  // Homeflare's resolver (CoreDNS) for the LAN and tailnet; nil when off
 	Log       *slog.Logger

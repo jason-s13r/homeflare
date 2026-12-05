@@ -180,6 +180,13 @@ else
     media_changed=1
   fi
 fi
+# Container registry for Workers' containers (HOMEFLARE_CONTAINERS=on).
+containers="$(env_get HOMEFLARE_CONTAINERS)"
+if [ "$containers" = on ]; then
+  install -m 644 "$DEPLOY_DIR/quadlet/homeflare-registry.container" "$QUADLET_DIR/"
+else
+  rm -f "$QUADLET_DIR/homeflare-registry.container" # its volume, homeflare-registry, is kept
+fi
 # PeerTube runner (HOMEFLARE_PEERTUBE_RUNNER_URL).
 if [ -n "$runner_url" ]; then
   install -m 644 "$DEPLOY_DIR/quadlet/homeflare-peertube-runner.container" "$QUADLET_DIR/"
@@ -272,6 +279,11 @@ if [ -n "$runner_url" ]; then
   systemctl --user restart homeflare-peertube-runner.service
 else
   systemctl --user stop homeflare-peertube-runner.service 2>/dev/null || true
+fi
+if [ "$containers" = on ]; then
+  systemctl --user restart homeflare-registry.service
+else
+  systemctl --user stop homeflare-registry.service 2>/dev/null || true
 fi
 if [ "$media_changed" = 1 ] && [ -n "$(installed_apps)" ]; then
   info "CELLD_MEDIA_URL changed; runtimes pick it up when restarted:"

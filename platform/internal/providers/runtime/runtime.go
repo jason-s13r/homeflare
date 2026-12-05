@@ -27,6 +27,9 @@ type DeployRequest struct {
 	// QueueConsumers are queues.consumers entries registered through the
 	// Queues API (wrangler deploy); they replace the config's for the same queue.
 	QueueConsumers []map[string]any
+	// Containers are `containers` entries from Wrangler's container
+	// applications; they replace the config's for the same class.
+	Containers []map[string]any
 }
 
 // DeployResult describes a successful deployment.

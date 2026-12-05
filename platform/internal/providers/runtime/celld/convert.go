@@ -72,6 +72,10 @@ type Options struct {
 	// QueueConsumers replace the config's queues.consumers entries for the
 	// same queue (consumers registered through the Queues API).
 	QueueConsumers []map[string]any
+	// ContainerApps are `containers` entries from Wrangler's container
+	// applications (images in Homeflare's registry); they replace the
+	// config's entry for the same class.
+	ContainerApps []map[string]any
 	// Media says runtimes have a media service (CELLD_MEDIA_URL, from
 	// HOMEFLARE_MEDIA=on), so a `media` binding is passed to celld. It needs a
 	// celld with the media binding (celld-homeflare).
@@ -163,6 +167,29 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 		}
 		merged["crons"] = *opt.Crons
 		out.Config["triggers"] = merged
+	}
+
+	if len(opt.ContainerApps) > 0 {
+		if !opt.Containers {
+			return Converted{}, fmt.Errorf(`the Worker has container applications, but containers are off (HOMEFLARE_CONTAINERS=on)`)
+		}
+		byClass := map[string]bool{}
+		for _, c := range opt.ContainerApps {
+			byClass[fmt.Sprint(c["class_name"])] = true
+		}
+		var list []any
+		if existing, ok := out.Config["containers"].([]any); ok {
+			for _, c := range existing {
+				if m, ok := c.(map[string]any); ok && byClass[fmt.Sprint(m["class_name"])] {
+					continue
+				}
+				list = append(list, c)
+			}
+		}
+		for _, c := range opt.ContainerApps {
+			list = append(list, c)
+		}
+		out.Config["containers"] = list
 	}
 
 	if len(opt.QueueConsumers) > 0 {

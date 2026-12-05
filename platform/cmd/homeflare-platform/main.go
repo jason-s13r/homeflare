@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -35,6 +36,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/celld"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/s3"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/systemdbus"
+	"github.com/jason-s13r/homeflare/platform/internal/registry"
 	"github.com/jason-s13r/homeflare/platform/internal/resources"
 	"github.com/jason-s13r/homeflare/platform/internal/secrets"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
@@ -104,6 +106,19 @@ func run(log *slog.Logger) error {
 		rt.Containers = true
 		rt.DeployEnv = []string{"CELLD_DOCKER=" + cfg.ContainerBuilder, "CONTAINER_HOST=unix://" + cfg.BuildSocket}
 		log.Info("Workers can run containers", "engine", cfg.ContainersSocket)
+	}
+	reg, err := newRegistry(cfg, st)
+	if err != nil {
+		return err
+	}
+	if reg != nil {
+		// celld deploy pulls Wrangler's images from the registry with this.
+		authFile := filepath.Join(cfg.DataDir, "registry-auth.json")
+		if err := reg.AuthFile(authFile); err != nil {
+			return fmt.Errorf("registry auth file: %w", err)
+		}
+		rt.DeployEnv = append(rt.DeployEnv, "REGISTRY_AUTH_FILE="+authFile)
+		log.Info("container registry", "host", reg.Host, "upstream", reg.Upstream.String())
 	}
 	if cfg.BucketPerApp() {
 		rt.Buckets = s3.FromEnv()
@@ -228,6 +243,11 @@ func run(log *slog.Logger) error {
 	// celld's OpenTelemetry export; each app's runtime has its own token.
 	mux.HandleFunc("POST /otlp/v1/logs", tel.HandleOTLP)
 	mux.HandleFunc("POST /otlp/v1/traces", tel.HandleOTLP)
+	if reg != nil {
+		// Caddy sends registry.<domain> here.
+		mux.Handle("/v2/", reg)
+		deps.Registry = reg
+	}
 	if relay != nil {
 		// send_email bindings: each runtime posts with its own token.
 		relay.Register(mux)
@@ -330,6 +350,22 @@ func newBuilds(cfg config.Config, st *store.Store, cipher *secrets.Cipher, syste
 	}
 	log.Info("git builds", "runner", mode, "dir", svc.Dir, "poll", poll)
 	return svc, nil
+}
+
+// newRegistry fronts homeflare-registry when Workers can run containers.
+func newRegistry(cfg config.Config, st *store.Store) (*registry.Service, error) {
+	if !cfg.Containers {
+		return nil, nil
+	}
+	up, err := url.Parse(getenv("HOMEFLARE_REGISTRY_UPSTREAM", "http://homeflare-registry:5000"))
+	if err != nil {
+		return nil, fmt.Errorf("HOMEFLARE_REGISTRY_UPSTREAM: %w", err)
+	}
+	key := sha256.Sum256([]byte("homeflare-registry:" + cfg.SecretKey))
+	return &registry.Service{
+		Upstream: up, Host: getenv("HOMEFLARE_REGISTRY_HOST", "registry."+cfg.Domain),
+		Key: key[:], Store: st, Now: time.Now,
+	}, nil
 }
 
 // newEmailRelay sets up the send_email relay to Cloudflare Email Sending
