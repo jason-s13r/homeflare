@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -251,6 +252,9 @@ func TestBuildFailureAndClaim(t *testing.T) {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
+		// Never running (the build failed at once): fail rather than block.
+		claims <- errors.New("the build never had a token")
+		claims <- errors.New("the build never had a token")
 	}()
 	if err := <-claims; err == nil {
 		t.Error("claim for another Worker: want error")
