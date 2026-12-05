@@ -3,7 +3,7 @@
 FROM docker.io/library/node:24-bookworm-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git ca-certificates curl python3 make g++ \
+ && apt-get install -y --no-install-recommends git ca-certificates curl jq openssl python3 make g++ \
  && rm -rf /var/lib/apt/lists/* \
  && corepack enable
 

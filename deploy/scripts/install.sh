@@ -238,6 +238,10 @@ else
   with_backup=0
 fi
 
+# Wrangler against this Homeflare (in the builder image, on the homeflare network).
+mkdir -p "$HOME/.local/bin"
+install -m 755 "$SCRIPT_DIR/homeflare-wrangler" "$HOME/.local/bin/homeflare-wrangler"
+
 # 4. Start
 # The platform lists your containers (for Services) through Podman's API socket.
 systemctl --user enable --now podman.socket
