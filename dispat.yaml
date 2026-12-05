@@ -1,0 +1,45 @@
+# Release configuration. Conventional commits drive the versions: dispat reads
+# them, works out which package changed and its next version, and tags it.
+# Same pattern as palm and tessera (grid-games), kept to what actually ships.
+#
+# Two packages, the two applications:
+#   platform   the Go control plane; its image is what a Homeflare install runs.
+#              THE HOMEFLARE VERSION IS THE PLATFORM'S VERSION.
+#   dashboard  the React UI. The platform image bundles it, so a Dashboard
+#              change that should reach a release names both:
+#              feat(dashboard, platform): …
+#
+# Everything else (deploy/, docs/, examples/, SPEC.md, README.md) is not a
+# package and is never versioned on its own: use the repo scope, which releases
+# nothing: chore(repo):, fix(repo):, docs(repo):.
+#
+# Nothing is published to a registry yet: a release is a changelog entry, one
+# release commit and an annotated tag per package ({name}@{version}).
+
+packages:
+  platform:
+    path: platform
+    dependencies: [dashboard]
+  dashboard:
+    path: dashboard
+    # Keep package.json (and its lockfile) at the released version.
+    autoVersion:
+      manifests: root
+      syncLock: [sync-lock]
+
+scripts:
+  # dashboard/package-lock.json follows package.json. --prefix makes it work
+  # from any folder (dispat exec runs where it's called).
+  sync-lock: npm install --package-lock-only --ignore-scripts --prefix "$(git rev-parse --show-toplevel)/dashboard"
+
+# Scopes that are deliberately not packages, and resolve to nothing.
+#   release  dispat's own release-commit scope
+#   repo     repository-wide changes that release nothing
+nonPackageScopes: [release, repo]
+
+changelog:
+  enabled: true
+commit:
+  enabled: true
+  # Run locally for now; push the release commit and tags yourself.
+  push: false
