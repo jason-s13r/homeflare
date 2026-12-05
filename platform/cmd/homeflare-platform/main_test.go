@@ -30,6 +30,14 @@ func TestRuntimeDropIn(t *testing.T) {
 	if got := runtimeDropIn(cfg, tel, nil, "diffinery"); !strings.Contains(got, "Volume=%t/podman/podman.sock:/run/homeflare-containers.sock\nEnvironment=DOCKER_HOST=unix:///run/homeflare-containers.sock\n") {
 		t.Errorf("containers:\n%s", got)
 	}
+	cfg.ContainersFenceNetns = "%t/containers/networks/rootless-netns/rootless-netns"
+	if got := runtimeDropIn(cfg, tel, nil, "diffinery"); !strings.Contains(got, "Environment=CELLD_FENCE_NETNS=%t/containers/networks/rootless-netns/rootless-netns\n") {
+		t.Errorf("fence netns:\n%s", got)
+	}
+	cfg.ContainersFenceNetns = "host"
+	if got := runtimeDropIn(cfg, tel, nil, "diffinery"); strings.Contains(got, "CELLD_FENCE_NETNS") {
+		t.Errorf("fence netns host:\n%s", got)
+	}
 	cfg.Containers = false
 	relay := &email.Relay{Key: []byte("k"), URL: "http://homeflare:8787"}
 	got = runtimeDropIn(cfg, tel, relay, "diffinery")
