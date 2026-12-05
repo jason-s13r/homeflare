@@ -9,6 +9,7 @@ import { WorkersPage } from "./pages/workers";
 import { NewWorkerPage } from "./pages/worker-new";
 import { WorkerPage } from "./pages/worker";
 import { TokensPage } from "./pages/tokens";
+import { AboutPage } from "./pages/about";
 import { GitAccountsPage } from "./pages/git-accounts";
 import { S3BucketPage, S3Page } from "./pages/s3";
 import { ServicePage, ServicesPage } from "./pages/services";
@@ -128,6 +129,7 @@ export function App() {
             </Route>
             <Route path="/git-accounts" component={GitAccountsPage} />
             <Route path="/tokens" component={TokensPage} />
+            <Route path="/about" component={AboutPage} />
             <Route>
               <Redirect to="/" />
             </Route>

@@ -376,6 +376,21 @@ export type Status = {
   version: string;
 };
 
+export type About = {
+  version: string;
+  /** The celld the runtimes run: `celld --version`, and its image's labels. */
+  celld: {
+    version?: string;
+    features: string[];
+    image: string;
+    source?: string;
+    revision?: string;
+    error?: string;
+  };
+  /** platform and dashboard's CHANGELOG.md; "" before their first release. */
+  changelogs: { platform: string; dashboard: string };
+};
+
 export type Var = { name: string; type: "plain_text" | "json"; value: string };
 
 export type App = {
@@ -788,6 +803,7 @@ function scope(app: string) {
 
 export const api = {
   status: () => get<Status>("/homeflare/v1/status"),
+  about: () => get<About>("/homeflare/v1/about"),
   session: () => get<{ user: User; via: string }>("/homeflare/v1/session"),
   setup: (body: {
     setup_token: string;

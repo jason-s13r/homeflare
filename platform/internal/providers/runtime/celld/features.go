@@ -37,13 +37,22 @@ var (
 type featureProbe struct {
 	once     sync.Once
 	features Features
+	version  string
 }
 
-// Features asks the celld binary what it supports, once per binary.
-func (r *Runtime) Features() Features {
-	if r.FeatureSet != nil {
-		return r.FeatureSet
+// ParseVersion reads celld's version from the first line of `celld --version`
+// ("celld 0.6.3"), or "" if it isn't there.
+func ParseVersion(out string) string {
+	first, _, _ := strings.Cut(out, "\n")
+	v, ok := strings.CutPrefix(strings.TrimSpace(first), "celld ")
+	if !ok {
+		return ""
 	}
+	return strings.TrimSpace(v)
+}
+
+// probe runs `celld --version` once per binary.
+func (r *Runtime) probe() *featureProbe {
 	p, _ := featuresOnce.LoadOrStore(r.Bin, &featureProbe{})
 	probe := p.(*featureProbe)
 	probe.once.Do(func() {
@@ -51,8 +60,22 @@ func (r *Runtime) Features() Features {
 		defer cancel()
 		out, _ := exec.CommandContext(ctx, r.Bin, "--version").Output()
 		probe.features = ParseFeatures(string(out))
+		probe.version = ParseVersion(string(out))
 	})
-	return probe.features
+	return probe
+}
+
+// Features asks the celld binary what it supports, once per binary.
+func (r *Runtime) Features() Features {
+	if r.FeatureSet != nil {
+		return r.FeatureSet
+	}
+	return r.probe().features
+}
+
+// RuntimeVersion is celld's version ("0.6.3"), or "" if it didn't say.
+func (r *Runtime) RuntimeVersion() string {
+	return r.probe().version
 }
 
 // RuntimeFeatures lists what this celld adds to upstream, sorted.

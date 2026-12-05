@@ -119,11 +119,17 @@ build_celld() (
   git -C "$src" checkout --quiet --detach FETCH_HEAD >&2
   commit="$(git -C "$src" rev-parse --short=12 HEAD)"
   image="localhost/homeflare-celld:$commit-$profile"
+  # Where it came from, for the Dashboard's About page.
+  local labels=(--label "org.opencontainers.image.source=$source"
+    --label "org.opencontainers.image.revision=$(git -C "$src" rev-parse HEAD)")
   if podman image exists "$image"; then
     info "Using $image" >&2
+    if [ -z "$(podman image inspect --format '{{index .Labels "org.opencontainers.image.source"}}' "$image")" ]; then
+      echo "FROM $image" | podman build -q "${labels[@]}" -t "$image" -f - >/dev/null
+    fi
   else
     info "Building celld $commit ($profile profile; a release build takes a while)" >&2
-    podman build -t "$image" \
+    podman build -t "$image" "${labels[@]}" \
       --build-arg "CELLD_COMMIT=$(git -C "$src" rev-parse HEAD)" \
       --build-arg "CELLD_PROFILE=$profile" \
       "$src" >&2

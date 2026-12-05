@@ -248,3 +248,15 @@ func parseLogLine(stream, l string) LogLine {
 	}
 	return LogLine{Time: time.Now().UnixMilli(), Stream: stream, Text: l}
 }
+
+// ImageLabels is an image's labels (org.opencontainers.image.source, ...),
+// by name or ID.
+func (c *Client) ImageLabels(ctx context.Context, image string) (map[string]string, error) {
+	var v struct {
+		Labels map[string]string `json:"Labels"`
+	}
+	if err := c.getJSON(ctx, "/v4.0.0/libpod/images/"+url.PathEscape(image)+"/json", &v); err != nil {
+		return nil, err
+	}
+	return v.Labels, nil
+}

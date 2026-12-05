@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Button, Sidebar, useSidebar } from "@cloudflare/kumo";
 import {
   ArchiveBoxIcon,
@@ -292,24 +292,14 @@ export function Shell(props: {
   );
 }
 
-// A release links to its GitHub release; a build past one is plain text.
+// The version, linking to the About page (versions and changelogs).
 function Version(props: { version: string }) {
-  const release = /^\d+\.\d+\.\d+$/.test(props.version);
   const label = `Homeflare ${props.version}`;
   return (
     <div className="truncate text-xs text-kumo-subtle" title={label}>
-      {release ? (
-        <a
-          className="hover:underline"
-          href={`https://github.com/jason-s13r/homeflare/releases/tag/platform%40${props.version}`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {label}
-        </a>
-      ) : (
-        label
-      )}
+      <Link className="hover:underline" href="/about">
+        {label}
+      </Link>
     </div>
   );
 }

@@ -147,6 +147,11 @@ type FeatureReporter interface {
 	RuntimeFeatures() []string
 }
 
+// VersionReporter says the runtime's own version ("0.6.3"). Optional.
+type VersionReporter interface {
+	RuntimeVersion() string
+}
+
 // Check is one line of a runtime health check.
 type Check struct {
 	Check   string `json:"check"`
