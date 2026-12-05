@@ -47,6 +47,12 @@ type Config struct {
 	EmailAPIToken  string // Cloudflare API token with Email Sending Write (default CF_API_TOKEN)
 	EmailAccountID string // the sending Cloudflare account (default: TUNNEL_TOKEN's account)
 	PlatformURL    string // where runtimes reach the platform (the relay's base URL)
+
+	// Containers for Workers (celld's container engine).
+	Containers       bool   // HOMEFLARE_CONTAINERS=on
+	ContainersSocket string // host Podman socket the runtimes start containers on (Quadlet specifiers allowed)
+	ContainerBuilder string // the docker-compatible CLI `celld deploy` builds images with
+	BuildSocket      string // the Podman socket that CLI talks to, in the platform container
 }
 
 func Load() (Config, error) {
@@ -79,6 +85,16 @@ func Load() (Config, error) {
 	default:
 		return c, fmt.Errorf("HOMEFLARE_EMAIL=%q: use cloudflare or off", c.Email)
 	}
+	switch v := getenv("HOMEFLARE_CONTAINERS", "off"); v {
+	case "on":
+		c.Containers = true
+	case "off":
+	default:
+		return c, fmt.Errorf("HOMEFLARE_CONTAINERS=%q: use on or off", v)
+	}
+	c.ContainersSocket = getenv("HOMEFLARE_CONTAINERS_SOCKET", "%t/podman/podman.sock")
+	c.ContainerBuilder = getenv("HOMEFLARE_CONTAINER_BUILDER", "/usr/local/bin/podman-remote")
+	c.BuildSocket = getenv("HOMEFLARE_BUILD_PODMAN_SOCKET", "/run/podman/podman.sock")
 	retention, err := parseDays(getenv("HOMEFLARE_LOG_RETENTION", "7d"))
 	if err != nil {
 		return c, fmt.Errorf("HOMEFLARE_LOG_RETENTION: %w", err)

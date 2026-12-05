@@ -211,3 +211,32 @@ func TestConvertRateLimitsAndEmailNeedThePatchedCelld(t *testing.T) {
 		t.Fatalf("not passed through: %#v", out.Config)
 	}
 }
+
+func TestConvertContainers(t *testing.T) {
+	c := cfg(map[string]any{
+		"name": "diffinery",
+		"containers": []any{map[string]any{
+			"class_name": "RunnerContainer", "image": "../../containers/runner/Dockerfile",
+			"image_build_context": "../../containers/runner", "instance_type": "standard-4", "max_instances": 100,
+			"rollout_active_grace_period": 23400, "rollout_step_percentage": 100,
+		}},
+	})
+	if _, err := Convert(c, Options{}); err == nil || !strings.Contains(err.Error(), "HOMEFLARE_CONTAINERS=on") {
+		t.Fatalf("containers off: %v", err)
+	}
+	out, err := Convert(c, Options{Containers: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := out.Config["containers"].([]any)[0].(map[string]any)
+	if len(got) != 4 || got["image"] != "../../containers/runner/Dockerfile" || got["instance_type"] != "standard-4" {
+		t.Fatalf("entry: %#v", got)
+	}
+	if len(out.Warnings) != 2 {
+		t.Fatalf("warnings: %v", out.Warnings)
+	}
+	c.Raw["containers"] = []any{map[string]any{"class_name": "X", "image": "a/Dockerfile", "image_build_context": "."}}
+	if _, err := Convert(c, Options{Containers: true}); err == nil || !strings.Contains(err.Error(), "own directory") {
+		t.Fatalf("other build context: %v", err)
+	}
+}

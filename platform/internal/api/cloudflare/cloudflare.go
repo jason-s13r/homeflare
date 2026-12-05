@@ -54,6 +54,11 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	mux.HandleFunc("PUT "+domains, d.Require(auth.WorkersScriptsEdit, h.attachDomain))
 	mux.HandleFunc("GET "+domains+"/{domain_id}", d.Require(auth.WorkersScriptsRead, h.getDomain))
 	mux.HandleFunc("DELETE "+domains+"/{domain_id}", d.Require(auth.WorkersScriptsEdit, h.detachDomain))
+	// Wrangler pushes container images to Cloudflare's registry and rolls
+	// them out through these routes; Homeflare builds them in celld deploy.
+	mux.HandleFunc(prefix+"/accounts/{account_id}/containers/", func(w http.ResponseWriter, r *http.Request) {
+		api.Fail(w, http.StatusBadRequest, api.CodeUnsupported, "Homeflare builds Workers' containers itself: deploy this project with homeflare-deploy (a git build's deploy command) or a tarball upload to /homeflare/v1/apps/{app}/deployments, not wrangler deploy. Or pass --containers-rollout=none to deploy the Worker without its containers.")
+	})
 	mux.HandleFunc(prefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "No route for that URI")
 	})

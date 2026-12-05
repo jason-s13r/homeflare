@@ -3,6 +3,7 @@ package celld
 import (
 	"encoding/json"
 	"fmt"
+	"path"
 	"sort"
 	"strings"
 	"time"
@@ -18,9 +19,16 @@ var accepted = set(
 	"durable_objects", "migrations",
 	"assets", "services", "triggers", "vars",
 	"d1_databases", "kv_namespaces", "queues", "workflows", "r2_buckets",
-	"worker_loaders", "containers",
+	"worker_loaders",
 	"define", "rules",
 )
+
+// containerKeys are what celld takes in a `containers` entry.
+var containerKeys = set("class_name", "image", "name", "instance_type", "max_instances", "runtime")
+
+// containerRollout are Cloudflare's rollout settings: celld places a
+// container with its object, so they don't apply.
+var containerRollout = set("rollout_active_grace_period", "rollout_step_percentage", "rollout_kind")
 
 // handled are keys Homeflare implements itself and removes before deploying.
 var handled = set("route", "routes", "version_metadata", "env")
@@ -72,6 +80,9 @@ type Options struct {
 	// HOMEFLARE_EMAIL=cloudflare), so `send_email` bindings are passed to
 	// celld. It needs a celld with the send-email feature.
 	Email bool
+	// Containers says runtimes have a container engine (HOMEFLARE_CONTAINERS
+	// =on), so a `containers` key is passed to celld.
+	Containers bool
 	// Features are what the celld deploying this supports beyond upstream
 	// (`celld --version`'s homeflare: line).
 	Features Features
@@ -103,6 +114,16 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 			bad = append(bad, `"media" (Media Transformations needs a celld built with the media binding: HOMEFLARE_CELLD_SOURCE)`)
 		case k == "media":
 			bad = append(bad, `"media" (Media Transformations needs HOMEFLARE_MEDIA=on and a celld built with the media binding)`)
+		case k == "containers" && opt.Containers:
+			list, warnings, err := convertContainers(v)
+			if err != nil {
+				bad = append(bad, fmt.Sprintf(`"containers" (%v)`, err))
+				continue
+			}
+			out.Config[k] = list
+			out.Warnings = append(out.Warnings, warnings...)
+		case k == "containers":
+			bad = append(bad, `"containers" (Containers need HOMEFLARE_CONTAINERS=on, which gives the runtimes a container engine)`)
 		case k == "ratelimits" && opt.Features["ratelimits"]:
 			out.Config[k] = v
 		case k == "ratelimits":
@@ -251,4 +272,48 @@ func sortedKeys(m map[string]any) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// convertContainers keeps what celld takes of each `containers` entry.
+// image_build_context must be the Dockerfile's own directory, where celld
+// builds; the rollout settings are dropped with a warning.
+func convertContainers(v any) ([]any, []string, error) {
+	list, ok := v.([]any)
+	if !ok {
+		return nil, nil, fmt.Errorf("must be a list")
+	}
+	var out []any
+	var warnings []string
+	for _, raw := range list {
+		entry, ok := raw.(map[string]any)
+		if !ok {
+			return nil, nil, fmt.Errorf("each entry must be an object")
+		}
+		class, _ := entry["class_name"].(string)
+		kept := map[string]any{}
+		for _, k := range sortedKeys(entry) {
+			val := entry[k]
+			switch {
+			case containerKeys[k]:
+				if k == "instance_type" {
+					if _, ok := val.(string); !ok {
+						return nil, nil, fmt.Errorf("%s: a custom instance_type isn't supported; name one of lite, basic, standard-1 to standard-4", class)
+					}
+				}
+				kept[k] = val
+			case k == "image_build_context":
+				image, _ := entry["image"].(string)
+				ctx, _ := val.(string)
+				if path.Clean(ctx) != path.Dir(path.Clean(image)) {
+					return nil, nil, fmt.Errorf("%s: celld builds in the Dockerfile's own directory (%s), not image_build_context %s", class, path.Dir(image), ctx)
+				}
+			case containerRollout[k]:
+				warnings = append(warnings, fmt.Sprintf("container %s: %q is ignored (celld runs a container beside its object)", class, k))
+			default:
+				return nil, nil, fmt.Errorf("%s: %q isn't supported by celld", class, k)
+			}
+		}
+		out = append(out, kept)
+	}
+	return out, warnings, nil
 }

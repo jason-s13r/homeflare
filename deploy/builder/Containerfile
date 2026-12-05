@@ -3,11 +3,13 @@
 FROM docker.io/library/node:24-bookworm-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git ca-certificates python3 make g++ \
+ && apt-get install -y --no-install-recommends git ca-certificates curl python3 make g++ \
  && rm -rf /var/lib/apt/lists/* \
  && corepack enable
 
 COPY build.sh /usr/local/bin/homeflare-build
-RUN chmod 755 /usr/local/bin/homeflare-build
+# A deploy command for projects with containers (deploys through Homeflare).
+COPY homeflare-deploy.sh /usr/local/bin/homeflare-deploy
+RUN chmod 755 /usr/local/bin/homeflare-build /usr/local/bin/homeflare-deploy
 
 ENTRYPOINT ["/usr/local/bin/homeflare-build"]
