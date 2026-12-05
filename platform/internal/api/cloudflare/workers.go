@@ -242,7 +242,7 @@ func (h *handlers) putScript(w http.ResponseWriter, r *http.Request, p auth.Prin
 		view["id"] = name
 	}
 	view["number"] = len(res.App.Deployments)
-	view["resources"] = map[string]any{"script": map[string]any{"etag": res.Deployment.ID}, "bindings": res.App.Bindings}
+	view["resources"] = map[string]any{"script": map[string]any{"etag": res.Deployment.ID}, "bindings": bindingsView(res.App)}
 	api.OK(w, http.StatusOK, view, msgs...)
 }
 
@@ -257,7 +257,16 @@ func readPart(fh *multipart.FileHeader) ([]byte, error) {
 
 // Versions are Homeflare's deployments: every one keeps its build, so any of
 // them can be deployed again (wrangler rollback / versions deploy).
-func versionView(dep store.Deployment, number int) map[string]any {
+//
+// Bindings are recorded per Worker, not per version, so only the newest
+// version lists them (Wrangler reads them right after an upload to find each
+// container's Durable Object namespace).
+func versionView(app store.App, i int) map[string]any {
+	dep, number := app.Deployments[i], i+1
+	bindings := []map[string]any{}
+	if number == len(app.Deployments) {
+		bindings = bindingsView(app)
+	}
 	created := dep.CreatedOn.UTC().Format(time.RFC3339Nano)
 	return map[string]any{
 		"id": dep.ID, "number": number,
@@ -269,9 +278,30 @@ func versionView(dep store.Deployment, number int) map[string]any {
 		"resources": map[string]any{
 			"script":         map[string]any{"etag": dep.ID, "handlers": []string{"fetch"}},
 			"script_runtime": map[string]any{},
-			"bindings":       []any{},
+			"bindings":       bindings,
 		},
 	}
+}
+
+// bindingsView is the app's bindings as Cloudflare lists them: a Durable
+// Object binding to a class of this Worker carries its namespace_id.
+func bindingsView(app store.App) []map[string]any {
+	out := make([]map[string]any, 0, len(app.Bindings))
+	for _, b := range app.Bindings {
+		v := make(map[string]any, len(b)+1)
+		for k, x := range b {
+			v[k] = x
+		}
+		if v["type"] == "durable_object_namespace" {
+			class, _ := v["class_name"].(string)
+			script, _ := v["script_name"].(string)
+			if class != "" && (script == "" || script == app.Name) {
+				v["namespace_id"] = namespaceID(app.Name, class)
+			}
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 func (h *handlers) listVersions(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
@@ -281,7 +311,7 @@ func (h *handlers) listVersions(w http.ResponseWriter, r *http.Request, _ auth.P
 	}
 	items := []map[string]any{}
 	for i := len(app.Deployments) - 1; i >= 0; i-- { // newest first
-		items = append(items, versionView(app.Deployments[i], i+1))
+		items = append(items, versionView(app, i))
 	}
 	api.OK(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -294,7 +324,7 @@ func (h *handlers) getVersion(w http.ResponseWriter, r *http.Request, _ auth.Pri
 	want := strings.ReplaceAll(r.PathValue("version_id"), "-", "")
 	for i, d := range app.Deployments {
 		if d.ID == want {
-			api.OK(w, http.StatusOK, versionView(d, i+1))
+			api.OK(w, http.StatusOK, versionView(app, i))
 			return
 		}
 	}

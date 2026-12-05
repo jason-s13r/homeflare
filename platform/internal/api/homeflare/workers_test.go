@@ -282,6 +282,24 @@ func TestWranglerDeployFlow(t *testing.T) {
 		t.Fatalf("deployments: %s", r.Result)
 	}
 	first := deps.Deployments[2].Versions[0].VersionID
+	// The newest version lists its bindings, Durable Objects with their
+	// namespace (Wrangler's containers step looks them up there).
+	r = e.do("GET", acct+"/workers/scripts/game/versions/"+deps.Deployments[0].Versions[0].VersionID, tok, nil, "")
+	var newest struct {
+		Resources struct {
+			Bindings []map[string]any `json:"bindings"`
+		} `json:"resources"`
+	}
+	_ = json.Unmarshal(r.Result, &newest)
+	foundNS := false
+	for _, b := range newest.Resources.Bindings {
+		if b["type"] == "durable_object_namespace" && b["class_name"] == "Room" {
+			foundNS = b["namespace_id"] != nil && b["namespace_id"] != ""
+		}
+	}
+	if !foundNS {
+		t.Fatalf("newest version's Durable Object binding has no namespace_id: %s", r.Result)
+	}
 	if r := e.do("GET", acct+"/workers/scripts/game/versions/"+first, tok, nil, ""); !r.Success {
 		t.Fatalf("version: %+v", r.Errors)
 	}
