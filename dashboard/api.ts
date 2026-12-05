@@ -381,6 +381,8 @@ export type App = {
   created_on: string;
   modified_on: string;
   url: string;
+  /** Whether url serves the Worker; Wrangler's workers_dev: false turns it off. */
+  default_domain: boolean;
   current?: Deployment;
   deployments: Deployment[];
   secrets: string[];

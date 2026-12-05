@@ -433,15 +433,58 @@ func (h *handlers) scriptSettings(w http.ResponseWriter, r *http.Request, _ auth
 	})
 }
 
-// scriptSubdomain answers for the app's default domain, which is always on.
-// Returning its URL makes Wrangler print it instead of a workers.dev address.
+// scriptSubdomain is the app's default domain, <app>.<domain>, Homeflare's
+// workers.dev. Wrangler POSTs {enabled} on every deploy from the config's
+// workers_dev (false by default once a Worker has routes); off, the edge
+// answers 404 there and custom domains keep serving. Returning its URL makes
+// Wrangler print it instead of a workers.dev address.
 func (h *handlers) scriptSubdomain(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
 	if !h.scriptAccountOK(w, r) {
 		return
 	}
-	api.OK(w, http.StatusOK, map[string]any{
-		"enabled": true, "previews_enabled": false, "url": h.appURL(r.PathValue("script_name")),
+	name := r.PathValue("script_name")
+	if r.Method == http.MethodPost {
+		var req struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if !api.DecodeJSON(w, r, &req) {
+			return
+		}
+		if req.Enabled != nil {
+			changed := false
+			err := h.d.Store.Update(func(st *store.State) error {
+				a := st.FindApp(name)
+				if a == nil {
+					return deploy.ErrNotFound
+				}
+				changed = a.NoDefaultDomain == *req.Enabled
+				a.NoDefaultDomain = !*req.Enabled
+				return nil
+			})
+			if errors.Is(err, deploy.ErrNotFound) {
+				api.Fail(w, http.StatusNotFound, api.CodeScriptNotFound, "This Worker does not exist on your account.")
+				return
+			}
+			if err != nil {
+				api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
+				return
+			}
+			if changed && h.d.Edge != nil {
+				h.d.Edge.Apply(r.Context())
+			}
+		}
+	}
+	api.OK(w, http.StatusOK, h.subdomainView(name))
+}
+
+func (h *handlers) subdomainView(name string) map[string]any {
+	enabled := true
+	h.d.Store.View(func(st store.State) {
+		if a := st.FindApp(name); a != nil {
+			enabled = !a.NoDefaultDomain
+		}
 	})
+	return map[string]any{"enabled": enabled, "previews_enabled": false, "url": h.appURL(name)}
 }
 
 // getWorker answers Cloudflare's newer Workers API, which Wrangler reads for
@@ -453,7 +496,7 @@ func (h *handlers) getWorker(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	}
 	api.OK(w, http.StatusOK, map[string]any{
 		"id": scriptTag(app.Name), "name": app.Name, "created_on": app.CreatedOn, "updated_on": app.ModifiedOn,
-		"subdomain":            map[string]any{"enabled": true, "previews_enabled": false, "url": h.appURL(app.Name)},
+		"subdomain":            h.subdomainView(app.Name),
 		"previews_base_config": map[string]any{},
 		"observability":        map[string]any{"enabled": false},
 		"tags":                 []string{},

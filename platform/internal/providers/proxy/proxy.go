@@ -35,6 +35,7 @@ type Rule struct {
 	UpstreamTLS bool
 	TLSInsecure bool
 	Worker      bool // the upstream is a Worker runtime
+	NotFound    bool // answer 404 (a Worker's default domain switched off)
 }
 
 type Proxy interface {

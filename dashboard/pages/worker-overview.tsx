@@ -80,13 +80,21 @@ export function OverviewTab({ app, onTab }: { app: App; onTab: (tab: string) => 
         <Card title="Domains" action={tabLink("domains", "Domains")}>
           <ul className="divide-y divide-kumo-line text-sm">
             <li className="flex items-center justify-between gap-2 px-4 py-2.5">
-              <a href={app.url} target="_blank" rel="noreferrer" className="truncate font-mono text-kumo-link hover:underline">
-                {app.url.replace(/^https:\/\//, "")}
-              </a>
-              <Badge variant="neutral">
-                <HouseIcon className="mr-1 inline" />
-                Internal
-              </Badge>
+              {app.default_domain ? (
+                <a href={app.url} target="_blank" rel="noreferrer" className="truncate font-mono text-kumo-link hover:underline">
+                  {app.url.replace(/^https:\/\//, "")}
+                </a>
+              ) : (
+                <span className="truncate font-mono text-kumo-subtle line-through">{app.url.replace(/^https:\/\//, "")}</span>
+              )}
+              {app.default_domain ? (
+                <Badge variant="neutral">
+                  <HouseIcon className="mr-1 inline" />
+                  Internal
+                </Badge>
+              ) : (
+                <Badge variant="neutral">Off</Badge>
+              )}
             </li>
             {app.domains.map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-2 px-4 py-2.5">

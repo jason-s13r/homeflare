@@ -432,3 +432,36 @@ func TestWranglerDeployAssetsOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Wrangler's workers_dev: false turns off <app>.<domain>; custom domains stay.
+func TestWorkersDevOff(t *testing.T) {
+	e := newEnv(t)
+	tok := e.setupAdmin()
+	acct := "/client/v4/accounts/" + e.accountID(tok)
+	body, ct := scriptUpload(t, map[string]any{"main_module": "index.js"}, map[string]string{"index.js": "export default {}"})
+	if r := e.upload("PUT", acct+"/workers/scripts/site", tok, body, ct); !r.Success {
+		t.Fatalf("upload: %+v", r.Errors)
+	}
+	rules := func() string {
+		b, _ := os.ReadFile(filepath.Join(e.edge, "rules.caddy"))
+		return string(b)
+	}
+	off := "host site.homeflare.test\n\tpath *\n}\nhandle @hf_rule_0 {\n\trespond \"Not found\" 404"
+	if strings.Contains(rules(), "site.homeflare.test") {
+		t.Fatalf("default domain off before Wrangler said so:\n%s", rules())
+	}
+	r := e.json("POST", acct+"/workers/scripts/site/subdomain", tok, map[string]any{"enabled": false, "previews_enabled": false})
+	if !r.Success || !strings.Contains(string(r.Result), `"enabled":false`) || !strings.Contains(rules(), off) {
+		t.Fatalf("off: %s\n%s", r.Result, rules())
+	}
+	if r := e.do("GET", acct+"/workers/scripts/site/subdomain", tok, nil, ""); !strings.Contains(string(r.Result), `"enabled":false`) {
+		t.Fatalf("GET after off: %s", r.Result)
+	}
+	r = e.json("POST", acct+"/workers/scripts/site/subdomain", tok, map[string]any{"enabled": true})
+	if !r.Success || strings.Contains(rules(), "site.homeflare.test") {
+		t.Fatalf("on again: %s\n%s", r.Result, rules())
+	}
+	if r := e.json("POST", acct+"/workers/scripts/nope/subdomain", tok, map[string]any{"enabled": false}); r.Status != 404 {
+		t.Fatalf("unknown Worker: %d", r.Status)
+	}
+}

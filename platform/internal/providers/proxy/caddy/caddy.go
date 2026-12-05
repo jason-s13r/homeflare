@@ -113,6 +113,8 @@ func (c *Caddy) Apply(ctx context.Context, routes []proxy.Route, rules []proxy.R
 		}
 		fmt.Fprintf(&rulesFile, "@hf_rule_%d {\n\thost %s\n\tpath %s\n}\nhandle @hf_rule_%d {\n", i, r.Host, r.Path, i)
 		switch {
+		case r.NotFound:
+			rulesFile.WriteString("\trespond \"Not found\" 404\n")
 		case r.Redirect != "":
 			if !targetRe.MatchString(r.Redirect) {
 				return fmt.Errorf("refusing to write redirect to %q", r.Redirect)

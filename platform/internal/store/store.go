@@ -273,6 +273,9 @@ type App struct {
 	// bindings as Cloudflare's API describes them, with ids resolved, so
 	// "inherit" bindings and Wrangler's settings lookups work.
 	Bindings []map[string]any `json:"bindings,omitempty"`
+	// NoDefaultDomain turns off <app>.<domain> (Wrangler's workers_dev:
+	// false, sent as the script's subdomain setting). Custom domains stay.
+	NoDefaultDomain bool `json:"no_default_domain,omitempty"`
 	// Vars are the app's plain_text/json bindings, kept for keep_vars.
 	Vars map[string]Var `json:"vars,omitempty"`
 	// Migrations are the Durable Object migrations applied so far, in

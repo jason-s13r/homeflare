@@ -37,18 +37,26 @@ export function DomainsTab({
     <>
       <Section
         title="Default domain"
-        description="Every Worker gets one, reachable on your network."
+        description={
+          app.default_domain
+            ? "Every Worker gets one, reachable on your network."
+            : "Off: the Worker's Wrangler config sets workers_dev to false (the default once it has routes or custom domains), so this address answers 404. Set workers_dev: true and deploy to turn it on."
+        }
       >
         <div className="flex items-center gap-3 px-4 py-3">
-          <a
-            href={app.url}
-            target="_blank"
-            rel="noreferrer"
-            className="font-mono text-sm text-kumo-link hover:underline"
-          >
-            {app.url.replace(/^https:\/\//, "")}
-          </a>
-          <ExposureBadge exposure="internal" />
+          {app.default_domain ? (
+            <a
+              href={app.url}
+              target="_blank"
+              rel="noreferrer"
+              className="font-mono text-sm text-kumo-link hover:underline"
+            >
+              {app.url.replace(/^https:\/\//, "")}
+            </a>
+          ) : (
+            <span className="font-mono text-sm text-kumo-subtle line-through">{app.url.replace(/^https:\/\//, "")}</span>
+          )}
+          {app.default_domain ? <ExposureBadge exposure="internal" /> : <Badge variant="neutral">Off</Badge>}
         </div>
       </Section>
       <Section
