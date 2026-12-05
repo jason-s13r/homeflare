@@ -1,5 +1,21 @@
 # Changelog
 
+## platform@0.3.0 (2026-12-05)
+
+### Features
+
+- run privileged container classes on another user's Podman
+
+### Fixes
+
+- run celld ee3f48e1f928, the image GitHub built
+
+- run celld 46ee9a6fbca8, which keeps the privileged engine's network namespace
+
+- run celld 08fe855ae984, where CI containers no longer shed every cell
+  Containers get their own memory budget, CELLD_CONTAINER_MEMORY_MB.
+
+
 ## platform@0.2.0 (2026-12-05)
 
 ### Features
