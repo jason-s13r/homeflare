@@ -55,6 +55,7 @@ function MobileBar() {
 export function Shell(props: {
   user: User;
   domain: string;
+  version: string;
   onLogout: () => void;
   children: ReactNode;
 }) {
@@ -268,6 +269,7 @@ export function Shell(props: {
               <div className="truncate text-xs text-kumo-subtle">
                 {props.domain}
               </div>
+              <Version version={props.version} />
             </div>
             <Button
               variant="ghost"
@@ -287,5 +289,27 @@ export function Shell(props: {
         </div>
       </main>
     </Sidebar.Provider>
+  );
+}
+
+// A release links to its GitHub release; a build past one is plain text.
+function Version(props: { version: string }) {
+  const release = /^\d+\.\d+\.\d+$/.test(props.version);
+  const label = `Homeflare ${props.version}`;
+  return (
+    <div className="truncate text-xs text-kumo-subtle" title={label}>
+      {release ? (
+        <a
+          className="hover:underline"
+          href={`https://github.com/jason-s13r/homeflare/releases/tag/platform%40${props.version}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {label}
+        </a>
+      ) : (
+        label
+      )}
+    </div>
   );
 }

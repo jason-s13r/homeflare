@@ -41,6 +41,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/secrets"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 	"github.com/jason-s13r/homeflare/platform/internal/telemetry"
+	"github.com/jason-s13r/homeflare/platform/internal/version"
 	"github.com/jason-s13r/homeflare/platform/internal/workers"
 )
 
@@ -53,6 +54,7 @@ func main() {
 }
 
 func run(log *slog.Logger) error {
+	log.Info("homeflare", "version", version.Version)
 	cfg, err := config.Load()
 	if err != nil {
 		return err

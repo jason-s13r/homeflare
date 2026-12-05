@@ -42,4 +42,4 @@ publish media -f "$repo/deploy/media/Containerfile" "$repo"
 runtime_args=()
 [ -n "${CELLD_IMAGE:-}" ] && runtime_args+=(--build-arg "CELLD_IMAGE=$CELLD_IMAGE")
 publish runtime "${runtime_args[@]}" "$repo/deploy/runtime"
-publish platform -f "$repo/platform/Containerfile" "$repo"
+publish platform -f "$repo/platform/Containerfile" --build-arg "HOMEFLARE_VERSION=$version" "$repo"

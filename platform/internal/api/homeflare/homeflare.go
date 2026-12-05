@@ -14,6 +14,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/deploy"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
+	"github.com/jason-s13r/homeflare/platform/internal/version"
 	"github.com/jason-s13r/homeflare/platform/internal/wrangler"
 )
 
@@ -63,7 +64,7 @@ func (h *handlers) status(w http.ResponseWriter, r *http.Request) {
 		edgeInfo["dns"] = h.d.Edge.DNS != nil
 		edgeInfo["tunnel"] = h.d.Edge.Ingress != nil
 	}
-	api.OK(w, http.StatusOK, map[string]any{"set_up": setUp, "domain": h.d.Config.Domain, "edge": edgeInfo})
+	api.OK(w, http.StatusOK, map[string]any{"set_up": setUp, "domain": h.d.Config.Domain, "edge": edgeInfo, "version": version.Version})
 }
 
 type setupRequest struct {

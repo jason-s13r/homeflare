@@ -34,7 +34,7 @@ type Gate =
   | { kind: "loading" }
   | { kind: "setup" }
   | { kind: "login" }
-  | { kind: "in"; user: User; domain: string };
+  | { kind: "in"; user: User; domain: string; version: string };
 
 export function App() {
   const [gate, setGate] = useState<Gate>({ kind: "loading" });
@@ -44,7 +44,12 @@ export function App() {
       const status = await api.status();
       if (!status.set_up) return setGate({ kind: "setup" });
       const s = await api.session();
-      setGate({ kind: "in", user: s.user, domain: status.domain });
+      setGate({
+        kind: "in",
+        user: s.user,
+        domain: status.domain,
+        version: status.version,
+      });
     } catch (e) {
       if (e instanceof ApiError && e.status === 403)
         return setGate({ kind: "login" });
@@ -71,6 +76,7 @@ export function App() {
         <Shell
           user={gate.user}
           domain={gate.domain}
+          version={gate.version}
           onLogout={() => setGate({ kind: "login" })}
         >
           <Switch>

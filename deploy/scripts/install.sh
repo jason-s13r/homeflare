@@ -90,7 +90,13 @@ podman build "${runtime_args[@]}" -t "$RUNTIME_IMAGE" "$DEPLOY_DIR/runtime"
 info "Building $CADDY_IMAGE"
 podman build -t "$CADDY_IMAGE" "$DEPLOY_DIR/caddy"
 info "Building $PLATFORM_IMAGE"
-podman build -f "$REPO_DIR/platform/Containerfile" -t "$PLATFORM_IMAGE" "$REPO_DIR"
+# The version the Dashboard shows: the platform's release tag, as git describes
+# this checkout (0.1.0, or 0.1.0-3-gabc1234 past it), else dev-<commit>.
+homeflare_version="$(git -C "$REPO_DIR" describe --tags --match 'platform@*' 2>/dev/null)" &&
+  homeflare_version="${homeflare_version#platform@}" ||
+  homeflare_version="dev-$(git -C "$REPO_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+info "Homeflare $homeflare_version"
+podman build -f "$REPO_DIR/platform/Containerfile" --build-arg "HOMEFLARE_VERSION=$homeflare_version" -t "$PLATFORM_IMAGE" "$REPO_DIR"
 if [ "$(env_get HOMEFLARE_BUILDS)" != off ]; then
   info "Building $BUILDER_IMAGE (git builds)"
   podman build -t "$BUILDER_IMAGE" "$DEPLOY_DIR/builder"

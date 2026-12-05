@@ -372,6 +372,8 @@ export type Status = {
   set_up: boolean;
   domain: string;
   edge: { domains: boolean; dns: boolean; tunnel: boolean };
+  /** Homeflare's version: a release (0.1.0) or a build past one (0.1.0-3-gabc1234, dev-abc1234). */
+  version: string;
 };
 
 export type Var = { name: string; type: "plain_text" | "json"; value: string };
