@@ -11,7 +11,9 @@
 # jason-s13r/celld at its commit and pushed.
 #
 # Env: CELLD_IMAGE (optional), CHANNEL (stable by default; anything else gets
-# no :latest), DRY_RUN=1 prints the podman commands instead of running them.
+# no :latest), DRY_RUN=1 prints the podman commands instead of running them,
+# IMAGES_NOTE names a file that gets a Markdown list of the pushed images and
+# their digests (the release workflow adds it to the GitHub release).
 set -euo pipefail
 
 version="${1:?usage: publish-images.sh <version> <registry prefix>}"
@@ -22,6 +24,16 @@ channel="${CHANNEL:-stable}"
 
 run() { if [ "${DRY_RUN:-}" = 1 ]; then echo "+ $*"; else "$@"; fi; }
 
+note="${IMAGES_NOTE:-}"
+if [ -n "$note" ]; then printf '## Images\n\n' >"$note"; fi
+# noted <image:tag> [digest file]: one line of the images list.
+noted() {
+  [ -n "$note" ] || return 0
+  local digest=""
+  if [ -s "${2:-}" ]; then digest=" (\`$(cat "$2")\`)"; fi
+  printf -- '- `%s`%s\n' "$1" "$digest" >>"$note"
+}
+
 # publish <name> <podman build args…>: build homeflare-<name>, push its tags.
 publish() {
   local name="$1"; shift
@@ -31,8 +43,12 @@ publish() {
   # Also as localhost/…:latest, which the platform's Containerfile builds FROM.
   echo "==> homeflare-$name $version"
   run podman build "${tags[@]}" -t "localhost/homeflare-$name:latest" "$@"
-  run podman push "$image:$version"
+  local digest
+  digest="$(mktemp)"
+  run podman push --digestfile "$digest" "$image:$version"
   if [ "$channel" = stable ]; then run podman push "$image:latest"; fi
+  noted "$image:$version" "$digest"
+  rm -f "$digest"
 }
 
 publish caddy "$repo/deploy/caddy"
@@ -61,5 +77,6 @@ else
     podman push "$celld"
   fi
 fi
+noted "$celld"
 publish runtime --build-arg "CELLD_IMAGE=$celld" "$repo/deploy/runtime"
 publish platform -f "$repo/platform/Containerfile" --build-arg "HOMEFLARE_VERSION=$version" "$repo"

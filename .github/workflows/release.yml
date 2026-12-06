@@ -109,4 +109,26 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}
           CELLD_IMAGE: ${{ vars.CELLD_IMAGE }}
+          IMAGES_NOTE: ${{ runner.temp }}/images.md
         run: dispat --log-format json
+
+      # dispat writes each release's notes from the changelog; the images the
+      # platform's publish stage pushed go under the platform's, and the
+      # dashboard's points at the platform image that bundles it.
+      - name: Add the images to the GitHub releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTE: ${{ runner.temp }}/images.md
+        run: |
+          platform="$(git tag --points-at HEAD --list 'platform@*' | head -1)"
+          dashboard="$(git tag --points-at HEAD --list 'dashboard@*' | head -1)"
+          if [ -n "$platform" ] && [ -s "$NOTE" ]; then
+            { gh release view "$platform" --json body --jq .body; echo; cat "$NOTE"; } >"$RUNNER_TEMP/platform.md"
+            gh release edit "$platform" --notes-file "$RUNNER_TEMP/platform.md"
+          fi
+          if [ -n "$dashboard" ] && [ -n "$platform" ]; then
+            { gh release view "$dashboard" --json body --jq .body
+              printf '\nBundled in `ghcr.io/%s/homeflare-platform:%s`.\n' "${{ github.repository_owner }}" "${platform#platform@}"
+            } >"$RUNNER_TEMP/dashboard.md"
+            gh release edit "$dashboard" --notes-file "$RUNNER_TEMP/dashboard.md"
+          fi
