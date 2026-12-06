@@ -56,3 +56,6 @@ commit:
   email: github-actions[bot]@users.noreply.github.com
 github:
   enabled: true
+  # A GitHub release per package and version, with its changelog entry (the
+  # About page links to them); without this dispat only tags.
+  allPackages: true
