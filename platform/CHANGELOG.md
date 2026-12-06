@@ -1,5 +1,12 @@
 # Changelog
 
+## platform@0.6.1 (2026-12-06)
+
+### Fixes
+
+- install.sh fetches the release tags before choosing the images
+
+
 ## platform@0.6.0 (2026-12-06)
 
 ### Features
