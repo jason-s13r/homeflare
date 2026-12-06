@@ -53,6 +53,11 @@ elif [ "${DRY_RUN:-}" = 1 ]; then
 else
   got="$(ensure_celld "$celld")"
   if [ "$got" = built ] && [[ "$celld" == "$prefix/"* ]]; then
+    # GHCR links a package to the repository its OCI source names: this one
+    # (the homeflare-celld package is Homeflare's). celld's own source and
+    # commit stay in homeflare.celld.*, which the About page reads.
+    echo "FROM $celld" | podman build -q -t "$celld" -f - \
+      --label "org.opencontainers.image.source=https://github.com/jason-s13r/homeflare" >/dev/null
     podman push "$celld"
   fi
 fi

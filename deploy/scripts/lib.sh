@@ -98,7 +98,7 @@ bucket_per_app() {
 }
 
 # The celld Homeflare's runtime is built on: the image pinned in
-# deploy/runtime/Containerfile, ghcr.io/jason-s13r/celld:<first 12 of a
+# deploy/runtime/Containerfile, ghcr.io/jason-s13r/homeflare-celld:<first 12 of a
 # jason-s13r/celld commit>. The Release workflow publishes it.
 CELLD_SOURCE_URL="https://github.com/jason-s13r/celld.git"
 celld_pin() {
@@ -132,10 +132,12 @@ build_celld() (
   image="localhost/homeflare-celld:$commit-$profile"
   # Where it came from, for the Dashboard's About page.
   local labels=(--label "org.opencontainers.image.source=$source"
-    --label "org.opencontainers.image.revision=$(git -C "$src" rev-parse HEAD)")
+    --label "org.opencontainers.image.revision=$(git -C "$src" rev-parse HEAD)"
+    --label "homeflare.celld.source=$source"
+    --label "homeflare.celld.revision=$(git -C "$src" rev-parse HEAD)")
   if podman image exists "$image"; then
     info "Using $image" >&2
-    if [ -z "$(podman image inspect --format '{{index .Labels "org.opencontainers.image.source"}}' "$image")" ]; then
+    if [ -z "$(podman image inspect --format '{{index .Labels "homeflare.celld.source"}}' "$image")" ]; then
       echo "FROM $image" | podman build -q "${labels[@]}" -t "$image" -f - >/dev/null
     fi
   else
@@ -148,7 +150,7 @@ build_celld() (
   printf '%s\n' "$image"
 )
 
-# ensure_celld <image>: make a pinned celld image (…/celld:<commit>)
+# ensure_celld <image>: make a pinned celld image (…/homeflare-celld:<commit>)
 # present, pulling it, or building it from CELLD_SOURCE_URL at that commit when
 # the registry doesn't have it (not published yet). Prints whether it "pulled"
 # or "built".

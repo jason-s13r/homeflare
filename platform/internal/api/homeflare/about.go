@@ -65,8 +65,11 @@ func (h *handlers) about(w http.ResponseWriter, r *http.Request, _ auth.Principa
 		if err != nil {
 			v.Celld.Error = err.Error()
 		}
-		v.Celld.Source = labels["org.opencontainers.image.source"]
-		v.Celld.Revision = labels["org.opencontainers.image.revision"]
+		// homeflare.celld.*: where celld came from. A published
+		// homeflare-celld image's OCI source names Homeflare (GHCR links
+		// the package to it), so these come first.
+		v.Celld.Source = firstLabel(labels, "homeflare.celld.source", "org.opencontainers.image.source")
+		v.Celld.Revision = firstLabel(labels, "homeflare.celld.revision", "org.opencontainers.image.revision")
 		if v.Celld.Version == "" {
 			v.Celld.Version = labels["org.opencontainers.image.version"]
 		}
@@ -76,4 +79,14 @@ func (h *handlers) about(w http.ResponseWriter, r *http.Request, _ auth.Principa
 		v.Changelogs[pkg] = string(b)
 	}
 	api.OK(w, http.StatusOK, v)
+}
+
+// firstLabel is the first of keys that labels has.
+func firstLabel(labels map[string]string, keys ...string) string {
+	for _, k := range keys {
+		if v := labels[k]; v != "" {
+			return v
+		}
+	}
+	return ""
 }
