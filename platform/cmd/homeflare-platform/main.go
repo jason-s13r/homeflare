@@ -282,8 +282,9 @@ func run(log *slog.Logger) error {
 	return nil
 }
 
-// newBuilds sets up git builds. Under systemd (the installed setup) each
-// build is a transient unit running the homeflare-builder image; otherwise
+// newBuilds sets up git builds. Installed (the runtimes are systemd units, and
+// the platform has the Podman socket), each build is a one-off container of
+// the homeflare-builder image, removed once it's done; otherwise
 // HOMEFLARE_BUILD_SCRIPT runs deploy/builder/build.sh directly.
 // HOMEFLARE_BUILDS=off turns them off.
 func newBuilds(cfg config.Config, st *store.Store, cipher *secrets.Cipher, systemd bool, log *slog.Logger) (*builds.Service, error) {
@@ -293,7 +294,7 @@ func newBuilds(cfg config.Config, st *store.Store, cipher *secrets.Cipher, syste
 		case os.Getenv("HOMEFLARE_BUILD_SCRIPT") != "":
 			mode = "local"
 		case systemd:
-			mode = "systemd"
+			mode = "podman"
 		default:
 			mode = "off"
 		}
@@ -335,17 +336,25 @@ func newBuilds(cfg config.Config, st *store.Store, cipher *secrets.Cipher, syste
 		svc.Dir = getenv("HOMEFLARE_BUILDS_DIR", filepath.Join(cfg.DataDir, "git-builds"))
 		_, port, _ := net.SplitHostPort(cfg.Listen)
 		svc.APIURL = getenv("HOMEFLARE_BUILD_API_URL", "http://127.0.0.1:"+port+"/client/v4")
-	case "systemd":
+	case "podman", "systemd": // systemd: its name when builds were transient units
 		dir := getenv("HOMEFLARE_BUILDS_DIR", "/builds")
-		svc.Runner = builds.SystemdRunner{
-			Podman: getenv("HOMEFLARE_PODMAN", "/usr/bin/podman"), Image: getenv("HOMEFLARE_BUILDER_IMAGE", "localhost/homeflare-builder:latest"),
+		sock := getenv("HOMEFLARE_PODMAN_SOCKET", "/run/podman/podman.sock")
+		if _, err := os.Stat(sock); err != nil {
+			return nil, fmt.Errorf("git builds need the Podman socket (HOMEFLARE_PODMAN_SOCKET): %w", err)
+		}
+		memory, err := byteSize(os.Getenv("HOMEFLARE_BUILD_MEMORY"))
+		if err != nil {
+			return nil, fmt.Errorf("HOMEFLARE_BUILD_MEMORY: %w", err)
+		}
+		svc.Runner = builds.PodmanRunner{
+			Podman: podman.New(sock), Image: getenv("HOMEFLARE_BUILDER_IMAGE", "localhost/homeflare-builder:latest"),
 			Volume: "homeflare-builds", MountAt: dir, Cache: "homeflare-build-cache", Network: "homeflare",
-			Memory: os.Getenv("HOMEFLARE_BUILD_MEMORY"),
+			Memory: memory,
 		}
 		svc.Dir = dir
 		svc.APIURL = getenv("HOMEFLARE_BUILD_API_URL", "http://homeflare:8787/client/v4")
 	default:
-		return nil, fmt.Errorf("HOMEFLARE_BUILDS=%q: use systemd, local or off", mode)
+		return nil, fmt.Errorf("HOMEFLARE_BUILDS=%q: use podman, local or off", mode)
 	}
 	if err := os.MkdirAll(svc.Dir, 0o700); err != nil {
 		return nil, fmt.Errorf("builds directory: %w", err)
@@ -394,6 +403,32 @@ func newEmailRelay(cfg config.Config, log *slog.Logger) (*email.Relay, error) {
 		AccountID: account, APIToken: cfg.EmailAPIToken, API: cfg.CloudflareAPI,
 		Key: key[:], URL: cfg.PlatformURL, Log: log,
 	}, nil
+}
+
+// byteSize reads a size as Podman's --memory takes it: a number of bytes, or
+// with b, k, m or g (4g). Empty is 0, no limit.
+func byteSize(v string) (int64, error) {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" {
+		return 0, nil
+	}
+	mult := int64(1)
+	switch v[len(v)-1] {
+	case 'k':
+		mult = 1 << 10
+	case 'm':
+		mult = 1 << 20
+	case 'g':
+		mult = 1 << 30
+	}
+	if mult > 1 || v[len(v)-1] == 'b' {
+		v = v[:len(v)-1]
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%q is not a size like 4g", v)
+	}
+	return n * mult, nil
 }
 
 func getenv(key, fallback string) string {

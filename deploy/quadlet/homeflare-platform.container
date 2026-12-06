@@ -24,8 +24,8 @@ Volume=%t/bus:/run/user-bus
 # Custom domains: generated Caddy snippets, shared with the caddy container.
 Volume=%h/.config/homeflare/edge:/edge:z
 Environment=HOMEFLARE_EDGE_DIR=/edge
-# Git builds: each runs in a homeflare-builder container (a transient
-# homeflare-build-<id> unit) that shares this volume for its log and results.
+# Git builds: each runs in a one-off homeflare-builder container (homeflare-
+# build-<id>, removed when it ends) that shares this volume for its results.
 Volume=homeflare-builds:/builds:z
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user-bus
 # Podman's API socket (podman.socket), to list your containers when adding a

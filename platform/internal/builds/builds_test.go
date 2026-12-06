@@ -302,12 +302,17 @@ func TestConnectValidates(t *testing.T) {
 	}
 }
 
-func TestSystemdCommand(t *testing.T) {
-	r := SystemdRunner{Podman: "/usr/bin/podman", Image: "localhost/homeflare-builder:latest", Volume: "homeflare-builds",
-		MountAt: "/builds", Cache: "homeflare-build-cache", Network: "homeflare", Memory: "4g"}
-	got := strings.Join(r.command("abc", "/builds/abc"), " ")
-	want := "/usr/bin/podman run --rm --name homeflare-build-abc --network homeflare --pull never -v homeflare-builds:/builds:z -e HF_BUILD_DIR=/builds/abc -v homeflare-build-cache:/cache --memory 4g localhost/homeflare-builder:latest /builds/abc"
-	if got != want {
-		t.Errorf("command:\n got %s\nwant %s", got, want)
+func TestPodmanSpec(t *testing.T) {
+	r := PodmanRunner{Image: "localhost/homeflare-builder:latest", Volume: "homeflare-builds",
+		MountAt: "/builds", Cache: "homeflare-build-cache", Network: "homeflare", Memory: 4 << 30}
+	got := r.spec("abc", "/builds/abc")
+	if got.Name != "homeflare-build-abc" || got.Image != "localhost/homeflare-builder:latest" ||
+		strings.Join(got.Command, " ") != "/builds/abc" || got.Env["HF_BUILD_DIR"] != "/builds/abc" ||
+		got.Network != "homeflare" || got.Memory != 4<<30 || got.Label != "homeflare.build" {
+		t.Errorf("spec: %+v", got)
+	}
+	if len(got.Volumes) != 2 || got.Volumes[0].Source != "homeflare-builds" || got.Volumes[0].Dest != "/builds" ||
+		strings.Join(got.Volumes[0].Options, ",") != "z" || got.Volumes[1].Dest != "/cache" {
+		t.Errorf("volumes: %+v", got.Volumes)
 	}
 }
