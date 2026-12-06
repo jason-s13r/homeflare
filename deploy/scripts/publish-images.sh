@@ -37,7 +37,6 @@ publish() {
 
 publish caddy "$repo/deploy/caddy"
 publish builder "$repo/deploy/builder"
-publish peertube-runner "$repo/deploy/peertube-runner"
 publish media -f "$repo/deploy/media/Containerfile" "$repo"
 
 # celld: the image pinned in deploy/runtime/Containerfile. The first release
