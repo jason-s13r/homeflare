@@ -4,9 +4,11 @@
 # Pinned to a commit: the tag is its first 12 characters. Homeflare's Release
 # builds and publishes the image when the pin is new; install.sh pulls it, or
 # builds it when it isn't published (deploy/scripts/lib.sh, ensure_celld).
+# The Release pushes to the celld package, so that package gives this
+# repository write access (its Package settings → Manage Actions access).
 # install.sh replaces it with HOMEFLARE_CELLD_IMAGE, or with a celld built
 # from HOMEFLARE_CELLD_SOURCE. Upstream's is ghcr.io/denoland/celld:v0.6.3.
-ARG CELLD_IMAGE=ghcr.io/jason-s13r/homeflare-celld:7edf3d00c5e8
+ARG CELLD_IMAGE=ghcr.io/jason-s13r/celld:7edf3d00c5e8
 ARG ESBUILD_VERSION=0.28.2
 
 FROM docker.io/library/node:26-trixie-slim AS esbuild

@@ -120,7 +120,7 @@ fi
 if [ "$(env_get HOMEFLARE_PRUNE_IMAGES)" != off ]; then
   info "Pruning old images (HOMEFLARE_PRUNE_IMAGES=off keeps them)"
   podman images --format '{{.Repository}}:{{.Tag}}' |
-    grep -E '(^localhost|/jason-s13r)/homeflare-celld:' | grep -vxF "$celld_image" |
+    grep -E '^(localhost/homeflare-celld|ghcr.io/jason-s13r/celld):' | grep -vxF "$celld_image" |
     xargs -r podman rmi >/dev/null 2>&1 || true
   podman image prune -f --filter until=24h >/dev/null || warn "podman image prune failed"
 fi

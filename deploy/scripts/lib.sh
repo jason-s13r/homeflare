@@ -98,7 +98,7 @@ bucket_per_app() {
 }
 
 # The celld Homeflare's runtime is built on: the image pinned in
-# deploy/runtime/Containerfile, <registry>/homeflare-celld:<first 12 of a
+# deploy/runtime/Containerfile, ghcr.io/jason-s13r/celld:<first 12 of a
 # jason-s13r/celld commit>. The Release workflow publishes it.
 CELLD_SOURCE_URL="https://github.com/jason-s13r/celld.git"
 celld_pin() {
@@ -148,7 +148,7 @@ build_celld() (
   printf '%s\n' "$image"
 )
 
-# ensure_celld <image>: make a pinned celld image (…/homeflare-celld:<commit>)
+# ensure_celld <image>: make a pinned celld image (…/celld:<commit>)
 # present, pulling it, or building it from CELLD_SOURCE_URL at that commit when
 # the registry doesn't have it (not published yet). Prints whether it "pulled"
 # or "built".
