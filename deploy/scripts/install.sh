@@ -114,6 +114,16 @@ if [ "$media" = on ]; then
   info "Building $MEDIA_IMAGE (Media Transformations)"
   podman build -f "$REPO_DIR/deploy/media/Containerfile" -t "$MEDIA_IMAGE" "$REPO_DIR"
 fi
+# Each build leaves the previous images and build stages untagged, a gigabyte
+# or more each time. Those older than a day go (recent ones are the next
+# build's cache), and so do the celld images this install no longer uses.
+if [ "$(env_get HOMEFLARE_PRUNE_IMAGES)" != off ]; then
+  info "Pruning old images (HOMEFLARE_PRUNE_IMAGES=off keeps them)"
+  podman images --format '{{.Repository}}:{{.Tag}}' |
+    grep -E '(^localhost|/jason-s13r)/homeflare-celld:' | grep -vxF "$celld_image" |
+    xargs -r podman rmi >/dev/null 2>&1 || true
+  podman image prune -f --filter until=24h >/dev/null || warn "podman image prune failed"
+fi
 
 # 3. Quadlets, in their own folder ($QUADLET_DIR)
 mkdir -p "$QUADLET_DIR"
