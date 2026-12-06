@@ -104,11 +104,6 @@ if [ "$(env_get HOMEFLARE_BUILDS)" != off ]; then
   info "Building $BUILDER_IMAGE (git builds)"
   podman build -t "$BUILDER_IMAGE" "$DEPLOY_DIR/builder"
 fi
-runner_url="$(env_get HOMEFLARE_PEERTUBE_RUNNER_URL)"
-if [ -n "$runner_url" ]; then
-  info "Building $RUNNER_IMAGE (PeerTube runner)"
-  podman build -t "$RUNNER_IMAGE" "$DEPLOY_DIR/peertube-runner"
-fi
 media="$(env_get HOMEFLARE_MEDIA)"
 if [ "$media" = on ]; then
   info "Building $MEDIA_IMAGE (Media Transformations)"
@@ -222,12 +217,6 @@ if [ "$containers" = on ]; then
 else
   rm -f "$QUADLET_DIR/homeflare-registry.container" # its volume, homeflare-registry, is kept
 fi
-# PeerTube runner (HOMEFLARE_PEERTUBE_RUNNER_URL).
-if [ -n "$runner_url" ]; then
-  install -m 644 "$DEPLOY_DIR/quadlet/homeflare-peertube-runner.container" "$QUADLET_DIR/"
-else
-  rm -f "$QUADLET_DIR/homeflare-peertube-runner.container" # its volume keeps the registration
-fi
 if [ "$storage" = rustfs ]; then
   # HOMEFLARE_RUSTFS_VOLUME: where RustFS keeps its data. A Podman volume
   # name (default homeflare-rustfs-data), or an absolute path to a host
@@ -322,11 +311,6 @@ if [ "$media" = on ]; then
   systemctl --user restart homeflare-media.service
 else
   systemctl --user stop homeflare-media.service 2>/dev/null || true
-fi
-if [ -n "$runner_url" ]; then
-  systemctl --user restart homeflare-peertube-runner.service
-else
-  systemctl --user stop homeflare-peertube-runner.service 2>/dev/null || true
 fi
 if [ "$containers" = on ]; then
   systemctl --user restart homeflare-registry.service

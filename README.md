@@ -82,7 +82,7 @@ Every deployment keeps its build, so any can be rolled back to. Variables and se
 - **Services and routes**: Homeflare hostnames for things that aren't Workers (`jellyfin.<domain>` → a port on this machine), and redirects or path routes in front of any hostname.
 - **Processes**: CPU, memory and output of every container and user service on the machine.
 - **DNS** (`HOMEFLARE_DNS=on`): a resolver for your LAN and tailnet that answers for Homeflare's names.
-- **Media and video** (`HOMEFLARE_MEDIA=on`, `HOMEFLARE_PEERTUBE_RUNNER_URL`): ffmpeg for the `media` binding, and a PeerTube runner for transcoding.
+- **Media** (`HOMEFLARE_MEDIA=on`): ffmpeg for the `media` binding.
 - **Backups** (`HOMEFLARE_BACKUP_BUCKET`): a daily rclone mirror of every fleet and the platform's state.
 
 ![A Worker's metrics](docs/dashboard-metrics.png)
