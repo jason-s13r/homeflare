@@ -1,5 +1,14 @@
 # Changelog
 
+## platform@0.6.0 (2026-12-06)
+
+### Features
+
+- install.sh --build builds the images instead of HOMEFLARE_IMAGES=build
+
+- install.sh pulls the release's images from GHCR; HOMEFLARE_IMAGES=build builds them
+
+
 ## platform@0.5.0 (2026-12-06)
 
 ### Features
