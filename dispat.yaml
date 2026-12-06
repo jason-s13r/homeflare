@@ -40,6 +40,10 @@ scripts:
   publish-images: |
     set -eu
     if [ -z "${IMAGE_PREFIX:-}" ]; then echo "IMAGE_PREFIX unset: no images pushed"; exit 0; fi
+    # The images bundle the changelogs (the About page), and dispat writes this
+    # release's entries after publishing: write them now. The release commit
+    # carries them, and dispat skips an entry already written.
+    dispat changelog -p platform -p dashboard
     CHANNEL="$DISPAT_CHANNEL" "$(git rev-parse --show-toplevel)/deploy/scripts/publish-images.sh" "$DISPAT_NEW_VERSION" "$IMAGE_PREFIX"
 
 # Scopes that are deliberately not packages, and resolve to nothing.
