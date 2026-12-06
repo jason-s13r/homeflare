@@ -1,5 +1,26 @@
 # Changelog
 
+## platform@0.4.0 (2026-12-06)
+
+### Features
+
+- git builds are one-off Podman containers, not transient systemd units
+
+- install.sh prunes old images and the celld images it no longer uses
+
+- the Release builds and publishes the pinned celld when GHCR lacks it
+
+### Fixes
+
+- publish celld as homeflare-celld, a package of this repository
+
+- the Release doesn't publish the PeerTube runner, palm's alone
+
+- pin celld as jason-s13r/celld:<commit>, the fork's own package
+
+- run celld 7edf3d00c5e8, which removes containers once they exit
+
+
 ## platform@0.3.0 (2026-12-05)
 
 ### Features
