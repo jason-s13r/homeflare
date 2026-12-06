@@ -73,18 +73,21 @@ for f in sites.caddy public.caddy rules.caddy container-sites.caddy container-ru
 done
 
 # 2. Images
-# celld: the image pinned in deploy/runtime/Containerfile (jason-s13r/celld),
-# HOMEFLARE_CELLD_IMAGE, or one built from HOMEFLARE_CELLD_SOURCE (which wins).
-runtime_args=()
+# celld: one built from HOMEFLARE_CELLD_SOURCE, else HOMEFLARE_CELLD_IMAGE,
+# else the image pinned in deploy/runtime/Containerfile (pulled, or built here
+# from jason-s13r/celld at its commit when it isn't published).
 celld_source="$(env_get HOMEFLARE_CELLD_SOURCE)"
 celld_image="$(env_get HOMEFLARE_CELLD_IMAGE)"
 if [ -n "$celld_source" ]; then
-  celld_image="$(build_celld "$celld_source")"
+  celld_ref="$(env_get HOMEFLARE_CELLD_REF)"
+  celld_profile="$(env_get HOMEFLARE_CELLD_PROFILE)"
+  celld_image="$(build_celld "$celld_source" "${celld_ref:-main}" "${celld_profile:-release}")"
+elif [ -z "$celld_image" ]; then
+  celld_image="$(celld_pin)"
+  ensure_celld "$celld_image" >/dev/null
 fi
-if [ -n "$celld_image" ]; then
-  info "celld: $celld_image"
-  runtime_args+=(--build-arg "CELLD_IMAGE=$celld_image")
-fi
+info "celld: $celld_image"
+runtime_args=(--build-arg "CELLD_IMAGE=$celld_image")
 info "Building $RUNTIME_IMAGE"
 podman build "${runtime_args[@]}" -t "$RUNTIME_IMAGE" "$DEPLOY_DIR/runtime"
 info "Building $CADDY_IMAGE"

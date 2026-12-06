@@ -1,10 +1,12 @@
 # celld plus esbuild, so the same image can run a fleet node and `celld deploy`.
 # celld is jason-s13r/celld: upstream's v0.6.3 (celld stopped there, merging
-# into workerd) plus the patches Homeflare needs, built by that repo's
-# homeflare-image workflow. Pinned to a commit; HOMEFLARE.md there lists them.
+# into workerd) plus the patches Homeflare needs; HOMEFLARE.md there lists them.
+# Pinned to a commit: the tag is its first 12 characters. Homeflare's Release
+# builds and publishes the image when the pin is new; install.sh pulls it, or
+# builds it when it isn't published (deploy/scripts/lib.sh, ensure_celld).
 # install.sh replaces it with HOMEFLARE_CELLD_IMAGE, or with a celld built
 # from HOMEFLARE_CELLD_SOURCE. Upstream's is ghcr.io/denoland/celld:v0.6.3.
-ARG CELLD_IMAGE=ghcr.io/jason-s13r/celld:ee3f48e1f928
+ARG CELLD_IMAGE=ghcr.io/jason-s13r/homeflare-celld:ee3f48e1f928
 ARG ESBUILD_VERSION=0.28.2
 
 FROM docker.io/library/node:26-trixie-slim AS esbuild

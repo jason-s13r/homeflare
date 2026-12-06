@@ -7,7 +7,8 @@
 #
 # Builds the images the way install.sh does. The runtime (and so the platform)
 # sits on the celld pinned in deploy/runtime/Containerfile; CELLD_IMAGE names
-# another (e.g. ghcr.io/jason-s13r/celld:main).
+# another, used as it is. A pinned image the registry lacks is built from
+# jason-s13r/celld at its commit and pushed.
 #
 # Env: CELLD_IMAGE (optional), CHANNEL (stable by default; anything else gets
 # no :latest), DRY_RUN=1 prints the podman commands instead of running them.
@@ -39,7 +40,22 @@ publish builder "$repo/deploy/builder"
 publish peertube-runner "$repo/deploy/peertube-runner"
 publish media -f "$repo/deploy/media/Containerfile" "$repo"
 
-runtime_args=()
-[ -n "${CELLD_IMAGE:-}" ] && runtime_args+=(--build-arg "CELLD_IMAGE=$CELLD_IMAGE")
-publish runtime "${runtime_args[@]}" "$repo/deploy/runtime"
+# celld: the image pinned in deploy/runtime/Containerfile. The first release
+# that needs it builds it from jason-s13r/celld at its commit and pushes it
+# (when the pin is in this registry); later releases pull it.
+# shellcheck source=lib.sh
+. "$repo/deploy/scripts/lib.sh"
+celld="${CELLD_IMAGE:-$(celld_pin)}"
+echo "==> celld $celld"
+if [ -n "${CELLD_IMAGE:-}" ]; then
+  : # used as it is: the runtime's build pulls it
+elif [ "${DRY_RUN:-}" = 1 ]; then
+  echo "+ ensure_celld $celld (pull, else build it and push it)"
+else
+  got="$(ensure_celld "$celld")"
+  if [ "$got" = built ] && [[ "$celld" == "$prefix/"* ]]; then
+    podman push "$celld"
+  fi
+fi
+publish runtime --build-arg "CELLD_IMAGE=$celld" "$repo/deploy/runtime"
 publish platform -f "$repo/platform/Containerfile" --build-arg "HOMEFLARE_VERSION=$version" "$repo"

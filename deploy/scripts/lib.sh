@@ -97,26 +97,37 @@ bucket_per_app() {
   case "$(env_get HOMEFLARE_BUCKET)" in *"{app}"*) return 0 ;; *) return 1 ;; esac
 }
 
-# Build celld from a git source (HOMEFLARE_CELLD_SOURCE, at
-# HOMEFLARE_CELLD_REF) with the repository's own Dockerfile, and print the
-# image's name. The checkout uses this machine's git credentials, so a private
-# repository works over SSH. An image already built for the commit is reused.
-# Runs in a subshell with errexit, since a command substitution drops it.
+# The celld Homeflare's runtime is built on: the image pinned in
+# deploy/runtime/Containerfile, <registry>/homeflare-celld:<first 12 of a
+# jason-s13r/celld commit>. The Release workflow publishes it.
+CELLD_SOURCE_URL="https://github.com/jason-s13r/celld.git"
+celld_pin() {
+  sed -n 's/^ARG CELLD_IMAGE=//p' "$(dirname "${BASH_SOURCE[0]}")/../runtime/Containerfile"
+}
+
+# build_celld <git source> <ref> <profile>: build celld from a repository (a
+# URL or a local checkout) at a branch, tag or commit (a short one too), as
+# localhost/homeflare-celld:<commit>-<profile>, reused while it exists. Prints
+# the image. The checkout uses this machine's git credentials, so a private
+# repository works over SSH. Runs in a subshell with errexit, since a command
+# substitution drops it.
 build_celld() (
   set -euo pipefail
-  local source="$1" ref src commit image profile
-  ref="$(env_get HOMEFLARE_CELLD_REF)"; ref="${ref:-main}"
-  profile="$(env_get HOMEFLARE_CELLD_PROFILE)"; profile="${profile:-release}"
+  local source="$1" ref="$2" profile="$3" src commit image
   src="${XDG_CACHE_HOME:-$HOME/.cache}/homeflare/celld-src"
-  if [ -d "$src/.git" ] && [ "$(git -C "$src" remote get-url origin)" = "$source" ]; then
-    git -C "$src" fetch --quiet origin "$ref" >&2
-  else
+  if ! { [ -d "$src/.git" ] && [ "$(git -C "$src" remote get-url origin)" = "$source" ]; }; then
     rm -rf "$src"
     mkdir -p "$(dirname "$src")"
     git clone --quiet "$source" "$src" >&2
-    git -C "$src" fetch --quiet origin "$ref" >&2
   fi
-  git -C "$src" checkout --quiet --detach FETCH_HEAD >&2
+  # A server fetches a branch, a tag or a whole commit id, not a short one:
+  # that is found among the fetched branches instead.
+  if git -C "$src" fetch --quiet origin "$ref" 2>/dev/null; then
+    git -C "$src" checkout --quiet --detach FETCH_HEAD >&2
+  else
+    git -C "$src" fetch --quiet origin >&2
+    git -C "$src" checkout --quiet --detach "$ref" >&2
+  fi
   commit="$(git -C "$src" rev-parse --short=12 HEAD)"
   image="localhost/homeflare-celld:$commit-$profile"
   # Where it came from, for the Dashboard's About page.
@@ -135,4 +146,21 @@ build_celld() (
       "$src" >&2
   fi
   printf '%s\n' "$image"
+)
+
+# ensure_celld <image>: make a pinned celld image (…/homeflare-celld:<commit>)
+# present, pulling it, or building it from CELLD_SOURCE_URL at that commit when
+# the registry doesn't have it (not published yet). Prints whether it "pulled"
+# or "built".
+ensure_celld() (
+  set -euo pipefail
+  local image="$1" built
+  if podman image exists "$image" || podman pull -q "$image" >/dev/null 2>&1; then
+    echo pulled
+    return
+  fi
+  info "$image isn't published; building it" >&2
+  built="$(build_celld "$CELLD_SOURCE_URL" "${image##*:}" release)"
+  podman tag "$built" "$image"
+  echo built
 )
