@@ -1,5 +1,12 @@
 # Changelog
 
+## dashboard@0.3.0 (2026-12-06)
+
+### Features
+
+- the About page shows the Dashboard's version beside the platform's
+
+
 ## dashboard@0.2.0 (2026-12-05)
 
 ### Features

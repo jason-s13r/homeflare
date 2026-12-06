@@ -1,5 +1,16 @@
 # Changelog
 
+## platform@0.5.0 (2026-12-06)
+
+### Features
+
+- the About page shows the Dashboard's version beside the platform's
+
+### Dependencies
+
+- dashboard: 0.2.0 -> 0.3.0
+
+
 ## platform@0.4.0 (2026-12-06)
 
 ### Features
