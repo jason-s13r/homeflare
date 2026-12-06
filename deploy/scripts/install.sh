@@ -73,50 +73,99 @@ for f in sites.caddy public.caddy rules.caddy container-sites.caddy container-ru
 done
 
 # 2. Images
-# celld: one built from HOMEFLARE_CELLD_SOURCE, else HOMEFLARE_CELLD_IMAGE,
-# else the image pinned in deploy/runtime/Containerfile (pulled, or built here
-# from jason-s13r/celld at its commit when it isn't published).
+# HOMEFLARE_IMAGES: release (the default) pulls the images of the newest
+# platform release this checkout has (its platform@ tag) from GHCR; build
+# builds them from the checkout, for changes not released yet. A custom celld
+# (HOMEFLARE_CELLD_SOURCE or HOMEFLARE_CELLD_IMAGE) builds homeflare-runtime
+# and homeflare-platform here either way, on that celld.
+images_mode="$(env_get HOMEFLARE_IMAGES)"; images_mode="${images_mode:-release}"
+case "$images_mode" in
+  release | build) ;;
+  *) die "HOMEFLARE_IMAGES=$images_mode: use release or build" ;;
+esac
 celld_source="$(env_get HOMEFLARE_CELLD_SOURCE)"
 celld_image="$(env_get HOMEFLARE_CELLD_IMAGE)"
-if [ -n "$celld_source" ]; then
-  celld_ref="$(env_get HOMEFLARE_CELLD_REF)"
-  celld_profile="$(env_get HOMEFLARE_CELLD_PROFILE)"
-  celld_image="$(build_celld "$celld_source" "${celld_ref:-main}" "${celld_profile:-release}")"
-elif [ -z "$celld_image" ]; then
-  celld_image="$(celld_pin)"
-  ensure_celld "$celld_image" >/dev/null
+core_mode="$images_mode"
+if [ "$images_mode" = release ]; then
+  tag="$(git -C "$REPO_DIR" describe --tags --abbrev=0 --match 'platform@*' 2>/dev/null)" ||
+    die "no platform@ release tag in $REPO_DIR: git fetch --tags, or set HOMEFLARE_IMAGES=build"
+  release="${tag#platform@}"
+  past="$(git -C "$REPO_DIR" rev-list --count "$tag..HEAD")"
+  info "Homeflare $release (images from $IMAGE_REGISTRY)"
+  [ "$past" -gt 0 ] && warn "this checkout is $past commits past $tag; those aren't in the images (HOMEFLARE_IMAGES=build builds them)"
+  if [ -n "$celld_source$celld_image" ]; then
+    info "A custom celld: building homeflare-runtime and homeflare-platform here"
+    core_mode=build
+  fi
 fi
-info "celld: $celld_image"
-runtime_args=(--build-arg "CELLD_IMAGE=$celld_image")
-info "Building $RUNTIME_IMAGE"
-podman build "${runtime_args[@]}" -t "$RUNTIME_IMAGE" "$DEPLOY_DIR/runtime"
-info "Building $CADDY_IMAGE"
-podman build -t "$CADDY_IMAGE" "$DEPLOY_DIR/caddy"
-info "Building $PLATFORM_IMAGE"
-# The version the Dashboard shows: the platform's release tag, as git describes
-# this checkout (0.1.0, or 0.1.0-3-gabc1234 past it), else dev-<commit>.
-homeflare_version="$(git -C "$REPO_DIR" describe --tags --match 'platform@*' 2>/dev/null)" &&
-  homeflare_version="${homeflare_version#platform@}" ||
-  homeflare_version="dev-$(git -C "$REPO_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-info "Homeflare $homeflare_version"
-podman build -f "$REPO_DIR/platform/Containerfile" --build-arg "HOMEFLARE_VERSION=$homeflare_version" -t "$PLATFORM_IMAGE" "$REPO_DIR"
+
+# image <mode> <var> <name> <podman build args…>: pull homeflare-<name> of the
+# release, or build it from the checkout as localhost/homeflare-<name>:latest,
+# and set <var> to the image.
+image() {
+  local mode="$1" var="$2" name="$3"; shift 3
+  local ref
+  if [ "$mode" = release ]; then
+    ref="$IMAGE_REGISTRY/homeflare-$name:$release"
+    info "Pulling $ref"
+    podman pull -q "$ref" >/dev/null || die "couldn't pull $ref (HOMEFLARE_IMAGES=build builds it here)"
+  else
+    ref="localhost/homeflare-$name:latest"
+    info "Building $ref"
+    podman build -t "$ref" "$@"
+  fi
+  printf -v "$var" '%s' "$ref"
+}
+
+if [ "$core_mode" = build ]; then
+  # celld: one built from HOMEFLARE_CELLD_SOURCE, else HOMEFLARE_CELLD_IMAGE,
+  # else the image pinned in deploy/runtime/Containerfile (pulled, or built
+  # here from jason-s13r/celld at its commit when it isn't published).
+  if [ -n "$celld_source" ]; then
+    celld_ref="$(env_get HOMEFLARE_CELLD_REF)"
+    celld_profile="$(env_get HOMEFLARE_CELLD_PROFILE)"
+    celld_image="$(build_celld "$celld_source" "${celld_ref:-main}" "${celld_profile:-release}")"
+  elif [ -z "$celld_image" ]; then
+    celld_image="$(celld_pin)"
+    ensure_celld "$celld_image" >/dev/null
+  fi
+  info "celld: $celld_image"
+  # The version the Dashboard shows: the platform's release tag, as git
+  # describes this checkout (0.1.0, or 0.1.0-3-gabc1234 past it), else
+  # dev-<commit>.
+  homeflare_version="$(git -C "$REPO_DIR" describe --tags --match 'platform@*' 2>/dev/null)" &&
+    homeflare_version="${homeflare_version#platform@}" ||
+    homeflare_version="dev-$(git -C "$REPO_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  info "Homeflare $homeflare_version (built here)"
+else
+  # The release's runtime carries its celld.
+  celld_image="$(celld_pin)"
+fi
+# The platform's image builds FROM localhost/homeflare-runtime:latest.
+image "$core_mode" RUNTIME_IMAGE runtime --build-arg "CELLD_IMAGE=$celld_image" "$DEPLOY_DIR/runtime"
+image "$core_mode" PLATFORM_IMAGE platform -f "$REPO_DIR/platform/Containerfile" \
+  --build-arg "HOMEFLARE_VERSION=${homeflare_version:-}" "$REPO_DIR"
+image "$images_mode" CADDY_IMAGE caddy "$DEPLOY_DIR/caddy"
+in_use=("$RUNTIME_IMAGE" "$PLATFORM_IMAGE" "$CADDY_IMAGE")
 if [ "$(env_get HOMEFLARE_BUILDS)" != off ]; then
-  info "Building $BUILDER_IMAGE (git builds)"
-  podman build -t "$BUILDER_IMAGE" "$DEPLOY_DIR/builder"
+  image "$images_mode" BUILDER_IMAGE builder "$DEPLOY_DIR/builder"
+  in_use+=("$BUILDER_IMAGE")
 fi
 media="$(env_get HOMEFLARE_MEDIA)"
 if [ "$media" = on ]; then
-  info "Building $MEDIA_IMAGE (Media Transformations)"
-  podman build -f "$REPO_DIR/deploy/media/Containerfile" -t "$MEDIA_IMAGE" "$REPO_DIR"
+  image "$images_mode" MEDIA_IMAGE media -f "$REPO_DIR/deploy/media/Containerfile" "$REPO_DIR"
+  in_use+=("$MEDIA_IMAGE")
 fi
 # Each build leaves the previous images and build stages untagged, a gigabyte
 # or more each time. Those older than a day go (recent ones are the next
-# build's cache), and so do the celld images this install no longer uses.
+# build's cache), and so do the Homeflare and celld images this install no
+# longer uses (one a container still runs stays, until the next install).
 if [ "$(env_get HOMEFLARE_PRUNE_IMAGES)" != off ]; then
   info "Pruning old images (HOMEFLARE_PRUNE_IMAGES=off keeps them)"
   podman images --format '{{.Repository}}:{{.Tag}}' |
-    grep -E '^(localhost|ghcr.io/jason-s13r)/homeflare-celld:' | grep -vxF "$celld_image" |
-    xargs -r podman rmi >/dev/null 2>&1 || true
+    grep -E '^(localhost|ghcr.io/jason-s13r)/homeflare-(celld|runtime|platform|caddy|builder|media):' |
+    grep -vxF -e "$celld_image" "${in_use[@]/#/-e}" |
+    xargs -r -n1 podman rmi >/dev/null 2>&1 || true
   podman image prune -f --filter until=24h >/dev/null || warn "podman image prune failed"
 fi
 
@@ -291,6 +340,24 @@ else
   with_backup=0
 fi
 
+# The quadlets name localhost/homeflare-*:latest: point them at the images
+# this install uses, and tell the platform which (git builds, the About page).
+sed -i -e "s#^Image=localhost/homeflare-runtime:latest\$#Image=$RUNTIME_IMAGE#" \
+  -e "s#^Image=localhost/homeflare-platform:latest\$#Image=$PLATFORM_IMAGE#" \
+  -e "s#^Image=localhost/homeflare-caddy:latest\$#Image=$CADDY_IMAGE#" \
+  -e "s#^Image=localhost/homeflare-media:latest\$#Image=$MEDIA_IMAGE#" \
+  "$QUADLET_DIR/homeflare-runtime@.container" "$QUADLET_DIR/homeflare-platform.container" \
+  "$QUADLET_DIR/homeflare-caddy.container"
+[ -f "$QUADLET_DIR/homeflare-media.container" ] &&
+  sed -i "s#^Image=localhost/homeflare-media:latest\$#Image=$MEDIA_IMAGE#" "$QUADLET_DIR/homeflare-media.container"
+mkdir -p "$QUADLET_DIR/homeflare-platform.container.d"
+cat > "$QUADLET_DIR/homeflare-platform.container.d/10-images.conf" <<EOF
+# Written by install.sh: the images this install uses.
+[Container]
+Environment=HOMEFLARE_RUNTIME_IMAGE=$RUNTIME_IMAGE
+Environment=HOMEFLARE_BUILDER_IMAGE=$BUILDER_IMAGE
+EOF
+
 # Wrangler against this Homeflare (in the builder image, on the homeflare network).
 mkdir -p "$HOME/.local/bin"
 install -m 755 "$SCRIPT_DIR/homeflare-wrangler" "$HOME/.local/bin/homeflare-wrangler"
@@ -316,6 +383,16 @@ if [ "$containers" = on ]; then
   systemctl --user restart homeflare-registry.service
 else
   systemctl --user stop homeflare-registry.service 2>/dev/null || true
+fi
+# Runtimes keep the image they started on; say when that's not this one.
+runtime_id="$(podman image inspect --format '{{.Id}}' "$RUNTIME_IMAGE" 2>/dev/null || true)"
+stale=0
+for c in $(podman ps --filter name='^homeflare-runtime-' --format '{{.Names}}'); do
+  [ "$(podman inspect --format '{{.Image}}' "$c")" = "$runtime_id" ] || stale=1
+done
+if [ "$stale" = 1 ]; then
+  info "Runtimes start on $RUNTIME_IMAGE when restarted:"
+  echo "    systemctl --user restart 'homeflare-runtime@*'"
 fi
 if [ "$media_changed" = 1 ] && [ -n "$(installed_apps)" ]; then
   info "CELLD_MEDIA_URL changed; runtimes pick it up when restarted:"

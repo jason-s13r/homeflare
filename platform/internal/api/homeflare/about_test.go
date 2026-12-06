@@ -29,7 +29,7 @@ func TestAbout(t *testing.T) {
 	if err := json.Unmarshal(r.Result, &v); err != nil {
 		t.Fatal(err)
 	}
-	if v.Version != "dev" || v.Celld.Image != runtimeImage || len(v.Celld.Features) != 1 || v.Celld.Features[0] != "media" {
+	if v.Version != "dev" || v.Celld.Image != runtimeImage() || len(v.Celld.Features) != 1 || v.Celld.Features[0] != "media" {
 		t.Errorf("about: %s", r.Result)
 	}
 	if v.Changelogs["platform"] != changelog || v.Changelogs["dashboard"] != "" {

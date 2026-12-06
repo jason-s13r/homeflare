@@ -13,8 +13,14 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/version"
 )
 
-// runtimeImage is the image every homeflare-runtime@ unit runs.
-const runtimeImage = "localhost/homeflare-runtime:latest"
+// runtimeImage is the image every homeflare-runtime@ unit runs: the release's
+// from GHCR, or one built here (install.sh sets HOMEFLARE_RUNTIME_IMAGE).
+func runtimeImage() string {
+	if v := os.Getenv("HOMEFLARE_RUNTIME_IMAGE"); v != "" {
+		return v
+	}
+	return "localhost/homeflare-runtime:latest"
+}
 
 func registerAbout(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+prefix+"/about", d.Require(auth.UserRead, h.about))
@@ -49,7 +55,7 @@ func changelogDir() string {
 func (h *handlers) about(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
 	v := aboutView{
 		Version:    version.Version,
-		Celld:      celldView{Features: []string{}, Image: runtimeImage},
+		Celld:      celldView{Features: []string{}, Image: runtimeImage()},
 		Changelogs: map[string]string{},
 	}
 	if vr, ok := h.d.Runtime.(runtime.VersionReporter); ok {
@@ -60,7 +66,7 @@ func (h *handlers) about(w http.ResponseWriter, r *http.Request, _ auth.Principa
 	}
 	if h.d.Podman != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		labels, err := h.d.Podman.ImageLabels(ctx, runtimeImage)
+		labels, err := h.d.Podman.ImageLabels(ctx, runtimeImage())
 		cancel()
 		if err != nil {
 			v.Celld.Error = err.Error()
