@@ -32,7 +32,7 @@ Everything runs as rootless Podman Quadlets in `~/.config/containers/systemd/hom
 git clone https://github.com/jason-s13r/homeflare && cd homeflare
 ./deploy/scripts/install.sh               # first run writes ~/.config/homeflare/homeflare.env
 $EDITOR ~/.config/homeflare/homeflare.env # settings, each explained in deploy/homeflare.env.example
-./deploy/scripts/install.sh               # pulls the release images (HOMEFLARE_IMAGES=build builds them), installs the units, starts everything
+./deploy/scripts/install.sh               # pulls the release images (--build builds them), installs the units, starts everything
 loginctl enable-linger $USER              # start at boot without logging in
 ```
 

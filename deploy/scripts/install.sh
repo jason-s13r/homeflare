@@ -1,7 +1,21 @@
 #!/usr/bin/env bash
 # Install Homeflare (network, Caddy, platform, runtime template) as rootless
 # Podman Quadlets for the current user. Safe to re-run.
+#
+#   install.sh           the images of the newest platform release this
+#                        checkout has (its platform@ tag), pulled from GHCR
+#   install.sh --build   the images built from this checkout, for changes not
+#                        released yet
 set -euo pipefail
+
+images_mode=release
+for arg in "$@"; do
+  case "$arg" in
+    --build) images_mode=build ;;
+    -h | --help) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    *) echo "error: unknown argument $arg (see --help)" >&2; exit 2 ;;
+  esac
+done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEPLOY_DIR="$(dirname "$SCRIPT_DIR")"
@@ -73,26 +87,19 @@ for f in sites.caddy public.caddy rules.caddy container-sites.caddy container-ru
 done
 
 # 2. Images
-# HOMEFLARE_IMAGES: release (the default) pulls the images of the newest
-# platform release this checkout has (its platform@ tag) from GHCR; build
-# builds them from the checkout, for changes not released yet. A custom celld
-# (HOMEFLARE_CELLD_SOURCE or HOMEFLARE_CELLD_IMAGE) builds homeflare-runtime
-# and homeflare-platform here either way, on that celld.
-images_mode="$(env_get HOMEFLARE_IMAGES)"; images_mode="${images_mode:-release}"
-case "$images_mode" in
-  release | build) ;;
-  *) die "HOMEFLARE_IMAGES=$images_mode: use release or build" ;;
-esac
+# Pulled from GHCR (the release's), or built from the checkout with --build. A
+# custom celld (HOMEFLARE_CELLD_SOURCE or HOMEFLARE_CELLD_IMAGE) builds
+# homeflare-runtime and homeflare-platform here either way, on that celld.
 celld_source="$(env_get HOMEFLARE_CELLD_SOURCE)"
 celld_image="$(env_get HOMEFLARE_CELLD_IMAGE)"
 core_mode="$images_mode"
 if [ "$images_mode" = release ]; then
   tag="$(git -C "$REPO_DIR" describe --tags --abbrev=0 --match 'platform@*' 2>/dev/null)" ||
-    die "no platform@ release tag in $REPO_DIR: git fetch --tags, or set HOMEFLARE_IMAGES=build"
+    die "no platform@ release tag in $REPO_DIR: git fetch --tags, or run install.sh --build"
   release="${tag#platform@}"
   past="$(git -C "$REPO_DIR" rev-list --count "$tag..HEAD")"
   info "Homeflare $release (images from $IMAGE_REGISTRY)"
-  [ "$past" -gt 0 ] && warn "this checkout is $past commits past $tag; those aren't in the images (HOMEFLARE_IMAGES=build builds them)"
+  [ "$past" -gt 0 ] && warn "this checkout is $past commits past $tag; those aren't in the images (install.sh --build builds them)"
   if [ -n "$celld_source$celld_image" ]; then
     info "A custom celld: building homeflare-runtime and homeflare-platform here"
     core_mode=build
@@ -108,7 +115,7 @@ image() {
   if [ "$mode" = release ]; then
     ref="$IMAGE_REGISTRY/homeflare-$name:$release"
     info "Pulling $ref"
-    podman pull -q "$ref" >/dev/null || die "couldn't pull $ref (HOMEFLARE_IMAGES=build builds it here)"
+    podman pull -q "$ref" >/dev/null || die "couldn't pull $ref (install.sh --build builds it here)"
   else
     ref="localhost/homeflare-$name:latest"
     info "Building $ref"
