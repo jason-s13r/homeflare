@@ -94,6 +94,10 @@ celld_source="$(env_get HOMEFLARE_CELLD_SOURCE)"
 celld_image="$(env_get HOMEFLARE_CELLD_IMAGE)"
 core_mode="$images_mode"
 if [ "$images_mode" = release ]; then
+  # The release tags: `git pull origin main` brings a release's commit but not
+  # its tag, and without it the previous release's images would be pulled.
+  git -C "$REPO_DIR" fetch -q origin 'refs/tags/platform@*:refs/tags/platform@*' 2>/dev/null ||
+    warn "couldn't fetch the release tags from origin; using the ones this checkout has"
   tag="$(git -C "$REPO_DIR" describe --tags --abbrev=0 --match 'platform@*' 2>/dev/null)" ||
     die "no platform@ release tag in $REPO_DIR: git fetch --tags, or run install.sh --build"
   release="${tag#platform@}"
