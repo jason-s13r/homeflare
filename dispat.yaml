@@ -20,7 +20,8 @@
 #
 # Homeflare's history before this single package (the platform@ and dashboard@
 # tags) is in CHANGELOG.md; the tag v0.6.1, on platform@0.6.1's release
-# commit, is the baseline.
+# commit, is the baseline. Without it dispat reads the whole history, whose
+# platform and dashboard scopes stop the release (commitErrors, below).
 
 # path: . (the repository as the package) needs dispat 1.11; the workflow
 # pins it.
