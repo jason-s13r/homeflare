@@ -36,7 +36,10 @@ jobs:
         with:
           fetch-depth: 0
 
+      # 1.11 is the first with the repository as a package (path: .).
       - uses: yohimik/dispat@v1
+        with:
+          version: 1.11.0-rc.11
 
       # --require-release exits 3 when the plan releases nothing and 1 when
       # something is wrong, so a broken config fails rather than reading as
@@ -92,7 +95,10 @@ jobs:
         with:
           fetch-depth: 0
 
+      # 1.11 is the first with the repository as a package (path: .).
       - uses: yohimik/dispat@v1
+        with:
+          version: 1.11.0-rc.11
 
       - name: Sign in to GHCR
         run: echo "$GITHUB_TOKEN" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
