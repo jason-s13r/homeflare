@@ -14,12 +14,16 @@
 #                        releases nothing (ignore, below)
 #   feat(homeflare): …   releases Homeflare whatever the files
 #   chore(repo): …       releases nothing: repository chores, docs, CI
-# platform and dashboard are not scopes: dispat refuses them (E130) rather
-# than dropping a release.
+# platform and dashboard are not scopes: dispat refuses them (E130), and
+# commitErrors: error stops the release rather than dropping the commit. Fix
+# one with a later commit carrying `Edits: <sha>` and the corrected message.
 #
 # Homeflare's history before this single package (the platform@ and dashboard@
 # tags) is in CHANGELOG.md; the tag v0.6.1, on platform@0.6.1's release
 # commit, is the baseline.
+
+# path: . (the repository as the package) needs dispat 1.11; the workflow
+# pins it.
 
 packages:
   homeflare:
@@ -51,6 +55,7 @@ scripts:
 #   release  dispat's own release-commit scope
 #   repo     repository-wide changes that release nothing
 nonPackageScopes: [release, repo]
+commitErrors: error
 
 changelog:
   enabled: true
