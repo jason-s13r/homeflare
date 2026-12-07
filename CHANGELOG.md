@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.7.0 (2026-12-07)
+
+### Features
+
+- release Homeflare as one versioned project, with its images attached to each GitHub release
+  The platform and the Dashboard ship as one version, vX.Y.Z; the About page shows one version and one changelog.
+
+
 Homeflare's releases. Up to v0.6.1 the platform and the Dashboard were released
 as separate packages (platform@ and dashboard@ tags); their entries are merged
 under the platform's version, which was Homeflare's.
