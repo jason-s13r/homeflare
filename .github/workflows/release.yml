@@ -1,10 +1,10 @@
 name: Release
 
-# dispat works out the release from the conventional commits since the last
-# tags: dashboard@X.Y.Z and platform@X.Y.Z (the platform's is Homeflare's
-# version). It writes the changelogs, makes one release commit, tags, pushes,
-# creates the GitHub releases, and the platform's publish stage pushes
-# Homeflare's images to ghcr.io/<owner>/homeflare-*:X.Y.Z (and :latest).
+# dispat works out Homeflare's release from the conventional commits since the
+# last tag, vX.Y.Z. Its publish stage pushes Homeflare's images to
+# ghcr.io/<owner>/homeflare-*:X.Y.Z (and :latest) and saves them as OCI
+# archives; dispat then writes CHANGELOG.md, makes one release commit, tags,
+# pushes, and creates the GitHub release with the archives attached.
 #
 # The runtime and platform images sit on the celld pinned in
 # deploy/runtime/Containerfile (jason-s13r/celld). The repository variable
@@ -52,7 +52,7 @@ jobs:
               echo "releasing=false" >> "$GITHUB_OUTPUT"
               echo "### Nothing to release" >> "$GITHUB_STEP_SUMMARY"
               echo "" >> "$GITHUB_STEP_SUMMARY"
-              echo "No package has commits since its last tag." >> "$GITHUB_STEP_SUMMARY"
+              echo "Homeflare has no releasing commits since its last tag." >> "$GITHUB_STEP_SUMMARY"
               ;;
             *) exit "$rc" ;;
           esac
@@ -92,11 +92,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      # npm, for the dashboard's lockfile sync after its version bump.
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-
       - uses: yohimik/dispat@v1
 
       - name: Sign in to GHCR
@@ -112,23 +107,15 @@ jobs:
           IMAGES_NOTE: ${{ runner.temp }}/images.md
         run: dispat --log-format json
 
-      # dispat writes each release's notes from the changelog; the images the
-      # platform's publish stage pushed go under the platform's, and the
-      # dashboard's points at the platform image that bundles it.
-      - name: Add the images to the GitHub releases
+      # dispat writes the release's notes from the changelog; the images the
+      # publish stage pushed go under them.
+      - name: Add the images to the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NOTE: ${{ runner.temp }}/images.md
         run: |
-          platform="$(git tag --points-at HEAD --list 'platform@*' | head -1)"
-          dashboard="$(git tag --points-at HEAD --list 'dashboard@*' | head -1)"
-          if [ -n "$platform" ] && [ -s "$NOTE" ]; then
-            { gh release view "$platform" --json body --jq .body; echo; cat "$NOTE"; } >"$RUNNER_TEMP/platform.md"
-            gh release edit "$platform" --notes-file "$RUNNER_TEMP/platform.md"
-          fi
-          if [ -n "$dashboard" ] && [ -n "$platform" ]; then
-            { gh release view "$dashboard" --json body --jq .body
-              printf '\nBundled in `ghcr.io/%s/homeflare-platform:%s`.\n' "${{ github.repository_owner }}" "${platform#platform@}"
-            } >"$RUNNER_TEMP/dashboard.md"
-            gh release edit "$dashboard" --notes-file "$RUNNER_TEMP/dashboard.md"
+          tag="$(git tag --points-at HEAD --list 'v*' | head -1)"
+          if [ -n "$tag" ] && [ -s "$NOTE" ]; then
+            { gh release view "$tag" --json body --jq .body; echo; cat "$NOTE"; } >"$RUNNER_TEMP/notes.md"
+            gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md"
           fi

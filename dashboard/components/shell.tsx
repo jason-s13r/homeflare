@@ -292,7 +292,7 @@ export function Shell(props: {
   );
 }
 
-// The version, linking to the About page (versions and changelogs).
+// The version, linking to the About page (the version and the changelog).
 function Version(props: { version: string }) {
   const label = `Homeflare ${props.version}`;
   return (

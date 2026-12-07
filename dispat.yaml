@@ -1,50 +1,51 @@
-# Release configuration. Conventional commits drive the versions: dispat reads
-# them, works out which package changed and its next version, and tags it.
-# Same pattern as palm and tessera (grid-games), kept to what actually ships.
+# Release configuration. Conventional commits drive the version: dispat reads
+# them, works out Homeflare's next version, and tags it.
 #
-# Two packages, the two applications:
-#   platform   the Go control plane; its image is what a Homeflare install runs.
-#              THE HOMEFLARE VERSION IS THE PLATFORM'S VERSION.
-#   dashboard  the React UI. The platform image bundles it, so a Dashboard
-#              change that should reach a release names both:
-#              feat(dashboard, platform): …
+# One package, Homeflare: the whole repository. The platform (Go control
+# plane) and the Dashboard (React UI, bundled in the platform image) are parts
+# of it with no versions of their own. A release is a changelog entry in
+# CHANGELOG.md, one release commit, the tag v{version}, Homeflare's images on
+# GHCR, and a GitHub release with the images attached as OCI archives. Run it
+# from GitHub: Actions → Release.
 #
-# Everything else (deploy/, docs/, examples/, SPEC.md, README.md) is not a
-# package and is never versioned on its own: use the repo scope, which releases
-# nothing: chore(repo):, fix(repo):, docs(repo):.
+# Commits:
+#   feat: … / fix: …     no scope; dispat resolves Homeflare from the files,
+#                        so a change to docs/, examples/ or Markdown alone
+#                        releases nothing (ignore, below)
+#   feat(homeflare): …   releases Homeflare whatever the files
+#   chore(repo): …       releases nothing: repository chores, docs, CI
+# platform and dashboard are not scopes: dispat refuses them (E130) rather
+# than dropping a release.
 #
-# A release is a changelog entry, one release commit and an annotated tag per
-# package ({name}@{version}), plus, for platform, Homeflare's images on GHCR
-# (deploy/scripts/publish-images.sh). Run it from GitHub: Actions → Release.
+# Homeflare's history before this single package (the platform@ and dashboard@
+# tags) is in CHANGELOG.md; the tag v0.6.1, on platform@0.6.1's release
+# commit, is the baseline.
 
 packages:
-  platform:
-    path: platform
-    dependencies: [dashboard]
+  homeflare:
+    path: .
+    tagFormat: v{version}
+    # What a scopeless commit touching only these doesn't release.
+    ignore: [docs/, examples/, "*.md", LICENSE]
     flow:
       publish: publish-images
-  dashboard:
-    path: dashboard
-    # Keep package.json (and its lockfile) at the released version.
-    autoVersion:
-      manifests: root
-      syncLock: [sync-lock]
 
 scripts:
-  # dashboard/package-lock.json follows package.json. --prefix makes it work
-  # from any folder (dispat exec runs where it's called).
-  sync-lock: npm install --package-lock-only --ignore-scripts --prefix "$(git rev-parse --show-toplevel)/dashboard"
-  # The Homeflare images, tagged with the platform's version. IMAGE_PREFIX
+  # The Homeflare images, tagged with the release's version. IMAGE_PREFIX
   # (ghcr.io/<owner>) comes from the release workflow, and CELLD_IMAGE when the
   # repository sets it. Unset (a local release), nothing is pushed.
   publish-images: |
     set -eu
     if [ -z "${IMAGE_PREFIX:-}" ]; then echo "IMAGE_PREFIX unset: no images pushed"; exit 0; fi
-    # The images bundle the changelogs (the About page), and dispat writes this
-    # release's entries after publishing: write them now. The release commit
-    # carries them, and dispat skips an entry already written.
-    dispat changelog -p platform -p dashboard
-    CHANNEL="$DISPAT_CHANNEL" "$(git rev-parse --show-toplevel)/deploy/scripts/publish-images.sh" "$DISPAT_NEW_VERSION" "$IMAGE_PREFIX"
+    # The platform image bundles the changelog (the About page), and dispat
+    # writes this release's entry after publishing: write it now. The release
+    # commit carries it, and dispat skips an entry already written.
+    dispat changelog -p homeflare
+    assets="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/homeflare-assets"
+    rm -rf "$assets" && mkdir -p "$assets"
+    CHANNEL="$DISPAT_CHANNEL" ASSETS_DIR="$assets" ./deploy/scripts/publish-images.sh "$DISPAT_NEW_VERSION" "$IMAGE_PREFIX"
+    # The images' archives, attached to the GitHub release.
+    echo "DISPAT_EXPORT_GITHUB=$(ls -d "$assets"/* | tr '\n' ' ')" >> "$DISPAT_OUTPUT"
 
 # Scopes that are deliberately not packages, and resolve to nothing.
 #   release  dispat's own release-commit scope
@@ -60,6 +61,3 @@ commit:
   email: github-actions[bot]@users.noreply.github.com
 github:
   enabled: true
-  # A GitHub release per package and version, with its changelog entry (the
-  # About page links to them); without this dispat only tags.
-  allPackages: true

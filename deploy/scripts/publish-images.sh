@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build Homeflare's images and push them to a registry, tagged with a release
 # version (and :latest for a stable one). The release workflow runs this as
-# the platform package's publish stage; it works by hand too:
+# Homeflare's publish stage; it works by hand too:
 #
 #   deploy/scripts/publish-images.sh 0.1.0 ghcr.io/jason-s13r
 #
@@ -13,7 +13,10 @@
 # Env: CELLD_IMAGE (optional), CHANNEL (stable by default; anything else gets
 # no :latest), DRY_RUN=1 prints the podman commands instead of running them,
 # IMAGES_NOTE names a file that gets a Markdown list of the pushed images and
-# their digests (the release workflow adds it to the GitHub release).
+# their digests (the release workflow adds it to the GitHub release),
+# ASSETS_DIR names a folder that gets each image as a gzipped OCI archive,
+# homeflare-<name>-<version>.tar.gz, plus SHA256SUMS (the release attaches
+# them; `podman load -i` reads one).
 set -euo pipefail
 
 version="${1:?usage: publish-images.sh <version> <registry prefix>}"
@@ -25,6 +28,7 @@ channel="${CHANNEL:-stable}"
 run() { if [ "${DRY_RUN:-}" = 1 ]; then echo "+ $*"; else "$@"; fi; }
 
 note="${IMAGES_NOTE:-}"
+assets="${ASSETS_DIR:-}"
 if [ -n "$note" ]; then printf '## Images\n\n' >"$note"; fi
 # noted <image:tag> [digest file]: one line of the images list.
 noted() {
@@ -49,6 +53,15 @@ publish() {
   if [ "$channel" = stable ]; then run podman push "$image:latest"; fi
   noted "$image:$version" "$digest"
   rm -f "$digest"
+  saved "$name" "$image:$version"
+}
+
+# saved <name> <image:tag>: the image as an OCI archive in ASSETS_DIR.
+saved() {
+  [ -n "$assets" ] || return 0
+  local file="$assets/homeflare-$1-$version.tar"
+  run podman save --format oci-archive -o "$file" "$2"
+  run gzip -f "$file"
 }
 
 publish caddy "$repo/deploy/caddy"
@@ -80,3 +93,7 @@ fi
 noted "$celld"
 publish runtime --build-arg "CELLD_IMAGE=$celld" "$repo/deploy/runtime"
 publish platform -f "$repo/platform/Containerfile" --build-arg "HOMEFLARE_VERSION=$version" "$repo"
+
+if [ -n "$assets" ] && [ "${DRY_RUN:-}" != 1 ]; then
+  (cd "$assets" && sha256sum homeflare-*.tar.gz >SHA256SUMS)
+fi

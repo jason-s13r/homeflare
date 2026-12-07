@@ -16,9 +16,6 @@ COPY dashboard/package.json dashboard/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY dashboard/ ./
 RUN npm run build
-# The changelogs dispat writes on release (none before the first), for the
-# Dashboard's About page.
-RUN mkdir -p /out/changelog && { [ ! -f CHANGELOG.md ] || cp CHANGELOG.md /out/changelog/dashboard.md; }
 
 FROM docker.io/library/golang:${GO_VERSION}-trixie AS platform
 WORKDIR /src
@@ -26,12 +23,11 @@ COPY platform/go.mod platform/go.sum ./
 RUN go mod download
 COPY platform/ ./
 # Homeflare's version, shown in the Dashboard: the release's, from the release
-# workflow, or `git describe`'s from install.sh.
+# workflow, or `git describe`'s (v* tags) from install.sh.
 ARG HOMEFLARE_VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath \
       -ldflags="-s -w -X github.com/jason-s13r/homeflare/platform/internal/version.Version=${HOMEFLARE_VERSION}" \
       -o /out/homeflare-platform ./cmd/homeflare-platform
-RUN mkdir -p /out/changelog && { [ ! -f CHANGELOG.md ] || cp CHANGELOG.md /out/changelog/platform.md; }
 
 FROM docker.io/library/golang:${GO_VERSION}-trixie AS podman
 ARG PODMAN_VERSION
@@ -46,11 +42,12 @@ FROM localhost/homeflare-runtime:latest
 COPY --from=platform /out/homeflare-platform /usr/local/bin/homeflare-platform
 COPY --from=podman /out/podman-remote /usr/local/bin/podman-remote
 COPY --from=dashboard /src/dist /usr/share/homeflare/dashboard
-COPY --from=dashboard /out/changelog/ /usr/share/homeflare/changelog/
-COPY --from=platform /out/changelog/ /usr/share/homeflare/changelog/
+# Homeflare's changelog, which dispat writes on release, for the About page.
+COPY CHANGELOG.md /usr/share/homeflare/CHANGELOG.md
 ENV HOMEFLARE_DATA_DIR=/var/lib/homeflare \
     HOMEFLARE_QUADLET_DIR=/quadlet \
     HOMEFLARE_CELLD=/usr/local/bin/celld \
-    HOMEFLARE_DASHBOARD_DIR=/usr/share/homeflare/dashboard
+    HOMEFLARE_DASHBOARD_DIR=/usr/share/homeflare/dashboard \
+    HOMEFLARE_CHANGELOG=/usr/share/homeflare/CHANGELOG.md
 EXPOSE 8787
 ENTRYPOINT ["/usr/local/bin/homeflare-platform"]
