@@ -387,8 +387,8 @@ export type About = {
     revision?: string;
     error?: string;
   };
-  /** platform and dashboard's CHANGELOG.md; "" before their first release. */
-  changelogs: { platform: string; dashboard: string };
+  /** Homeflare's CHANGELOG.md; "" when the image has none. */
+  changelog: string;
 };
 
 export type Var = { name: string; type: "plain_text" | "json"; value: string };

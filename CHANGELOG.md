@@ -1,13 +1,18 @@
 # Changelog
 
-## platform@0.6.1 (2026-12-06)
+Homeflare's releases. Up to v0.6.1 the platform and the Dashboard were released
+as separate packages (platform@ and dashboard@ tags); their entries are merged
+under the platform's version, which was Homeflare's.
+
+
+## v0.6.1 (2026-12-06)
 
 ### Fixes
 
 - install.sh fetches the release tags before choosing the images
 
 
-## platform@0.6.0 (2026-12-06)
+## v0.6.0 (2026-12-06)
 
 ### Features
 
@@ -16,18 +21,14 @@
 - install.sh pulls the release's images from GHCR; HOMEFLARE_IMAGES=build builds them
 
 
-## platform@0.5.0 (2026-12-06)
+## v0.5.0 (2026-12-06)
 
 ### Features
 
 - the About page shows the Dashboard's version beside the platform's
 
-### Dependencies
 
-- dashboard: 0.2.0 -> 0.3.0
-
-
-## platform@0.4.0 (2026-12-06)
+## v0.4.0 (2026-12-06)
 
 ### Features
 
@@ -48,7 +49,7 @@
 - run celld 7edf3d00c5e8, which removes containers once they exit
 
 
-## platform@0.3.0 (2026-12-05)
+## v0.3.0 (2026-12-05)
 
 ### Features
 
@@ -64,7 +65,7 @@
   Containers get their own memory budget, CELLD_CONTAINER_MEMORY_MB.
 
 
-## platform@0.2.0 (2026-12-05)
+## v0.2.0 (2026-12-05)
 
 ### Features
 
@@ -74,12 +75,8 @@
 - show Homeflare's version in the Dashboard
   The release sets it from dispat; install.sh from git describe (platform@* tags).
 
-### Dependencies
 
-- dashboard: 0.1.0 -> 0.2.0
-
-
-## platform@0.1.0 (2026-12-05)
+## v0.1.0 (2026-12-05)
 
 ### Features
 
@@ -168,6 +165,10 @@
 
 - Cloudflare-style API tokens, account endpoints and API deploys
 
+- link a Worker's working addresses
+
+- Queues and Media Transformations pages
+
 ### Fixes
 
 - let the runtime reach its own containers through the fence
@@ -180,6 +181,4 @@
 
 - Services picker gives pod members the pod's ports
 
-### Dependencies
-
-- dashboard: 0.0.0 -> 0.1.0
+- show the whole deploy command with the real domain

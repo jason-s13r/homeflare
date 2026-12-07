@@ -114,6 +114,10 @@ systemctl --user restart homeflare-runtime@hello
 | `deploy/` | Quadlet units, images (Caddy, runtime, builder, media) and scripts |
 | `examples/` | Test Workers |
 
+## Releases
+
+Homeflare is versioned as one project: the platform and the Dashboard ship together and have no versions of their own. Each release is a `vX.Y.Z` tag with an entry in [CHANGELOG.md](CHANGELOG.md), its images on GHCR (`ghcr.io/jason-s13r/homeflare-*:X.Y.Z`), and a [GitHub release](https://github.com/jason-s13r/homeflare/releases) with the same images attached as OCI archives (`podman load -i homeflare-platform-X.Y.Z.tar.gz`). Releases run from Actions → Release, driven by conventional commits; [dispat.yaml](dispat.yaml) has the conventions.
+
 ## License
 
 [Unlicense](LICENSE). celld is Apache-2.0, by Deno Land Inc.

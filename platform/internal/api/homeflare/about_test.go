@@ -9,11 +9,12 @@ import (
 
 func TestAbout(t *testing.T) {
 	dir := t.TempDir()
-	changelog := "# Changelog\n\n## platform@0.1.0 (2026-12-06)\n\n### Features\n\n- show the version\n"
-	if err := os.WriteFile(filepath.Join(dir, "platform.md"), []byte(changelog), 0o644); err != nil {
+	changelog := "# Changelog\n\n## v0.1.0 (2026-12-06)\n\n### Features\n\n- show the version\n"
+	path := filepath.Join(dir, "CHANGELOG.md")
+	if err := os.WriteFile(path, []byte(changelog), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOMEFLARE_CHANGELOG_DIR", dir)
+	t.Setenv("HOMEFLARE_CHANGELOG", path)
 	e := newEnv(t)
 	e.rt.features = []string{"media"}
 
@@ -32,7 +33,7 @@ func TestAbout(t *testing.T) {
 	if v.Version != "dev" || v.Celld.Image != runtimeImage() || len(v.Celld.Features) != 1 || v.Celld.Features[0] != "media" {
 		t.Errorf("about: %s", r.Result)
 	}
-	if v.Changelogs["platform"] != changelog || v.Changelogs["dashboard"] != "" {
-		t.Errorf("changelogs: %q", v.Changelogs)
+	if v.Changelog != changelog {
+		t.Errorf("changelog: %q", v.Changelog)
 	}
 }

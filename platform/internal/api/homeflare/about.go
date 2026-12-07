@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/api"
@@ -38,25 +37,23 @@ type celldView struct {
 }
 
 type aboutView struct {
-	Version    string            `json:"version"`
-	Celld      celldView         `json:"celld"`
-	Changelogs map[string]string `json:"changelogs"` // package → CHANGELOG.md; "" before its first release
+	Version   string    `json:"version"`
+	Celld     celldView `json:"celld"`
+	Changelog string    `json:"changelog"` // Homeflare's CHANGELOG.md; "" when the image has none
 }
 
-// changelogDir holds the packages' CHANGELOG.md files, as platform.md and
-// dashboard.md; the platform image puts them there.
-func changelogDir() string {
-	if dir := os.Getenv("HOMEFLARE_CHANGELOG_DIR"); dir != "" {
-		return dir
+// changelogPath is Homeflare's CHANGELOG.md; the platform image puts it there.
+func changelogPath() string {
+	if p := os.Getenv("HOMEFLARE_CHANGELOG"); p != "" {
+		return p
 	}
-	return "/usr/share/homeflare/changelog"
+	return "/usr/share/homeflare/CHANGELOG.md"
 }
 
 func (h *handlers) about(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
 	v := aboutView{
-		Version:    version.Version,
-		Celld:      celldView{Features: []string{}, Image: runtimeImage()},
-		Changelogs: map[string]string{},
+		Version: version.Version,
+		Celld:   celldView{Features: []string{}, Image: runtimeImage()},
 	}
 	if vr, ok := h.d.Runtime.(runtime.VersionReporter); ok {
 		v.Celld.Version = vr.RuntimeVersion()
@@ -80,9 +77,8 @@ func (h *handlers) about(w http.ResponseWriter, r *http.Request, _ auth.Principa
 			v.Celld.Version = labels["org.opencontainers.image.version"]
 		}
 	}
-	for _, pkg := range []string{"platform", "dashboard"} {
-		b, _ := os.ReadFile(filepath.Join(changelogDir(), pkg+".md"))
-		v.Changelogs[pkg] = string(b)
+	if b, err := os.ReadFile(changelogPath()); err == nil {
+		v.Changelog = string(b)
 	}
 	api.OK(w, http.StatusOK, v)
 }

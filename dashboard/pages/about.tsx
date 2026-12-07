@@ -4,7 +4,6 @@ import { NotebookIcon } from "@phosphor-icons/react";
 import { api } from "../api";
 import { useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
-import { version as dashboardVersion } from "../package.json";
 
 const repo = "https://github.com/jason-s13r/homeflare";
 
@@ -37,9 +36,9 @@ function External(props: { href: string; children: ReactNode }) {
 const isRelease = (v: string) => /^\d+\.\d+\.\d+$/.test(v);
 
 /** A version, linked to its GitHub release when it is one (0.4.0, not 0.4.0-3-gabc1234). */
-function ReleaseLink({ pkg, version }: { pkg: string; version: string }) {
+function ReleaseLink({ version }: { version: string }) {
   if (!isRelease(version)) return <>{version}</>;
-  return <External href={`${repo}/releases/tag/${pkg}%40${version}`}>{version}</External>;
+  return <External href={`${repo}/releases/tag/v${version}`}>{version}</External>;
 }
 
 /** A git remote as a web address: git@host:owner/repo.git → https://host/owner/repo. */
@@ -63,13 +62,8 @@ export function AboutPage() {
         <div className="flex flex-col gap-4">
           <div className="grid gap-4 lg:grid-cols-2">
             <Card title="Homeflare">
-              {/* Homeflare's version is the platform's; the Dashboard, bundled
-                  in the platform image, has a version of its own. */}
-              <Row label="Platform">
-                <ReleaseLink pkg="platform" version={data.version} />
-              </Row>
-              <Row label="Dashboard">
-                <ReleaseLink pkg="dashboard" version={dashboardVersion} />
+              <Row label="Version">
+                <ReleaseLink version={data.version} />
               </Row>
               <Row label="Source">
                 <External href={repo}>jason-s13r/homeflare</External>
@@ -77,14 +71,9 @@ export function AboutPage() {
             </Card>
             <CelldCard celld={data.celld} />
           </div>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card title="Platform changelog">
-              <Changelog markdown={data.changelogs.platform} />
-            </Card>
-            <Card title="Dashboard changelog">
-              <Changelog markdown={data.changelogs.dashboard} />
-            </Card>
-          </div>
+          <Card title="Changelog">
+            <Changelog markdown={data.changelog} />
+          </Card>
         </div>
       )}
     </>

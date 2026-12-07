@@ -2,8 +2,8 @@
 # Install Homeflare (network, Caddy, platform, runtime template) as rootless
 # Podman Quadlets for the current user. Safe to re-run.
 #
-#   install.sh           the images of the newest platform release this
-#                        checkout has (its platform@ tag), pulled from GHCR
+#   install.sh           the images of the newest Homeflare release this
+#                        checkout has (its v tag), pulled from GHCR
 #   install.sh --build   the images built from this checkout, for changes not
 #                        released yet
 set -euo pipefail
@@ -96,11 +96,11 @@ core_mode="$images_mode"
 if [ "$images_mode" = release ]; then
   # The release tags: `git pull origin main` brings a release's commit but not
   # its tag, and without it the previous release's images would be pulled.
-  git -C "$REPO_DIR" fetch -q origin 'refs/tags/platform@*:refs/tags/platform@*' 2>/dev/null ||
+  git -C "$REPO_DIR" fetch -q origin 'refs/tags/v*:refs/tags/v*' 2>/dev/null ||
     warn "couldn't fetch the release tags from origin; using the ones this checkout has"
-  tag="$(git -C "$REPO_DIR" describe --tags --abbrev=0 --match 'platform@*' 2>/dev/null)" ||
-    die "no platform@ release tag in $REPO_DIR: git fetch --tags, or run install.sh --build"
-  release="${tag#platform@}"
+  tag="$(git -C "$REPO_DIR" describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null)" ||
+    die "no v release tag in $REPO_DIR: git fetch --tags, or run install.sh --build"
+  release="${tag#v}"
   past="$(git -C "$REPO_DIR" rev-list --count "$tag..HEAD")"
   info "Homeflare $release (images from $IMAGE_REGISTRY)"
   [ "$past" -gt 0 ] && warn "this checkout is $past commits past $tag; those aren't in the images (install.sh --build builds them)"
@@ -141,11 +141,11 @@ if [ "$core_mode" = build ]; then
     ensure_celld "$celld_image" >/dev/null
   fi
   info "celld: $celld_image"
-  # The version the Dashboard shows: the platform's release tag, as git
+  # The version the Dashboard shows: Homeflare's release tag, as git
   # describes this checkout (0.1.0, or 0.1.0-3-gabc1234 past it), else
   # dev-<commit>.
-  homeflare_version="$(git -C "$REPO_DIR" describe --tags --match 'platform@*' 2>/dev/null)" &&
-    homeflare_version="${homeflare_version#platform@}" ||
+  homeflare_version="$(git -C "$REPO_DIR" describe --tags --match 'v[0-9]*' 2>/dev/null)" &&
+    homeflare_version="${homeflare_version#v}" ||
     homeflare_version="dev-$(git -C "$REPO_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
   info "Homeflare $homeflare_version (built here)"
 else
