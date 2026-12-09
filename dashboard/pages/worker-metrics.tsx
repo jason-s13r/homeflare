@@ -10,7 +10,7 @@ import {
 } from "@cloudflare/kumo";
 import { ArrowDownRightIcon, ArrowUpRightIcon } from "@phosphor-icons/react";
 import { api, type App, type Metrics } from "../api";
-import { ago, useLoad } from "../lib";
+import { ago, useLoad, workerPath, servicePath } from "../lib";
 import {
   change,
   echarts,
@@ -297,8 +297,8 @@ export function MetricsTab({
           logs={(q, worker, errors) => {
             const p = new URLSearchParams({ q });
             if (errors) p.set("outcome", "exception");
-            if (service) return `/services/${service}?tab=logs&${p}`;
-            if (app) return `/workers/${app.name}?tab=logs&${p}`;
+            if (service) return servicePath(service, "logs", p.toString());
+            if (app) return workerPath(app.name, "logs", p.toString());
             p.set("worker", worker);
             return `/logs?${p}`;
           }}

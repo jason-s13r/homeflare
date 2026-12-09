@@ -9,7 +9,7 @@ import {
 } from "@cloudflare/kumo";
 import { HammerIcon } from "@phosphor-icons/react";
 import { api } from "../api";
-import { ago, fullDate, useLoad } from "../lib";
+import { ago, fullDate, useLoad, workerPath } from "../lib";
 import { formatMs } from "../components/charts";
 import { PageHeader } from "../components/page-header";
 import { LogsTab } from "./worker-logs";
@@ -81,7 +81,7 @@ export function AnalyticsPage() {
                       <Table.Row key={app}>
                         <Table.Cell>
                           <Link
-                            href={`/workers/${app}?tab=metrics`}
+                            href={workerPath(app, "metrics")}
                             className="font-medium text-kumo-link hover:underline"
                           >
                             {app}
@@ -171,7 +171,7 @@ export function AllBuildsPage() {
                   </Table.Cell>
                   <Table.Cell>
                     <Link
-                      href={`/workers/${b.app}?tab=builds`}
+                      href={workerPath(b.app, "builds")}
                       className="font-medium text-kumo-link hover:underline"
                     >
                       {b.app}

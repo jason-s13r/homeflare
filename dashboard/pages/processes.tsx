@@ -19,7 +19,7 @@ import {
   PackageIcon,
 } from "@phosphor-icons/react";
 import { api, type Process, type ProcessKind, type ProcessList } from "../api";
-import { useLoad } from "../lib";
+import { useLoad, workerPath } from "../lib";
 import { PageHeader } from "../components/page-header";
 import {
   formatBytes,
@@ -226,7 +226,7 @@ function UsedBy({ p }: { p: Process }) {
     parts.push(
       <Link
         key="w"
-        href={`/workers/${encodeURIComponent(p.worker)}?tab=runtime`}
+        href={workerPath(p.worker, "runtime")}
         className="text-kumo-link hover:underline"
       >
         Worker {p.worker}

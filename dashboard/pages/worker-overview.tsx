@@ -2,7 +2,7 @@ import { Link } from "wouter";
 import { Badge, Empty, LayerCard } from "@cloudflare/kumo";
 import { ArrowRightIcon, CubeIcon, DatabaseIcon, FilmStripIcon, GlobeHemisphereWestIcon, HouseIcon, KeyIcon, PackageIcon, StackIcon, TagIcon } from "@phosphor-icons/react";
 import type { App } from "../api";
-import { ago, fullDate, short } from "../lib";
+import { ago, fullDate, short, workerPath, type WorkerTab } from "../lib";
 import { GitSource } from "./worker-deployments";
 import { Tiles, useMetrics } from "./worker-metrics";
 
@@ -30,13 +30,13 @@ function Card(props: { title: string; action?: React.ReactNode; children: React.
   );
 }
 
-export function OverviewTab({ app, onTab }: { app: App; onTab: (tab: string) => void }) {
+export function OverviewTab({ app }: { app: App }) {
   const metrics = useMetrics(app.name, "24h");
   const cur = app.current;
-  const tabLink = (tab: string, label: string) => (
-    <button type="button" onClick={() => onTab(tab)} className="inline-flex items-center gap-1 text-sm text-kumo-link hover:underline">
+  const tabLink = (tab: WorkerTab, label: string) => (
+    <Link href={workerPath(app.name, tab)} className="inline-flex items-center gap-1 text-sm text-kumo-link hover:underline">
       {label} <ArrowRightIcon />
-    </button>
+    </Link>
   );
 
   return (
@@ -118,7 +118,7 @@ export function OverviewTab({ app, onTab }: { app: App; onTab: (tab: string) => 
         </Card>
       </div>
 
-      <Card title="Bindings" action={tabLink("settings", "Variables and Secrets")}>
+      <Card title="Bindings" action={tabLink("variables", "Variables and Secrets")}>
         {app.bindings.length === 0 ? (
           <p className="px-4 py-3 text-sm text-kumo-subtle">
             No storage or service bindings{app.vars.length + app.secrets.length > 0 && `; ${app.vars.length} variables and ${app.secrets.length} secrets`}.

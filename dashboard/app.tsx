@@ -98,8 +98,8 @@ export function App() {
               <WorkersPage domain={gate.domain} />
             </Route>
             <Route path="/workers/new" component={NewWorkerPage} />
-            <Route path="/workers/:name">
-              {(p) => <WorkerPage name={p.name} />}
+            <Route path="/workers/:name/:tab?">
+              {(p) => <WorkerPage key={p.name} name={decodeURIComponent(p.name)} tab={p.tab} />}
             </Route>
             <Route path="/d1" component={D1Page} />
             <Route path="/d1/:id">{(p) => <D1DatabasePage id={p.id} />}</Route>
@@ -119,8 +119,8 @@ export function App() {
             </Route>
             <Route path="/dns" component={DNSPage} />
             <Route path="/services" component={ServicesPage} />
-            <Route path="/services/:name">
-              {(p) => <ServicePage name={p.name} />}
+            <Route path="/services/:name/:tab?">
+              {(p) => <ServicePage key={p.name} name={decodeURIComponent(p.name)} tab={p.tab} />}
             </Route>
             <Route path="/routes" component={RoutesPage} />
             <Route path="/s3" component={S3Page} />

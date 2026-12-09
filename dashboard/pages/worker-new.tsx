@@ -18,7 +18,7 @@ import {
 } from "@phosphor-icons/react";
 import { api, type FileChange, type GitInput } from "../api";
 import { GitForm } from "../components/git-form";
-import { notifyError, toasts, useLoad } from "../lib";
+import { notifyError, toasts, useLoad, workerPath } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { bytes } from "./r2";
 
@@ -146,7 +146,7 @@ export function NewWorkerPage() {
       </div>
       {kind === "git" && (
         <ImportForm
-          onCreated={(name) => navigate(`/workers/${name}?tab=builds`)}
+          onCreated={(name) => navigate(workerPath(name, "builds"))}
         />
       )}
       {kind && kind !== "git" && (
@@ -155,7 +155,7 @@ export function NewWorkerPage() {
           kind={kind}
           onCreated={(name) =>
             navigate(
-              `/workers/${name}?tab=${kind === "upload" ? "overview" : "editor"}`,
+              workerPath(name, kind === "upload" ? "overview" : "editor"),
             )
           }
         />

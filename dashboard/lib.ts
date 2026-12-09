@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { useLocation, useSearch } from "wouter";
 import { createKumoToastManager } from "@cloudflare/kumo";
 
 // One toast manager for the whole app, usable outside components too.
@@ -53,14 +52,21 @@ export function fullDate(iso?: string): string {
   return iso ? new Date(iso).toLocaleString() : "";
 }
 
-// The page's ?tab=, so a reload or a shared link opens the same tab. Changing
-// tab drops the other query parameters, which belong to the tab left.
-export function useTabParam(fallback: string): [string, (tab: string) => void] {
-  const search = useSearch();
-  const [location, navigate] = useLocation();
-  const tab = new URLSearchParams(search).get("tab") ?? fallback;
-  return [tab, (t: string) => navigate(`${location}?tab=${encodeURIComponent(t)}`, { replace: true })];
-}
+// Every tab of a Worker or Service page is its own URL, as on Cloudflare:
+// /workers/<name> is the overview, /workers/<name>/<tab> the rest.
+export const workerTabs = ["overview", "metrics", "deployments", "builds", "editor", "logs", "domains", "variables", "runtime", "settings"] as const;
+export type WorkerTab = (typeof workerTabs)[number];
+export const workerPath = (name: string, tab: WorkerTab = "overview", query = "") =>
+  `/workers/${encodeURIComponent(name)}${tab === "overview" ? "" : `/${tab}`}${query ? `?${query}` : ""}`;
+
+export const serviceTabs = ["metrics", "logs", "resources", "output"] as const;
+export type ServiceTab = (typeof serviceTabs)[number];
+export const servicePath = (name: string, tab: ServiceTab = "metrics", query = "") =>
+  `/services/${encodeURIComponent(name)}${tab === "metrics" ? "" : `/${tab}`}${query ? `?${query}` : ""}`;
+
+// Before tabs were paths they were ?tab=, with "settings" for Variables and
+// Secrets and "lifecycle" for Settings. Old links and bookmarks still work.
+export const legacyWorkerTab: Record<string, WorkerTab> = { settings: "variables", lifecycle: "settings" };
 
 // A query parameter of the URL the page opened with.
 export const initialParam = (name: string) => new URLSearchParams(window.location.search).get(name);

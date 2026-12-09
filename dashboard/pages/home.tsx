@@ -13,7 +13,7 @@ import {
   PlugsConnectedIcon,
 } from "@phosphor-icons/react";
 import { api, type App, type Metrics, type Overview } from "../api";
-import { ago, useLoad } from "../lib";
+import { ago, useLoad, workerPath } from "../lib";
 import {
   change,
   formatMs,
@@ -537,7 +537,7 @@ function Activity({ o }: { o: Overview }) {
             {top.map(([app, t]) => (
               <li key={app}>
                 <Link
-                  href={`/workers/${app}?tab=metrics`}
+                  href={workerPath(app, "metrics")}
                   className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm hover:bg-kumo-tint"
                 >
                   <span className="truncate font-medium">{app}</span>
@@ -570,7 +570,7 @@ function Activity({ o }: { o: Overview }) {
             {o.recent_deployments.map((d) => (
               <li key={d.app + d.id}>
                 <Link
-                  href={`/workers/${d.app}?tab=deployments`}
+                  href={workerPath(d.app, "deployments")}
                   className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm hover:bg-kumo-tint"
                 >
                   <span className="min-w-0">
@@ -611,7 +611,7 @@ function Activity({ o }: { o: Overview }) {
             {o.recent_builds.map((b) => (
               <li key={b.id}>
                 <Link
-                  href={`/workers/${b.app}?tab=builds`}
+                  href={workerPath(b.app, "builds")}
                   className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm hover:bg-kumo-tint"
                 >
                   <span className="min-w-0">

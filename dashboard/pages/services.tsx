@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useSearch } from "wouter";
+import { Link, Redirect, useLocation, useSearch } from "wouter";
 import {
   Badge,
   Banner,
@@ -26,7 +26,7 @@ import {
   WarningIcon,
 } from "@phosphor-icons/react";
 import { api, type Candidates, type Exposure, type ServiceHost } from "../api";
-import { notifyError, toasts, useLoad, useTabParam } from "../lib";
+import { notifyError, servicePath, serviceTabs, toasts, useLoad, type ServiceTab } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { LogsTab } from "./worker-logs";
 import { MetricsTab } from "./worker-metrics";
@@ -555,11 +555,21 @@ function Candidates({
 }
 
 // ServicePage: one service's metrics and logs, from Caddy's access log.
-export function ServicePage({ name }: { name: string }) {
+export function ServicePage({ name, tab: path }: { name: string; tab?: string }) {
   const data = useLoad(api.services);
-  const [tab, setTab] = useTabParam("metrics");
+  const [, navigate] = useLocation();
+  const tab = (path ?? "metrics") as ServiceTab;
+  const setTab = (t: string) => navigate(servicePath(name, t as ServiceTab));
   const [editing, setEditing] = useState(false);
   const proc = useLoad(() => api.serviceProcess(name), [name]);
+  // An old ?tab= link, or a tab that doesn't exist: go to its path.
+  const query = new URLSearchParams(window.location.search);
+  const old = query.get("tab");
+  if (old !== null) {
+    query.delete("tab");
+    return <Redirect replace to={servicePath(name, serviceTabs.includes(old as ServiceTab) ? (old as ServiceTab) : "metrics", query.toString())} />;
+  }
+  if (!serviceTabs.includes(tab)) return <Redirect replace to={servicePath(name)} />;
   const p = proc.data;
   const s = data.data?.services.find((x) => x.name === name);
   if (data.error) return <Banner variant="error">{data.error.message}</Banner>;
