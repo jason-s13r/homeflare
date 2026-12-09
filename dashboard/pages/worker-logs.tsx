@@ -30,7 +30,7 @@ import {
   type LogFilter,
   type TraceSpan,
 } from "../api";
-import { notifyError } from "../lib";
+import { initialParam, notifyError } from "../lib";
 import { Section } from "./worker";
 
 const outcomes = { all: "All outcomes", ok: "OK", exception: "Errors" };
@@ -58,11 +58,11 @@ export function LogsTab({
   apps?: string[];
   service?: string;
 }) {
-  const [worker, setWorker] = useState("all");
+  const [worker, setWorker] = useState(() => initialParam("worker") ?? "all");
   const name = service ? `@${service}` : (app?.name ?? "");
-  const [query, setQuery] = useState("");
-  const [search, setSearch] = useState("");
-  const [outcome, setOutcome] = useState("all");
+  const [query, setQuery] = useState(() => initialParam("q") ?? "");
+  const [search, setSearch] = useState(query);
+  const [outcome, setOutcome] = useState(() => initialParam("outcome") ?? "all");
   const [level, setLevel] = useState("all");
   const [live, setLive] = useState(false);
   const [events, setEvents] = useState<LogEvent[]>([]);

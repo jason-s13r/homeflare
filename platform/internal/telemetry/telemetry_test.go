@@ -284,6 +284,37 @@ func TestMetrics(t *testing.T) {
 	}
 }
 
+func TestMetricsTopPathsAndExceptions(t *testing.T) {
+	s, c := newTestService(t)
+	now := c.t.UnixMilli()
+	ev := func(url string, status int, exc string) Event {
+		e := Event{ID: randomHex(4), App: "a", Type: "fetch", Outcome: "ok", Timestamp: now - 10*time.Minute.Milliseconds(),
+			Request: &Request{Method: "GET", URL: url}, Response: &Response{Status: status}, DurationMs: 4}
+		if exc != "" {
+			e.Outcome = "exception"
+			e.Exceptions = []Exception{{Name: "TypeError", Message: exc + "\n    at line 2"}}
+		}
+		return e
+	}
+	s.store([]Event{
+		ev("https://a.example/api?x=1", 200, ""), ev("https://a.example/api?x=2", 500, "boom"),
+		ev("https://a.example/", 404, ""), ev("https://a.example/api", 500, "boom"),
+	})
+	m, err := s.Metrics("a", time.Hour, 10*time.Minute)
+	if err != nil || len(m.Paths) != 2 {
+		t.Fatalf("paths %+v %v", m.Paths, err)
+	}
+	if p := m.Paths[0]; p.Path != "/api" || p.Requests != 3 || p.Status5xx != 2 || p.Errors != 2 || p.P50Ms != 4 {
+		t.Fatalf("top path %+v", p)
+	}
+	if p := m.Paths[1]; p.Path != "/" || p.Status4xx != 1 {
+		t.Fatalf("second path %+v", p)
+	}
+	if len(m.Exceptions) != 1 || m.Exceptions[0].Count != 2 || m.Exceptions[0].Message != "boom" {
+		t.Fatalf("exceptions %+v", m.Exceptions)
+	}
+}
+
 func TestMetricsAndQueryAcrossApps(t *testing.T) {
 	s, c := newTestService(t)
 	now := c.t.UnixMilli()

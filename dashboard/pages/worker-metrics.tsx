@@ -1,14 +1,16 @@
 import { useState } from "react";
+import { Link } from "wouter";
 import {
   Banner,
   ChartLegend,
   LayerCard,
   Select,
+  Table,
   TimeseriesChart,
 } from "@cloudflare/kumo";
 import { ArrowDownRightIcon, ArrowUpRightIcon } from "@phosphor-icons/react";
 import { api, type App, type Metrics } from "../api";
-import { useLoad } from "../lib";
+import { ago, useLoad } from "../lib";
 import {
   change,
   echarts,
@@ -135,6 +137,8 @@ export function Tiles({ m, service }: { m: Metrics; service?: boolean }) {
 export function ChartCard(props: {
   title: string;
   legend?: React.ReactNode;
+  /** No padding, for a table that runs to the card's edges. */
+  flush?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -142,7 +146,7 @@ export function ChartCard(props: {
       <LayerCard.Secondary>
         <div className="font-medium">{props.title}</div>
       </LayerCard.Secondary>
-      <LayerCard.Primary className="p-3 md:p-4">
+      <LayerCard.Primary className={props.flush ? "p-0" : "p-3 md:p-4"}>
         {props.legend && (
           <div className="mb-2 flex flex-wrap gap-x-5 gap-y-1">
             {props.legend}
@@ -286,7 +290,106 @@ export function MetricsTab({
           />
         </ChartCard>
       )}
+      {m && (
+        <TopTables
+          m={m}
+          multi={!app && !service}
+          logs={(q, worker, errors) => {
+            const p = new URLSearchParams({ q });
+            if (errors) p.set("outcome", "exception");
+            if (service) return `/services/${service}?tab=logs&${p}`;
+            if (app) return `/workers/${app.name}?tab=logs&${p}`;
+            p.set("worker", worker);
+            return `/logs?${p}`;
+          }}
+        />
+      )}
       {m && children?.(m, range)}
     </>
+  );
+}
+
+// The busiest paths and the most frequent exceptions, each linking to the
+// matching logs.
+function TopTables({
+  m,
+  multi,
+  logs,
+}: {
+  m: Metrics;
+  multi: boolean;
+  logs: (q: string, worker: string, errors?: boolean) => string;
+}) {
+  const paths = m.paths ?? [];
+  const exceptions = m.exceptions ?? [];
+  const link = "font-mono text-sm text-kumo-link hover:underline";
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <ChartCard title="Top paths" flush>
+        {paths.length === 0 ? (
+          <p className="p-4 text-sm text-kumo-subtle">No requests in this range.</p>
+        ) : (
+          <Table>
+            <Table.Header>
+              <Table.Row>
+                <Table.Head>Path</Table.Head>
+                <Table.Head className="text-right">Requests</Table.Head>
+                <Table.Head className="text-right">4xx</Table.Head>
+                <Table.Head className="text-right">5xx</Table.Head>
+                <Table.Head className="text-right">Median</Table.Head>
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
+              {paths.map((p) => (
+                <Table.Row key={p.app + p.path}>
+                  <Table.Cell className="max-w-72">
+                    {p.path === "(other)" ? (
+                      <span className="text-sm text-kumo-subtle">Other paths</span>
+                    ) : (
+                      <Link href={logs(p.path, p.app)} className={`${link} block truncate`} title={p.path}>
+                        {p.path}
+                      </Link>
+                    )}
+                    {multi && <div className="text-xs text-kumo-subtle">{p.app}</div>}
+                  </Table.Cell>
+                  <Table.Cell className="text-right tabular-nums">{p.requests.toLocaleString()}</Table.Cell>
+                  <Table.Cell className="text-right tabular-nums">{p.status_4xx.toLocaleString()}</Table.Cell>
+                  <Table.Cell className={`text-right tabular-nums ${p.status_5xx ? "text-kumo-danger" : ""}`}>
+                    {p.status_5xx.toLocaleString()}
+                  </Table.Cell>
+                  <Table.Cell className="whitespace-nowrap text-right tabular-nums">{formatMs(p.p50_ms)}</Table.Cell>
+                </Table.Row>
+              ))}
+            </Table.Body>
+          </Table>
+        )}
+      </ChartCard>
+      <ChartCard title="Top exceptions" flush>
+        {exceptions.length === 0 ? (
+          <p className="p-4 text-sm text-kumo-subtle">No exceptions in this range.</p>
+        ) : (
+          <ul className="divide-y divide-kumo-line">
+            {exceptions.map((e) => (
+              <li key={e.app + e.name + e.message} className="flex items-start justify-between gap-3 px-4 py-2.5">
+                <div className="min-w-0">
+                  {e.name === "(other)" ? (
+                    <span className="text-sm text-kumo-subtle">Other exceptions</span>
+                  ) : (
+                    <Link href={logs(e.message || e.name, e.app, true)} className={link}>
+                      {e.name}
+                    </Link>
+                  )}
+                  {e.message && <div className="break-words text-sm text-kumo-default">{e.message}</div>}
+                  <div className="text-xs text-kumo-subtle">
+                    {multi && `${e.app} · `}last {ago(new Date(e.last_seen).toISOString())}
+                  </div>
+                </div>
+                <span className="shrink-0 tabular-nums text-kumo-danger">×{e.count.toLocaleString()}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </ChartCard>
+    </div>
   );
 }

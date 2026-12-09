@@ -440,6 +440,26 @@ export type Metrics = {
   totals: MetricTotals;
   previous: MetricTotals;
   apps?: Record<string, MetricTotals>;
+  /** The busiest request paths in the range, busiest first. */
+  paths?: MetricPath[];
+  /** The most frequent exceptions in the range. */
+  exceptions?: MetricException[];
+};
+export type MetricPath = {
+  app: string;
+  path: string;
+  requests: number;
+  status_4xx: number;
+  status_5xx: number;
+  errors: number;
+  p50_ms: number;
+};
+export type MetricException = {
+  app: string;
+  name: string;
+  message: string;
+  count: number;
+  last_seen: number;
 };
 
 export type PermissionGroup = { id: string; name: string; scopes: string[] };

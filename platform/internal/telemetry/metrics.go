@@ -1,9 +1,11 @@
 package telemetry
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -42,6 +44,58 @@ type Metrics struct {
 	Previous Totals `json:"previous"`
 	// Apps breaks Totals down by app, when several are counted.
 	Apps map[string]Totals `json:"apps,omitempty"`
+	// Paths are the busiest request paths in the range, busiest first.
+	Paths []PathStat `json:"paths"`
+	// Exceptions are the most frequent exceptions in the range.
+	Exceptions []ExceptionStat `json:"exceptions"`
+}
+
+// PathStat is one request path's traffic in a range.
+type PathStat struct {
+	App       string  `json:"app"`
+	Path      string  `json:"path"`
+	Requests  int     `json:"requests"`
+	Status4xx int     `json:"status_4xx"`
+	Status5xx int     `json:"status_5xx"`
+	Errors    int     `json:"errors"`
+	P50Ms     float64 `json:"p50_ms"`
+	durs      []float64
+}
+
+// ExceptionStat is one exception, by name and first message line, in a range.
+type ExceptionStat struct {
+	App      string `json:"app"`
+	Name     string `json:"name"`
+	Message  string `json:"message"`
+	Count    int    `json:"count"`
+	LastSeen int64  `json:"last_seen"` // unix milliseconds
+}
+
+const (
+	topN = 10
+	// maxDistinct bounds the paths and exceptions tracked per range, so a
+	// Worker with unbounded paths (ids in URLs) can't exhaust memory; the
+	// rest are counted under "(other)".
+	maxDistinct = 2000
+)
+
+// requestPath is the path of an event's URL, without its query.
+func requestPath(raw string) string {
+	if u, err := url.Parse(raw); err == nil && u.Path != "" {
+		return u.Path
+	}
+	if p, _, _ := strings.Cut(raw, "?"); p != "" {
+		return p
+	}
+	return "/"
+}
+
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(s, "\n")
+	if len(s) > 200 {
+		s = s[:200] + "…"
+	}
+	return s
 }
 
 // Metrics counts app's events from now-span to now in buckets of step.
@@ -65,6 +119,8 @@ func (s *Service) MetricsAll(apps []string, span, step time.Duration) (Metrics, 
 	}
 	perApp := map[string]*Totals{}
 	perDurs := map[string][]float64{}
+	paths := map[[2]string]*PathStat{}
+	excs := map[[3]string]*ExceptionStat{}
 	visit := func(ev Event) {
 		if ev.Timestamp < since {
 			addTotals(&m.Previous, ev)
@@ -88,6 +144,45 @@ func (s *Service) MetricsAll(apps []string, span, step time.Duration) (Metrics, 
 		}
 		if ev.Outcome == "exception" {
 			b.Errors++
+		}
+		for _, x := range ev.Exceptions {
+			k := [3]string{ev.App, x.Name, firstLine(x.Message)}
+			if excs[k] == nil {
+				if len(excs) >= maxDistinct {
+					k = [3]string{ev.App, "(other)", ""}
+				}
+				if excs[k] == nil {
+					excs[k] = &ExceptionStat{App: k[0], Name: k[1], Message: k[2]}
+				}
+			}
+			e := excs[k]
+			e.Count++
+			e.LastSeen = max(e.LastSeen, ev.Timestamp)
+		}
+		if ev.Type == "fetch" && ev.Request != nil {
+			k := [2]string{ev.App, requestPath(ev.Request.URL)}
+			if paths[k] == nil {
+				if len(paths) >= maxDistinct {
+					k = [2]string{ev.App, "(other)"}
+				}
+				if paths[k] == nil {
+					paths[k] = &PathStat{App: k[0], Path: k[1]}
+				}
+			}
+			p := paths[k]
+			p.Requests++
+			p.durs = append(p.durs, ev.DurationMs)
+			if ev.Outcome == "exception" {
+				p.Errors++
+			}
+			if ev.Response != nil {
+				switch st := ev.Response.Status; {
+				case st >= 500:
+					p.Status5xx++
+				case st >= 400:
+					p.Status4xx++
+				}
+			}
 		}
 		switch ev.Type {
 		case "fetch":
@@ -127,8 +222,43 @@ func (s *Service) MetricsAll(apps []string, span, step time.Duration) (Metrics, 
 		m.Buckets[i].P50Ms, m.Buckets[i].P99Ms = quantile(durs[i], 0.5), quantile(durs[i], 0.99)
 	}
 	m.Totals.P50Ms, m.Totals.P99Ms = quantile(all, 0.5), quantile(all, 0.99)
+	m.Paths = topPaths(paths)
+	m.Exceptions = topExceptions(excs)
 	m.Previous.P50Ms, m.Previous.P99Ms = quantile(prev, 0.5), quantile(prev, 0.99)
 	return m, err
+}
+
+func topPaths(in map[[2]string]*PathStat) []PathStat {
+	out := make([]PathStat, 0, len(in))
+	for _, p := range in {
+		out = append(out, *p)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Requests != out[j].Requests {
+			return out[i].Requests > out[j].Requests
+		}
+		return out[i].App+out[i].Path < out[j].App+out[j].Path
+	})
+	out = out[:min(len(out), topN)]
+	for i := range out {
+		out[i].P50Ms = quantile(out[i].durs, 0.5)
+		out[i].durs = nil
+	}
+	return out
+}
+
+func topExceptions(in map[[3]string]*ExceptionStat) []ExceptionStat {
+	out := make([]ExceptionStat, 0, len(in))
+	for _, e := range in {
+		out = append(out, *e)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].LastSeen > out[j].LastSeen
+	})
+	return out[:min(len(out), topN)]
 }
 
 func addTotals(t *Totals, ev Event) {
