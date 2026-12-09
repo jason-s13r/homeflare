@@ -98,7 +98,7 @@ export function WorkerPage({ name, tab: path }: { name: string; tab?: string }) 
             )}
             {tab === "logs" && <LogsTab app={app} />}
             {tab === "domains" && <DomainsTab app={app} onChange={reload} />}
-            {tab === "runtime" && <RuntimeTab app={app} />}
+            {tab === "runtime" && <RuntimeTab app={app} onChange={reload} />}
             {tab === "settings" && (
               <>
                 <SecretsTab app={app} onChange={reload} />

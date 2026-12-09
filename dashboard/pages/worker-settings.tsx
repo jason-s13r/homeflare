@@ -8,8 +8,8 @@ import { Section } from "./worker";
 
 type Action = "start" | "stop" | "restart" | "archive" | "unarchive";
 
-// The Worker's lifecycle: restart, stop and start, archive, delete.
-export function SettingsTab({ app, onChange }: { app: App; onChange: () => void }) {
+// Runs a lifecycle action, with a toast and a reload when it's done.
+function useAction(app: App, onChange: () => void) {
   const [busy, setBusy] = useState<Action>();
   const run = async (action: Action, done: string) => {
     setBusy(action);
@@ -23,7 +23,57 @@ export function SettingsTab({ app, onChange }: { app: App; onChange: () => void 
       setBusy(undefined);
     }
   };
+  return { busy, run };
+}
 
+// Start, stop and restart, on the Runtime tab. An archived Worker has no
+// runtime to control: Settings brings it back.
+export function PowerSection({ app, onChange }: { app: App; onChange: () => void }) {
+  const { busy, run } = useAction(app, onChange);
+  if (app.archived) return null;
+  return (
+    <Section title="Process" description={app.stopped ? "Stopped: it stays stopped across restarts and deploys until you start it." : "The Worker's celld runtime on this node."}>
+      <div className="divide-y divide-kumo-line">
+        {app.stopped ? (
+          <Row
+            title="Start"
+            text="Starts the current deployment and keeps it running at boot."
+            button={
+              <Button variant="primary" icon={PlayIcon} loading={busy === "start"} disabled={!app.current} onClick={() => run("start", `${app.name} started`)}>
+                Start
+              </Button>
+            }
+          />
+        ) : (
+          <>
+            <Row
+              title="Restart"
+              text="A fresh runtime process. Durable Objects and storage carry on; in-flight requests and WebSockets drop."
+              button={
+                <Button icon={ArrowClockwiseIcon} loading={busy === "restart"} onClick={() => run("restart", `${app.name} restarted`)}>
+                  Restart
+                </Button>
+              }
+            />
+            <Row
+              title="Stop"
+              text="Stops serving requests, cron triggers and alarms, and doesn't start at boot. Deploys still record new versions."
+              button={
+                <Button icon={StopIcon} loading={busy === "stop"} onClick={() => run("stop", `${app.name} stopped`)}>
+                  Stop
+                </Button>
+              }
+            />
+          </>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+// Archive and delete, on the Settings tab.
+export function SettingsTab({ app, onChange }: { app: App; onChange: () => void }) {
+  const { busy, run } = useAction(app, onChange);
   return (
     <>
       {app.archived ? (
@@ -36,51 +86,15 @@ export function SettingsTab({ app, onChange }: { app: App; onChange: () => void 
           </div>
         </Section>
       ) : (
-        <Section title="Runtime" description={app.stopped ? "Stopped: it stays stopped across restarts and deploys until you start it." : "The Worker's celld runtime on this node."}>
-          <div className="divide-y divide-kumo-line">
-            {app.stopped ? (
-              <Row
-                title="Start"
-                text="Starts the current deployment and keeps it running at boot."
-                button={
-                  <Button variant="primary" icon={PlayIcon} loading={busy === "start"} disabled={!app.current} onClick={() => run("start", `${app.name} started`)}>
-                    Start
-                  </Button>
-                }
-              />
-            ) : (
-              <>
-                <Row
-                  title="Restart"
-                  text="A fresh runtime process. Durable Objects and storage carry on; in-flight requests and WebSockets drop."
-                  button={
-                    <Button icon={ArrowClockwiseIcon} loading={busy === "restart"} onClick={() => run("restart", `${app.name} restarted`)}>
-                      Restart
-                    </Button>
-                  }
-                />
-                <Row
-                  title="Stop"
-                  text="Stops serving requests, cron triggers and alarms, and doesn't start at boot. Deploys still record new versions."
-                  button={
-                    <Button icon={StopIcon} loading={busy === "stop"} onClick={() => run("stop", `${app.name} stopped`)}>
-                      Stop
-                    </Button>
-                  }
-                />
-              </>
-            )}
-            <Row
-              title="Archive"
-              text="Removes the runtime unit and takes the domains offline, keeping all data, deployments and settings. Builds and deploys pause until you unarchive it."
-              button={
-                <Button icon={ArchiveIcon} loading={busy === "archive"} onClick={() => run("archive", `${app.name} archived`)}>
-                  Archive
-                </Button>
-              }
-            />
-          </div>
-        </Section>
+        <Section
+          title="Archive"
+          description="Removes the runtime unit and takes the domains offline, keeping all data, deployments and settings. Builds and deploys pause until you unarchive it."
+          actions={
+            <Button icon={ArchiveIcon} loading={busy === "archive"} onClick={() => run("archive", `${app.name} archived`)}>
+              Archive
+            </Button>
+          }
+        />
       )}
       <Section title="Delete" description="Removes the Worker from Homeflare.">
         <div className="p-4">

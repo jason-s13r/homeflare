@@ -11,6 +11,7 @@ import { api, type App, type RuntimeNode } from "../api";
 import { useLoad } from "../lib";
 import { bytes } from "./r2";
 import { OutputPanel, ResourcesPanel } from "../components/process-views";
+import { PowerSection } from "./worker-settings";
 
 function Verdict({ v }: { v: string }) {
   switch (v) {
@@ -87,7 +88,7 @@ function NodeRow({ n }: { n: RuntimeNode }) {
   );
 }
 
-export function RuntimeTab({ app }: { app: App }) {
+export function RuntimeTab({ app, onChange }: { app: App; onChange: () => void }) {
   const {
     data: rt,
     error,
@@ -105,6 +106,7 @@ export function RuntimeTab({ app }: { app: App }) {
   const nodes = showExpired ? all : all.filter((n) => !expired.includes(n));
   return (
     <>
+      <PowerSection app={app} onChange={() => { onChange(); reload(); }} />
       <Card
         title="Fleet"
         description="This Worker runs as its own celld fleet."
