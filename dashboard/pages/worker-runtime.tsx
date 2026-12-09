@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "wouter";
 import { Badge, Banner, LayerCard, Loader, Table } from "@cloudflare/kumo";
 import {
@@ -93,9 +94,15 @@ export function RuntimeTab({ app }: { app: App }) {
     loading,
     reload,
   } = useLoad(() => api.runtimeInfo(app.name), [app.name]);
+  const [showExpired, setShowExpired] = useState(false);
   if (error) return <Banner variant="error">{error.message}</Banner>;
   if (!rt) return <Loader />;
-  const nodes = rt.nodes ?? [];
+  // celld keeps a record for every node that ever ran (a tombstone once its
+  // lease runs out) and retires them itself, so expired ones are history,
+  // not problems: they're hidden unless asked for.
+  const all = rt.nodes ?? [];
+  const expired = all.filter((n) => !n.live && n.verdict === "skip");
+  const nodes = showExpired ? all : all.filter((n) => !expired.includes(n));
   return (
     <>
       <Card
@@ -170,6 +177,19 @@ export function RuntimeTab({ app }: { app: App }) {
                 ))}
               </Table.Body>
             </Table>
+          </div>
+        )}
+        {expired.length > 0 && (
+          <div className="border-t border-kumo-line px-4 py-2 text-sm text-kumo-subtle">
+            {showExpired ? "Showing" : "Hiding"} {expired.length} expired lease
+            {expired.length === 1 ? "" : "s"} from past restarts; celld retires them on its own.{" "}
+            <button
+              type="button"
+              onClick={() => setShowExpired(!showExpired)}
+              className="text-kumo-link hover:underline"
+            >
+              {showExpired ? "Hide" : "Show"}
+            </button>
           </div>
         )}
       </Card>

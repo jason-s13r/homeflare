@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -630,4 +632,24 @@ func clone(st State) State {
 		panic(err)
 	}
 	return out
+}
+
+// BuildTokenPrefix names the short-lived tokens git builds deploy with.
+const BuildTokenPrefix = "Build "
+
+// PruneExpired drops what can no longer be used: Dashboard sessions past
+// their expiry, and build tokens past theirs (a build removes its own token
+// when it ends; these are left over from a crash). People's own API tokens
+// stay, expired or not: they're theirs to see and revoke. It reports how
+// many of each it removed.
+func (st *State) PruneExpired(now time.Time) (sessions, tokens int) {
+	n := len(st.Sessions)
+	st.Sessions = slices.DeleteFunc(st.Sessions, func(s Session) bool { return !now.Before(s.ExpiresOn) })
+	sessions = n - len(st.Sessions)
+	n = len(st.Tokens)
+	st.Tokens = slices.DeleteFunc(st.Tokens, func(t Token) bool {
+		return strings.HasPrefix(t.Name, BuildTokenPrefix) && t.ExpiresOn != nil && now.After(*t.ExpiresOn)
+	})
+	tokens = n - len(st.Tokens)
+	return sessions, tokens
 }

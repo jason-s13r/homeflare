@@ -487,7 +487,7 @@ func (s *Service) createToken(b store.Build, g store.GitConfig) (secret, id stri
 			groups = append(groups, store.PermissionRef{ID: gid})
 		}
 		st.Tokens = append(st.Tokens, store.Token{
-			ID: id, UserID: user, Name: "Build " + b.ID + " (" + b.App + ")", Hash: auth.Hash(secret), Status: "active",
+			ID: id, UserID: user, Name: store.BuildTokenPrefix + b.ID + " (" + b.App + ")", Hash: auth.Hash(secret), Status: "active",
 			IssuedOn: now, ModifiedOn: now, ExpiresOn: &exp,
 			Policies: []store.Policy{{
 				ID: auth.NewID(), Effect: "allow", PermissionGroups: groups,

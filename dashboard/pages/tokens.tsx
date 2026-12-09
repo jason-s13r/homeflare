@@ -7,12 +7,18 @@ import { PageHeader } from "../components/page-header";
 
 export function TokensPage() {
   const { data, error, loading, reload } = useLoad(api.tokens);
+  const expired = (data ?? []).filter((t) => t.status === "expired");
   return (
     <>
       <PageHeader
         title="API Tokens"
         description="Bearer tokens for Wrangler, CI and scripts. Set CLOUDFLARE_API_TOKEN to one, and CLOUDFLARE_API_BASE_URL to this Homeflare's API."
-        actions={<CreateToken onDone={reload} />}
+        actions={
+          <>
+            {expired.length > 0 && <RemoveExpired tokens={expired} onDone={reload} />}
+            <CreateToken onDone={reload} />
+          </>
+        }
       />
       {error && <Banner variant="error">{error.message}</Banner>}
       {loading && !data && <Loader />}
@@ -69,12 +75,31 @@ function TokenRow({ token, onChange }: { token: Token; onChange: () => void }) {
         <span title={fullDate(token.expires_on)}>{token.expires_on ? new Date(token.expires_on).toLocaleDateString() : "Never"}</span>
       </Table.Cell>
       <Table.Cell>
-        <Badge variant={token.status === "active" ? "green" : "neutral"}>{token.status}</Badge>
+        <Badge variant={token.status === "active" ? "green" : token.status === "expired" ? "orange" : "neutral"}>{token.status}</Badge>
       </Table.Cell>
       <Table.Cell className="text-right">
         <RevokeToken token={token} onDone={onChange} />
       </Table.Cell>
     </Table.Row>
+  );
+}
+
+// Expired tokens can't be used again; this clears them out in one go.
+function RemoveExpired({ tokens, onDone }: { tokens: Token[]; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const remove = async () => {
+    setBusy(true);
+    const results = await Promise.allSettled(tokens.map((t) => api.deleteToken(t.id)));
+    const failed = results.filter((r) => r.status === "rejected").length;
+    if (failed) notifyError(new Error(`${failed} of ${tokens.length} couldn't be removed`), "Couldn't remove every expired token");
+    else toasts.add({ title: `Removed ${tokens.length} expired token${tokens.length === 1 ? "" : "s"}`, variant: "success" });
+    setBusy(false);
+    onDone();
+  };
+  return (
+    <Button loading={busy} onClick={remove}>
+      Remove {tokens.length} expired
+    </Button>
   );
 }
 

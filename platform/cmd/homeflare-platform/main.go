@@ -215,6 +215,7 @@ func run(log *slog.Logger) error {
 		}
 	}
 
+	go pruneExpired(ctx, st, log)
 	go tel.Run(ctx)
 	if ln, err := net.Listen("tcp", cfg.AccessLogListen); err != nil {
 		log.Warn("can't receive Caddy's access log: requests won't show in Worker logs", "addr", cfg.AccessLogListen, "err", err)
@@ -608,4 +609,36 @@ func atoiDefault(s string, def int) int {
 		return n
 	}
 	return def
+}
+
+// pruneExpired removes expired sessions and leftover build tokens from the
+// state file, at start and then hourly, so they don't pile up.
+func pruneExpired(ctx context.Context, st *store.Store, log *slog.Logger) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		due := false
+		now := time.Now()
+		st.View(func(s store.State) { // a copy: counting changes nothing
+			sessions, tokens := s.PruneExpired(now)
+			due = sessions+tokens > 0
+		})
+		if due {
+			var sessions, tokens int
+			err := st.Update(func(s *store.State) error {
+				sessions, tokens = s.PruneExpired(now)
+				return nil
+			})
+			if err != nil {
+				log.Warn("prune expired sessions and build tokens", "err", err)
+			} else {
+				log.Info("pruned expired state", "sessions", sessions, "build_tokens", tokens)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
