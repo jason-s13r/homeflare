@@ -10,15 +10,19 @@ import {
   DatabaseIcon,
   FilmStripIcon,
   GlobeHemisphereWestIcon,
+  HardDrivesIcon,
   HouseIcon,
+  CpuIcon,
   KeyIcon,
   LockKeyIcon,
   PackageIcon,
   StackIcon,
   TagIcon,
 } from "@phosphor-icons/react";
-import type { App } from "../api";
-import { ago, short, workerPath } from "../lib";
+import { api, type App, type RuntimeInfo } from "../api";
+import { ago, short, useLoad, workerPath } from "../lib";
+import { bytes } from "../pages/r2";
+import { Canvas } from "./canvas";
 
 export const bindingKinds: Record<string, { label: string; icon: React.ElementType; href?: (target: string) => string }> = {
   d1: { label: "D1 database", icon: DatabaseIcon, href: () => "/d1" },
@@ -38,10 +42,13 @@ const HEADER_Y = "top-[1.375rem]";
 /**
  * A Worker at a glance, as Cloudflare's Overview draws it: what reaches it
  * (domains, cron triggers, queues) on the left, the Worker in the middle,
- * what it reaches (its bindings) on the right, joined by lines. On a phone
- * the three columns stack, joined by short downward lines.
+ * what it reaches (its bindings) on the right, joined by lines. Below the
+ * Worker, the Homeflare side: the celld fleet it runs as, and the storage
+ * that fleet keeps its data in. Always the same layout, on a pannable,
+ * zoomable canvas, so a phone shows it the way a desktop does.
  */
 export function WorkerDiagram({ app }: { app: App }) {
+  const rt = useLoad(() => api.runtimeInfo(app.name), [app.name]);
   const domains = [
     ...(app.default_domain ? [{ key: "default", name: app.url.replace(/^https:\/\//, ""), public: false }] : []),
     ...app.domains.map((d) => ({ key: d.id, name: d.name, public: d.exposure === "public" })),
@@ -94,22 +101,26 @@ export function WorkerDiagram({ app }: { app: App }) {
   for (const b of app.bindings) groups.set(b.type, [...(groups.get(b.type) ?? []), b]);
 
   return (
-    <div className="rounded-lg bg-kumo-tint/40 p-4 ring ring-kumo-line md:p-6">
-      <div className="grid items-start gap-y-0 lg:grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)_2.5rem_minmax(0,1fr)]">
+    <Canvas label={`${app.name}: what reaches it, what it reaches, and where it runs`}>
+      <div className="grid grid-cols-[17rem_2.5rem_19rem_2.5rem_19rem] items-start gap-y-0">
         {/* What reaches the Worker, each joined to one rail. */}
         <div className="flex flex-col gap-3">
           {inputs.map((n, i) => (
             <div key={n.key} className="relative">
               {n.node}
-              <span aria-hidden className={`absolute left-full hidden w-5 border-t border-kumo-line lg:block ${HEADER_Y}`} />
+              <span aria-hidden className={`absolute left-full w-5 border-t border-kumo-line ${HEADER_Y}`} />
               {i < inputs.length - 1 && (
-                <span aria-hidden className={`absolute left-[calc(100%+1.25rem)] hidden h-[calc(100%+0.75rem)] border-l border-kumo-line lg:block ${HEADER_Y}`} />
+                <span aria-hidden className={`absolute left-[calc(100%+1.25rem)] h-[calc(100%+0.75rem)] border-l border-kumo-line ${HEADER_Y}`} />
               )}
             </div>
           ))}
         </div>
         <Arrow />
-        <WorkerNode app={app} />
+        {/* The Worker, with a line down to the fleet it runs as (row 2). */}
+        <div className="flex flex-col self-stretch">
+          <WorkerNode app={app} />
+          <Down />
+        </div>
         <Arrow />
         <Node title="Bindings" count={app.bindings.length} href={workerPath(app.name, "settings")}>
           {[...groups].map(([type, list]) => {
@@ -138,19 +149,32 @@ export function WorkerDiagram({ app }: { app: App }) {
             );
           })}
         </Node>
+        <div />
+        <div />
+        <FleetNode app={app} rt={rt.data} error={rt.error} />
+        <Arrow dashed />
+        <StorageNode app={app} rt={rt.data} />
       </div>
+    </Canvas>
+  );
+}
+
+// A line across to the next column, with an arrowhead.
+function Arrow({ dashed }: { dashed?: boolean }) {
+  return (
+    <div aria-hidden className="relative self-stretch">
+      <span className={`absolute inset-x-0 border-t border-kumo-line ${dashed ? "border-dashed" : ""} ${HEADER_Y}`} />
+      <span className={`absolute right-0 -translate-y-1/2 border-y-[4px] border-l-[6px] border-y-transparent border-l-kumo-subtle ${HEADER_Y}`} />
     </div>
   );
 }
 
-// A line with an arrowhead: across between columns, down between stacked ones.
-function Arrow() {
+// A line down to the box below, with an arrowhead.
+function Down() {
   return (
-    <div aria-hidden className="relative h-6 lg:h-auto lg:self-stretch">
-      <span className="absolute left-1/2 top-0 h-full border-l border-kumo-line lg:hidden" />
-      <span className="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 text-[0.6rem] leading-none text-kumo-subtle lg:hidden">▼</span>
-      <span className={`absolute inset-x-0 hidden border-t border-kumo-line lg:block ${HEADER_Y}`} />
-      <span className={`absolute right-0 hidden -translate-y-1/2 text-[0.6rem] leading-none text-kumo-subtle lg:block ${HEADER_Y}`}>▶</span>
+    <div aria-hidden className="relative min-h-8 flex-1">
+      <span className="absolute left-1/2 top-0 h-full border-l border-kumo-line" />
+      <span className="absolute bottom-0 left-1/2 -translate-x-1/2 border-x-[4px] border-t-[6px] border-x-transparent border-t-kumo-subtle" />
     </div>
   );
 }
@@ -215,7 +239,7 @@ function WorkerNode({ app }: { app: App }) {
     </div>
   );
   return (
-    <div className="overflow-hidden rounded-lg bg-kumo-base shadow-sm ring ring-kumo-line">
+    <div data-focus className="overflow-hidden rounded-lg bg-kumo-base shadow-sm ring ring-kumo-line">
       <div className="flex h-11 items-center gap-2 border-b border-kumo-line px-3 font-medium">
         <CodeIcon className="shrink-0" />
         <span className="truncate">{app.name}</span>
@@ -242,6 +266,87 @@ function WorkerNode({ app }: { app: App }) {
             <Link href={workerPath(app.name, "runtime")} className="text-kumo-link hover:underline">Runtime</Link>
           </span>,
         )}
+      </div>
+    </div>
+  );
+}
+
+// The celld fleet the Worker runs as: its nodes, and its cells (Durable
+// Objects, D1 databases and KV namespaces each live in one) drawn as a grid
+// of squares, filled while held in memory. From celld diagnose, so it loads
+// a moment after the rest. Beside it, the storage the fleet keeps its data in.
+function FleetNode({ app, rt, error }: { app: App; rt?: RuntimeInfo; error?: Error }) {
+  const live = (rt?.nodes ?? []).filter((n) => n.live);
+  const sum = (k: string) => live.reduce((a, n) => a + (Number(n.stats?.[k]) || 0), 0);
+  const owned = sum("owned_cells");
+  const resident = sum("resident_cells");
+  const rss = sum("rss_bytes");
+  const instances = (rt?.durable_objects ?? []).reduce((a, d) => a + d.instances, 0);
+  const shown = Math.min(owned, 120);
+  return (
+    <div className="relative">
+      <div className="overflow-hidden rounded-lg bg-kumo-base shadow-xs ring ring-kumo-line">
+        <Link href={workerPath(app.name, "runtime")} className="flex h-11 items-center gap-2 border-b border-kumo-line px-3 font-medium hover:bg-kumo-tint">
+          <CpuIcon className="shrink-0" />
+          celld fleet
+          <Badge variant={live.length ? "neutral" : "outline"}>{rt ? `${live.length} node${live.length === 1 ? "" : "s"}` : "…"}</Badge>
+        </Link>
+        <div className="px-3 py-2 text-sm">
+          {error && <p className="text-kumo-danger">{error.message}</p>}
+          {!rt && !error && <p className="text-kumo-subtle">Asking celld…</p>}
+          {rt && (
+            <>
+              <div className="flex justify-between py-0.5">
+                <span className="text-kumo-subtle">Cells</span>
+                <span className="tabular-nums">
+                  {resident} in memory of {owned}
+                </span>
+              </div>
+              {shown > 0 && (
+                <div className="my-1.5 flex flex-wrap gap-[3px]" title={`${resident} of ${owned} cells in memory`}>
+                  {Array.from({ length: shown }, (_, i) => (
+                    <span key={i} className={`size-2.5 rounded-[2px] ${i < resident ? "bg-(--hf-accent)" : "bg-kumo-tint ring ring-kumo-line"}`} />
+                  ))}
+                  {owned > shown && <span className="text-xs text-kumo-subtle">+{owned - shown}</span>}
+                </div>
+              )}
+              <div className="flex justify-between py-0.5">
+                <span className="text-kumo-subtle">Durable Objects</span>
+                <Link href="/durable-objects" className="tabular-nums text-kumo-link hover:underline">
+                  {instances.toLocaleString()}
+                </Link>
+              </div>
+              <div className="flex justify-between py-0.5">
+                <span className="text-kumo-subtle">Memory</span>
+                <span className="tabular-nums">{rss ? bytes(rss) : "—"}</span>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// The bucket (or folder of one) the fleet keeps its data in.
+function StorageNode({ app, rt }: { app: App; rt?: RuntimeInfo }) {
+  return (
+    <div>
+      <div className="overflow-hidden rounded-lg bg-kumo-base shadow-xs ring ring-kumo-line">
+        <Link href={`/storage?app=${encodeURIComponent(app.name)}`} className="flex h-11 items-center gap-2 border-b border-kumo-line px-3 font-medium hover:bg-kumo-tint">
+          <HardDrivesIcon className="shrink-0" />
+          Fleet storage
+        </Link>
+        <div className="px-3 py-2 text-sm">
+          {rt ? (
+            <>
+              <code className="block truncate font-mono text-xs" title={rt.bucket}>{rt.bucket}</code>
+              <span className="text-xs text-kumo-subtle">{rt.bucket_scope}</span>
+            </>
+          ) : (
+            <span className="text-kumo-subtle">…</span>
+          )}
+        </div>
       </div>
     </div>
   );
