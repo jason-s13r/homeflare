@@ -154,8 +154,33 @@ else
 fi
 # The platform's image builds FROM localhost/homeflare-runtime:latest.
 image "$core_mode" RUNTIME_IMAGE runtime --build-arg "CELLD_IMAGE=$celld_image" "$DEPLOY_DIR/runtime"
+changelog_args=()
+if [ "$core_mode" = build ]; then
+  # The About page's changelog, with what this checkout would release on top:
+  # dispat preview's entry, headed by the version built. A file in the build
+  # context, ignored by git and removed after the build: never committed.
+  preview_file="$REPO_DIR/.changelog-preview.md"
+  if ! command -v dispat >/dev/null; then
+    warn "dispat isn't installed: the About page's changelog stops at the last release"
+  elif notes="$(cd "$REPO_DIR" && dispat preview -p homeflare --quiet-parser 2>/dev/null)" && [ -n "$notes" ]; then
+    {
+      head -n 1 "$REPO_DIR/CHANGELOG.md"
+      echo
+      # "## v0.8.0 (stable)" -> "## v0.8.0 (unreleased, 0.7.0-6-gabc1234)"
+      printf '%s\n' "$notes" | sed -E "1s/^(## [^ ]+).*/\1 (unreleased, ${homeflare_version:-this checkout})/"
+      echo
+      tail -n +2 "$REPO_DIR/CHANGELOG.md"
+    } > "$preview_file"
+    trap 'rm -f "$preview_file"' EXIT
+    changelog_args=(--build-arg "CHANGELOG=.changelog-preview.md")
+    info "Changelog: the last release plus dispat preview's unreleased entry"
+  else
+    warn "dispat preview had nothing or failed: the About page's changelog stops at the last release"
+  fi
+fi
 image "$core_mode" PLATFORM_IMAGE platform -f "$REPO_DIR/platform/Containerfile" \
-  --build-arg "HOMEFLARE_VERSION=${homeflare_version:-}" "$REPO_DIR"
+  --build-arg "HOMEFLARE_VERSION=${homeflare_version:-}" "${changelog_args[@]}" "$REPO_DIR"
+rm -f "${preview_file:-}"
 image "$images_mode" CADDY_IMAGE caddy "$DEPLOY_DIR/caddy"
 in_use=("$RUNTIME_IMAGE" "$PLATFORM_IMAGE" "$CADDY_IMAGE")
 if [ "$(env_get HOMEFLARE_BUILDS)" != off ]; then

@@ -43,7 +43,9 @@ COPY --from=platform /out/homeflare-platform /usr/local/bin/homeflare-platform
 COPY --from=podman /out/podman-remote /usr/local/bin/podman-remote
 COPY --from=dashboard /src/dist /usr/share/homeflare/dashboard
 # Homeflare's changelog, which dispat writes on release, for the About page.
-COPY CHANGELOG.md /usr/share/homeflare/CHANGELOG.md
+# install.sh --build passes one with the unreleased entry (dispat preview).
+ARG CHANGELOG=CHANGELOG.md
+COPY ${CHANGELOG} /usr/share/homeflare/CHANGELOG.md
 ENV HOMEFLARE_DATA_DIR=/var/lib/homeflare \
     HOMEFLARE_QUADLET_DIR=/quadlet \
     HOMEFLARE_CELLD=/usr/local/bin/celld \
