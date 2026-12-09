@@ -17,10 +17,10 @@ type View = { x: number; y: number; s: number };
  * A pane that shows its content at one fixed layout, whatever the screen,
  * and lets you move around it: drag the background to pan, pinch or
  * Ctrl/⌘-scroll to zoom, or use the buttons. It starts fitted to the pane
- * and keeps refitting (as the pane or content changes size) until you move
- * it yourself. Pressing links and buttons inside works as usual.
+ * and keeps refitting (as the pane or content changes size) until you touch
+ * it: moving it, or opening a box in it. Pressing links and buttons inside works as usual.
  */
-export function Canvas({ children, label, maxHeight = 640 }: { children: ReactNode; label: string; maxHeight?: number }) {
+export function Canvas({ children, label }: { children: ReactNode; label: string }) {
   const pane = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ x: PAD, y: PAD, s: 1 });
@@ -29,37 +29,33 @@ export function Canvas({ children, label, maxHeight = 640 }: { children: ReactNo
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ view: View; x: number; y: number; dist?: number } | null>(null);
 
-  // The scale the view starts at: all of it if that's readable, else
-  // READABLE. The pane is as tall as the content at that scale, within limits.
+  // The pane keeps one height (CSS: min(70vh, 36rem)), whatever the content
+  // does; size.h is it. The view starts showing everything if that's
+  // readable, else at READABLE centred on the [data-focus] element, its top
+  // at the padding when it's taller than the pane.
   const byWidth = size.cw ? Math.min(1, (size.w - 2 * PAD) / size.cw) : 1;
-  const initial = Math.max(Math.min(byWidth, (maxHeight - 2 * PAD) / (size.ch || 1)), READABLE);
-  // +40 keeps the zoom buttons clear of the content at the bottom.
-  const height = Math.round(Math.max(240, Math.min(maxHeight, size.ch * initial + 2 * PAD + 40)));
 
   // all: the whole content, however small; else the starting view.
   const fit = useCallback(
     (all: boolean) => {
-      if (!size.w || !size.cw) return;
-      const whole = Math.max(MIN, Math.min(byWidth, (height - 2 * PAD) / size.ch));
-      const s = all ? whole : Math.max(whole, Math.min(initial, 1));
-      if (s <= whole + 0.001) {
-        setView({ s, x: (size.w - size.cw * s) / 2, y: (height - size.ch * s) / 2 });
-        return;
-      }
-      // Too big to show whole: centre the focus across, top at the padding.
-      const f = content.current?.querySelector<HTMLElement>("[data-focus]");
-      let fx = size.cw / 2;
-      if (f && content.current) {
-        const cr = content.current.getBoundingClientRect();
-        const r = f.getBoundingClientRect();
-        fx = (r.left - cr.left + r.width / 2) / view.s;
-      }
-      setView({ s, x: size.w / 2 - fx * s, y: PAD });
+      if (!size.w || !size.cw || !size.h) return;
+      const whole = Math.max(MIN, Math.min(byWidth, (size.h - 2 * PAD) / size.ch));
+      const s = all ? whole : Math.min(1, Math.max(whole, READABLE));
+      const x = s * size.cw <= size.w - 2 * PAD ? (size.w - size.cw * s) / 2 : size.w / 2 - focusX() * s;
+      const y = s * size.ch <= size.h - 2 * PAD ? (size.h - size.ch * s) / 2 : PAD;
+      setView({ s, x, y });
     },
-    // view.s only converts the focus's measured position; not a trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [size, height, byWidth, initial],
+    [size, byWidth],
   );
+  // The middle of the focus element across the content, unscaled.
+  const focusX = () => {
+    const f = content.current?.querySelector<HTMLElement>("[data-focus]");
+    if (!f || !content.current) return size.cw / 2;
+    const cr = content.current.getBoundingClientRect();
+    const r = f.getBoundingClientRect();
+    return (r.left - cr.left + r.width / 2) / view.s;
+  };
 
   const measure = useCallback(() => {
     const next = {
@@ -89,7 +85,7 @@ export function Canvas({ children, label, maxHeight = 640 }: { children: ReactNo
   };
   const zoomBy = (f: number) => {
     touched.current = true;
-    setView((v) => zoomAt(v, v.s * f, size.w / 2, height / 2));
+    setView((v) => zoomAt(v, v.s * f, size.w / 2, size.h / 2));
   };
 
   // Ctrl/⌘ + wheel (and trackpad pinch, which browsers send as ctrl+wheel)
@@ -121,6 +117,9 @@ export function Canvas({ children, label, maxHeight = 640 }: { children: ReactNo
     gesture.current = { view, x: cx, y: cy, dist };
   };
   const onDown = (e: React.PointerEvent) => {
+    // Any press, a box opening included, is the user's: stop refitting, so
+    // the view doesn't jump as the content changes size under them.
+    touched.current = true;
     if (e.button !== 0 || (e.target as Element).closest(INTERACTIVE)) return;
     pane.current!.setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, local(e));
@@ -155,7 +154,7 @@ export function Canvas({ children, label, maxHeight = 640 }: { children: ReactNo
         aria-label={label}
         className="relative w-full cursor-grab touch-none select-none overflow-hidden active:cursor-grabbing"
         style={{
-          height,
+          height: "min(70vh, 36rem)",
           backgroundImage: "radial-gradient(var(--color-kumo-line) 1px, transparent 1px)",
           backgroundSize: `${20 * view.s}px ${20 * view.s}px`,
           backgroundPosition: `${view.x}px ${view.y}px`,
