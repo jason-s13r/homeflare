@@ -116,10 +116,15 @@ export function WorkerDiagram({ app }: { app: App }) {
           ))}
         </div>
         <Arrow />
-        {/* The Worker, with a line down to the fleet it runs as (row 2). */}
-        <div className="flex flex-col self-stretch">
+        {/* The Worker, the fleet it runs as, and where that keeps its data,
+            straight down the middle: a long column either side can't push
+            them away. */}
+        <div className="flex flex-col">
           <WorkerNode app={app} />
           <Down />
+          <FleetNode app={app} rt={rt.data} error={rt.error} />
+          <Down dashed />
+          <StorageNode app={app} rt={rt.data} />
         </div>
         <Arrow />
         <Node title="Bindings" count={app.bindings.length} href={workerPath(app.name, "settings")}>
@@ -149,31 +154,26 @@ export function WorkerDiagram({ app }: { app: App }) {
             );
           })}
         </Node>
-        <div />
-        <div />
-        <FleetNode app={app} rt={rt.data} error={rt.error} />
-        <Arrow dashed />
-        <StorageNode app={app} rt={rt.data} />
       </div>
     </Canvas>
   );
 }
 
 // A line across to the next column, with an arrowhead.
-function Arrow({ dashed }: { dashed?: boolean }) {
+function Arrow() {
   return (
     <div aria-hidden className="relative self-stretch">
-      <span className={`absolute inset-x-0 border-t border-kumo-line ${dashed ? "border-dashed" : ""} ${HEADER_Y}`} />
+      <span className={`absolute inset-x-0 border-t border-kumo-line ${HEADER_Y}`} />
       <span className={`absolute right-0 -translate-y-1/2 border-y-[4px] border-l-[6px] border-y-transparent border-l-kumo-subtle ${HEADER_Y}`} />
     </div>
   );
 }
 
 // A line down to the box below, with an arrowhead.
-function Down() {
+function Down({ dashed }: { dashed?: boolean }) {
   return (
-    <div aria-hidden className="relative min-h-8 flex-1">
-      <span className="absolute left-1/2 top-0 h-full border-l border-kumo-line" />
+    <div aria-hidden className="relative h-8">
+      <span className={`absolute left-1/2 top-0 h-full border-l border-kumo-line ${dashed ? "border-dashed" : ""}`} />
       <span className="absolute bottom-0 left-1/2 -translate-x-1/2 border-x-[4px] border-t-[6px] border-x-transparent border-t-kumo-subtle" />
     </div>
   );
