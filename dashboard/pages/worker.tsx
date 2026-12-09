@@ -1,8 +1,7 @@
-import { useState } from "react";
 import { Badge, Banner, Breadcrumbs, Button, LayerCard, Loader, Tabs } from "@cloudflare/kumo";
 import { ArrowSquareOutIcon } from "@phosphor-icons/react";
 import { api, appUrls, type App } from "../api";
-import { useLoad } from "../lib";
+import { useLoad, useTabParam } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { RuntimeBadge } from "../components/runtime-badge";
 import { DeploymentsTab } from "./worker-deployments";
@@ -18,7 +17,7 @@ import { SettingsTab } from "./worker-settings";
 
 export function WorkerPage({ name }: { name: string }) {
   const { data: app, error, loading, reload } = useLoad(() => api.app(name), [name]);
-  const [tab, setTab] = useState(() => new URLSearchParams(location.search).get("tab") ?? "overview");
+  const [tab, setTab] = useTabParam("overview");
 
   return (
     <>

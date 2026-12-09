@@ -26,7 +26,7 @@ import {
   WarningIcon,
 } from "@phosphor-icons/react";
 import { api, type Candidates, type Exposure, type ServiceHost } from "../api";
-import { notifyError, toasts, useLoad } from "../lib";
+import { notifyError, toasts, useLoad, useTabParam } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { LogsTab } from "./worker-logs";
 import { MetricsTab } from "./worker-metrics";
@@ -557,9 +557,7 @@ function Candidates({
 // ServicePage: one service's metrics and logs, from Caddy's access log.
 export function ServicePage({ name }: { name: string }) {
   const data = useLoad(api.services);
-  const [tab, setTab] = useState(
-    () => new URLSearchParams(location.search).get("tab") ?? "metrics",
-  );
+  const [tab, setTab] = useTabParam("metrics");
   const [editing, setEditing] = useState(false);
   const proc = useLoad(() => api.serviceProcess(name), [name]);
   const p = proc.data;

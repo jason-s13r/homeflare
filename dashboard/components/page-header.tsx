@@ -12,7 +12,7 @@ export function PageHeader(props: { title: ReactNode; description?: ReactNode; a
           </Text>
           {props.description && <div className="mt-1 text-sm text-kumo-subtle">{props.description}</div>}
         </div>
-        {props.actions && <div className="flex items-center gap-2">{props.actions}</div>}
+        {props.actions && <div className="flex flex-wrap items-center gap-2">{props.actions}</div>}
       </div>
     </div>
   );

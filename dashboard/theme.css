@@ -24,3 +24,12 @@ body {
 .hf-accent {
   color: var(--hf-accent);
 }
+
+/*
+ * Wide tables scroll sideways instead of being clipped. Kumo's LayerCard
+ * (and most of our wrappers) set overflow: hidden, which cuts a table off
+ * on a phone. Unlayered, so it wins over the Tailwind utilities.
+ */
+*:has(> table) {
+  overflow-x: auto;
+}

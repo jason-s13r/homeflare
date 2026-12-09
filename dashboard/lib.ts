@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useLocation, useSearch } from "wouter";
 import { createKumoToastManager } from "@cloudflare/kumo";
 
 // One toast manager for the whole app, usable outside components too.
@@ -51,5 +52,17 @@ export function ago(iso?: string): string {
 export function fullDate(iso?: string): string {
   return iso ? new Date(iso).toLocaleString() : "";
 }
+
+// The page's ?tab=, so a reload or a shared link opens the same tab. Changing
+// tab drops the other query parameters, which belong to the tab left.
+export function useTabParam(fallback: string): [string, (tab: string) => void] {
+  const search = useSearch();
+  const [location, navigate] = useLocation();
+  const tab = new URLSearchParams(search).get("tab") ?? fallback;
+  return [tab, (t: string) => navigate(`${location}?tab=${encodeURIComponent(t)}`, { replace: true })];
+}
+
+// A query parameter of the URL the page opened with.
+export const initialParam = (name: string) => new URLSearchParams(window.location.search).get(name);
 
 export const short = (id?: string) => (id ? id.slice(0, 8) : "");
