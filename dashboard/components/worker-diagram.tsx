@@ -282,7 +282,9 @@ function FleetNode({ app, rt, error }: { app: App; rt?: RuntimeInfo; error?: Err
   const resident = sum("resident_cells");
   const rss = sum("rss_bytes");
   const instances = (rt?.durable_objects ?? []).reduce((a, d) => a + d.instances, 0);
-  const shown = Math.min(owned, 120);
+  // A clean 5 × 20 grid, each square 1% of the cells (a waffle chart),
+  // filled for the share in memory. A fleet with any in memory fills one.
+  const filled = owned ? Math.max(resident ? 1 : 0, Math.round((resident / owned) * 100)) : 0;
   return (
     <div className="relative">
       <div className="overflow-hidden rounded-lg bg-kumo-base shadow-xs ring ring-kumo-line">
@@ -302,14 +304,14 @@ function FleetNode({ app, rt, error }: { app: App; rt?: RuntimeInfo; error?: Err
                   {resident} in memory of {owned}
                 </span>
               </div>
-              {shown > 0 && (
-                <div className="my-1.5 flex flex-wrap gap-[3px]" title={`${resident} of ${owned} cells in memory`}>
-                  {Array.from({ length: shown }, (_, i) => (
-                    <span key={i} className={`size-2.5 rounded-[2px] ${i < resident ? "bg-(--hf-accent)" : "bg-kumo-tint ring ring-kumo-line"}`} />
-                  ))}
-                  {owned > shown && <span className="text-xs text-kumo-subtle">+{owned - shown}</span>}
-                </div>
-              )}
+              <div
+                className="my-1.5 grid w-max grid-flow-col grid-cols-[repeat(20,0.625rem)] grid-rows-[repeat(5,0.625rem)] gap-[3px]"
+                title={owned ? `${resident} of ${owned} cells in memory: each square is 1% of them` : "No cells yet"}
+              >
+                {Array.from({ length: 100 }, (_, i) => (
+                  <span key={i} className={`rounded-[2px] ${i < filled ? "bg-(--hf-accent)" : "bg-kumo-tint ring ring-kumo-line"}`} />
+                ))}
+              </div>
               <div className="flex justify-between py-0.5">
                 <span className="text-kumo-subtle">Durable Objects</span>
                 <Link href="/durable-objects" className="tabular-nums text-kumo-link hover:underline">
