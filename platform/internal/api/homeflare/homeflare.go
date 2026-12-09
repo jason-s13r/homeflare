@@ -243,9 +243,13 @@ type appView struct {
 	Domains       []store.Hostname   `json:"domains"`
 	Runtime       *runtime.AppStatus `json:"runtime,omitempty"`
 	Bindings      []bindingView      `json:"bindings"`
-	Git           *appGit            `json:"git,omitempty"`
-	Stopped       bool               `json:"stopped"`
-	Archived      bool               `json:"archived"`
+	// Crons are the cron triggers Wrangler set (its schedules call).
+	Crons []string `json:"crons"`
+	// Consumes are the queues whose messages this Worker consumes.
+	Consumes []string `json:"consumes"`
+	Git      *appGit  `json:"git,omitempty"`
+	Stopped  bool     `json:"stopped"`
+	Archived bool     `json:"archived"`
 }
 
 // appGit is the connected repository, in brief.
@@ -310,7 +314,18 @@ func (h *handlers) appView(r *http.Request, a store.App) appView {
 		Deployments: a.Deployments, Secrets: []string{}, Domains: h.domains(a.Name),
 		Vars: deploy.ListVars(a),
 	}
-	h.d.Store.View(func(st store.State) { v.Bindings = bindingViews(st, a) })
+	v.Crons, v.Consumes = []string{}, []string{}
+	if a.Crons != nil {
+		v.Crons = append(v.Crons, *a.Crons...)
+	}
+	h.d.Store.View(func(st store.State) {
+		v.Bindings = bindingViews(st, a)
+		for _, q := range st.Queues {
+			if q.Consumer != nil && q.Consumer.Script == a.Name {
+				v.Consumes = append(v.Consumes, q.Name)
+			}
+		}
+	})
 	if v.Deployments == nil {
 		v.Deployments = []store.Deployment{}
 	}

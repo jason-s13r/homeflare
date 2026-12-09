@@ -407,6 +407,10 @@ export type App = {
   domains: Domain[];
   runtime?: { app: string; active: boolean; state: string };
   bindings: { name: string; type: string; target?: string }[];
+  /** Cron triggers, as Wrangler set them. */
+  crons: string[];
+  /** Queues whose messages this Worker consumes. */
+  consumes: string[];
   git?: { repo: string; branch: string };
   stopped: boolean;
   archived: boolean;
