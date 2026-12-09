@@ -132,7 +132,7 @@ export function AllBuildsPage() {
     <>
       <PageHeader
         title="Builds"
-        description="Git builds across every Worker, newest first. Open one in its Worker's Builds tab for the log."
+        description="Git builds across every Worker, newest first. Open one in its Worker's Deployments tab for the log."
       />
       {builds.error && <Banner variant="error">{builds.error.message}</Banner>}
       {!builds.data && !builds.error && <Loader />}
@@ -142,7 +142,7 @@ export function AllBuildsPage() {
             <Empty
               icon={<HammerIcon size={40} className="text-kumo-inactive" />}
               title="No builds yet"
-              description="Connect a Worker to a git repository from Create, or its Builds tab."
+              description="Connect a Worker to a git repository from Create, or its Deployments tab."
             />
           </LayerCard.Primary>
         </LayerCard>
@@ -171,7 +171,7 @@ export function AllBuildsPage() {
                   </Table.Cell>
                   <Table.Cell>
                     <Link
-                      href={workerPath(b.app, "builds")}
+                      href={workerPath(b.app, "deployments")}
                       className="font-medium text-kumo-link hover:underline"
                     >
                       {b.app}

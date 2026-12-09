@@ -60,7 +60,7 @@ const htmlPage = (name: string) => `<!doctype html>
   </head>
   <body>
     <h1>${name}</h1>
-    <p>Edit <code>public/index.html</code> in the Editor tab and deploy.</p>
+    <p>Edit <code>public/index.html</code> with Edit code and deploy.</p>
   </body>
 </html>
 `;
@@ -146,7 +146,7 @@ export function NewWorkerPage() {
       </div>
       {kind === "git" && (
         <ImportForm
-          onCreated={(name) => navigate(workerPath(name, "builds"))}
+          onCreated={(name) => navigate(workerPath(name, "deployments"))}
         />
       )}
       {kind && kind !== "git" && (
@@ -155,7 +155,7 @@ export function NewWorkerPage() {
           kind={kind}
           onCreated={(name) =>
             navigate(
-              workerPath(name, kind === "upload" ? "overview" : "editor"),
+              workerPath(name, kind === "upload" ? "overview" : "edit"),
             )
           }
         />
@@ -173,7 +173,7 @@ function useNameCheck(name: string) {
     : !/^[a-z0-9]([a-z0-9-]{0,43}[a-z0-9])?$/.test(name)
       ? "Use lowercase letters, digits and hyphens, up to 45 characters, starting and ending with a letter or digit."
       : apps.data?.some((a) => a.name === name && (a.current || a.git))
-        ? "A Worker with this name exists. Pick another name, or connect the repository from that Worker's Builds tab."
+        ? "A Worker with this name exists. Pick another name, or connect the repository from that Worker's Deployments tab."
         : undefined;
 }
 

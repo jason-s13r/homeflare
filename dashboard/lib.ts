@@ -54,7 +54,8 @@ export function fullDate(iso?: string): string {
 
 // Every tab of a Worker or Service page is its own URL, as on Cloudflare:
 // /workers/<name> is the overview, /workers/<name>/<tab> the rest.
-export const workerTabs = ["overview", "metrics", "deployments", "builds", "editor", "logs", "domains", "variables", "runtime", "settings"] as const;
+// /workers/<name>/edit is the code editor, a page of its own beside the tabs.
+export const workerTabs = ["overview", "metrics", "deployments", "logs", "domains", "runtime", "settings", "edit"] as const;
 export type WorkerTab = (typeof workerTabs)[number];
 export const workerPath = (name: string, tab: WorkerTab = "overview", query = "") =>
   `/workers/${encodeURIComponent(name)}${tab === "overview" ? "" : `/${tab}`}${query ? `?${query}` : ""}`;
@@ -64,9 +65,15 @@ export type ServiceTab = (typeof serviceTabs)[number];
 export const servicePath = (name: string, tab: ServiceTab = "metrics", query = "") =>
   `/services/${encodeURIComponent(name)}${tab === "metrics" ? "" : `/${tab}`}${query ? `?${query}` : ""}`;
 
-// Before tabs were paths they were ?tab=, with "settings" for Variables and
-// Secrets and "lifecycle" for Settings. Old links and bookmarks still work.
-export const legacyWorkerTab: Record<string, WorkerTab> = { settings: "variables", lifecycle: "settings" };
+// Tabs that were merged into others (Builds into Deployments, Variables and
+// Secrets into Settings, the Editor into its own page), so old links and
+// bookmarks still land somewhere sensible.
+export const legacyWorkerTab: Record<string, WorkerTab> = {
+  builds: "deployments",
+  variables: "settings",
+  lifecycle: "settings",
+  editor: "edit",
+};
 
 // A query parameter of the URL the page opened with.
 export const initialParam = (name: string) => new URLSearchParams(window.location.search).get(name);

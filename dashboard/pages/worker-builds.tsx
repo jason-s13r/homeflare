@@ -96,7 +96,17 @@ export function BuildsTab({ app, onDeployed }: { app: App; onDeployed: () => voi
 
   return (
     <>
-      {!cfg || editing ? (
+      {!cfg && !editing ? (
+        <Section
+          title="Git repository"
+          description="Not connected. Connect one to build and deploy this Worker on every push."
+          actions={
+            <Button size="sm" icon={GitBranchIcon} onClick={() => setEditing(true)}>
+              Connect
+            </Button>
+          }
+        />
+      ) : editing || !cfg ? (
         <Section
           title={cfg ? "Edit repository" : "Connect a git repository"}
           description="Pushes to the branch build and deploy this Worker, like Cloudflare's Workers Builds."
@@ -108,7 +118,7 @@ export function BuildsTab({ app, onDeployed }: { app: App; onDeployed: () => voi
               busy={busy}
               submitLabel={cfg ? "Save" : "Connect and build"}
               onSubmit={(input) => save(input, !cfg)}
-              onCancel={cfg ? () => setEditing(false) : undefined}
+              onCancel={() => setEditing(false)}
             />
           </div>
         </Section>

@@ -604,14 +604,14 @@ function Activity({ o }: { o: Overview }) {
           {o.recent_builds.length === 0 && (
             <p className="p-4 text-sm text-kumo-subtle">
               No git builds yet. <GlobeIcon className="inline" /> Connect a
-              repository from a Worker's Builds tab.
+              repository from a Worker's Deployments tab.
             </p>
           )}
           <ul className="divide-y divide-kumo-line">
             {o.recent_builds.map((b) => (
               <li key={b.id}>
                 <Link
-                  href={workerPath(b.app, "builds")}
+                  href={workerPath(b.app, "deployments")}
                   className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm hover:bg-kumo-tint"
                 >
                   <span className="min-w-0">

@@ -1,5 +1,5 @@
 import { Badge, Banner, Breadcrumbs, Button, LayerCard, Loader, Tabs } from "@cloudflare/kumo";
-import { ArrowSquareOutIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, CodeIcon } from "@phosphor-icons/react";
 import { api, appUrls, type App } from "../api";
 import { Redirect, useLocation } from "wouter";
 import { legacyWorkerTab, useLoad, workerPath, workerTabs, type WorkerTab } from "../lib";
@@ -9,7 +9,7 @@ import { DeploymentsTab } from "./worker-deployments";
 import { SecretsTab } from "./worker-secrets";
 import { DomainsTab } from "./worker-domains";
 import { LogsTab } from "./worker-logs";
-import { OverviewTab } from "./worker-overview";
+import { BindingsList, OverviewTab } from "./worker-overview";
 import { MetricsTab } from "./worker-metrics";
 import { RuntimeTab } from "./worker-runtime";
 import { EditorTab } from "./worker-editor";
@@ -27,10 +27,13 @@ export function WorkerPage({ name, tab: path }: { name: string; tab?: string }) 
   const old = query.get("tab");
   if (old !== null) {
     query.delete("tab");
+    // ?tab=settings was Variables and Secrets, now part of Settings.
     const t = legacyWorkerTab[old] ?? old;
     return <Redirect replace to={workerPath(name, workerTabs.includes(t as WorkerTab) ? (t as WorkerTab) : "overview", query.toString())} />;
   }
+  if (legacyWorkerTab[tab]) return <Redirect replace to={workerPath(name, legacyWorkerTab[tab])} />;
   if (!workerTabs.includes(tab)) return <Redirect replace to={workerPath(name)} />;
+  if (tab === "edit") return <EditPage name={name} app={app} error={error} reload={reload} />;
 
   return (
     <>
@@ -51,11 +54,16 @@ export function WorkerPage({ name, tab: path }: { name: string; tab?: string }) 
         description={app && <Overview app={app} />}
         actions={
           app?.current && (
-            appUrls(app)[0] && (
-              <Button icon={ArrowSquareOutIcon} onClick={() => window.open(appUrls(app)[0], "_blank", "noreferrer")}>
-                Visit
+            <>
+              <Button icon={CodeIcon} onClick={() => navigate(workerPath(name, "edit"))}>
+                Edit code
               </Button>
-            )
+              {appUrls(app)[0] && (
+                <Button icon={ArrowSquareOutIcon} onClick={() => window.open(appUrls(app)[0], "_blank", "noreferrer")}>
+                  Visit
+                </Button>
+              )}
+            </>
           )
         }
       />
@@ -72,11 +80,8 @@ export function WorkerPage({ name, tab: path }: { name: string; tab?: string }) 
               { value: "overview", label: "Overview" },
               { value: "metrics", label: "Metrics" },
               { value: "deployments", label: "Deployments" },
-              { value: "builds", label: "Builds" },
-              { value: "editor", label: "Editor" },
               { value: "logs", label: "Logs" },
               { value: "domains", label: "Domains" },
-              { value: "variables", label: "Variables and Secrets" },
               { value: "runtime", label: "Runtime" },
               { value: "settings", label: "Settings" },
             ]}
@@ -85,17 +90,51 @@ export function WorkerPage({ name, tab: path }: { name: string; tab?: string }) 
           <div className="mt-6">
             {tab === "overview" && <OverviewTab app={app} />}
             {tab === "metrics" && <MetricsTab app={app} />}
-            {tab === "deployments" && <DeploymentsTab app={app} onChange={reload} />}
+            {tab === "deployments" && (
+              <>
+                <DeploymentsTab app={app} onChange={reload} />
+                <BuildsTab app={app} onDeployed={reload} />
+              </>
+            )}
             {tab === "logs" && <LogsTab app={app} />}
             {tab === "domains" && <DomainsTab app={app} onChange={reload} />}
             {tab === "runtime" && <RuntimeTab app={app} />}
-            {tab === "settings" && <SettingsTab app={app} onChange={reload} />}
-            {tab === "builds" && <BuildsTab app={app} onDeployed={reload} />}
-            {tab === "editor" && <EditorTab app={app} onDeployed={reload} />}
-            {tab === "variables" && <SecretsTab app={app} onChange={reload} />}
+            {tab === "settings" && (
+              <>
+                <SecretsTab app={app} onChange={reload} />
+                <Section title="Bindings" description="Storage and services the Worker reaches through env. They come from its Wrangler config.">
+                  <BindingsList app={app} />
+                </Section>
+                <SettingsTab app={app} onChange={reload} />
+              </>
+            )}
           </div>
         </>
       )}
+    </>
+  );
+}
+
+// The code editor, a page of its own: the Worker's tabs would only crowd it.
+function EditPage({ name, app, error, reload }: { name: string; app?: App; error?: Error; reload: () => void }) {
+  return (
+    <>
+      <PageHeader
+        above={
+          <Breadcrumbs>
+            <Breadcrumbs.Link href="/workers">Workers</Breadcrumbs.Link>
+            <Breadcrumbs.Separator />
+            <Breadcrumbs.Link href={workerPath(name)}>{name}</Breadcrumbs.Link>
+            <Breadcrumbs.Separator />
+            <Breadcrumbs.Current>Edit code</Breadcrumbs.Current>
+          </Breadcrumbs>
+        }
+        title="Edit code"
+        description="The current deployment's files. Deploying makes a new deployment from them."
+      />
+      {error && <Banner variant="error">{error.message}</Banner>}
+      {!app && !error && <Loader />}
+      {app && <EditorTab app={app} onDeployed={reload} />}
     </>
   );
 }
@@ -120,7 +159,7 @@ function Overview({ app }: { app: App }) {
   );
 }
 
-export function Section(props: { title: string; description?: string; actions?: React.ReactNode; children: React.ReactNode }) {
+export function Section(props: { title: string; description?: string; actions?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <LayerCard className="mb-6">
       <LayerCard.Secondary className="flex items-center justify-between gap-4">
@@ -130,7 +169,7 @@ export function Section(props: { title: string; description?: string; actions?: 
         </div>
         {props.actions}
       </LayerCard.Secondary>
-      <LayerCard.Primary className="p-0">{props.children}</LayerCard.Primary>
+      {props.children && <LayerCard.Primary className="p-0">{props.children}</LayerCard.Primary>}
     </LayerCard>
   );
 }

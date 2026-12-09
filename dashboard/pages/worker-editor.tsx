@@ -6,7 +6,7 @@ import { notifyError, toasts, useLoad } from "../lib";
 import { CodeEditor } from "../components/code-editor";
 import { bytes } from "./r2";
 
-// The Editor tab: the current build's files, edited in the browser and
+// The code editor (/workers/<name>/edit): the current build's files, edited in the browser and
 // deployed as a new build.
 export function EditorTab({ app, onDeployed }: { app: App; onDeployed: () => void }) {
   const src = useLoad(() => api.source(app.name), [app.name]);

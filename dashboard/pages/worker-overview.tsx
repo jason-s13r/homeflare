@@ -118,35 +118,44 @@ export function OverviewTab({ app }: { app: App }) {
         </Card>
       </div>
 
-      <Card title="Bindings" action={tabLink("variables", "Variables and Secrets")}>
-        {app.bindings.length === 0 ? (
-          <p className="px-4 py-3 text-sm text-kumo-subtle">
-            No storage or service bindings{app.vars.length + app.secrets.length > 0 && `; ${app.vars.length} variables and ${app.secrets.length} secrets`}.
-          </p>
-        ) : (
-          <ul className="divide-y divide-kumo-line text-sm">
-            {app.bindings.map((b) => {
-              const kind = bindingKinds[b.type] ?? { label: b.type, icon: StackIcon };
-              const Icon = kind.icon;
-              const target = b.target && kind.href ? (
-                <Link href={kind.href(b.target)} className="text-kumo-link hover:underline">
-                  {b.target}
-                </Link>
-              ) : (
-                b.target
-              );
-              return (
-                <li key={b.type + b.name} className="grid grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-x-2 px-4 py-2.5 md:grid-cols-[1.25rem_12rem_10rem_1fr]">
-                  <Icon className="mt-0.5 text-kumo-subtle" />
-                  <code className="font-mono">env.{b.name}</code>
-                  <span className="col-start-2 text-kumo-subtle md:col-start-auto">{kind.label}</span>
-                  <span className="col-start-2 truncate md:col-start-auto">{target}</span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+      <Card title="Bindings" action={tabLink("settings", "Settings")}>
+        <BindingsList app={app} />
       </Card>
     </div>
+  );
+}
+
+// The Worker's bindings: storage, services and other env entries.
+export function BindingsList({ app }: { app: App }) {
+  return (
+    <>
+      {app.bindings.length === 0 ? (
+        <p className="px-4 py-3 text-sm text-kumo-subtle">
+          No storage or service bindings{app.vars.length + app.secrets.length > 0 && `; ${app.vars.length} variables and ${app.secrets.length} secrets`}.
+        </p>
+      ) : (
+        <ul className="divide-y divide-kumo-line text-sm">
+          {app.bindings.map((b) => {
+            const kind = bindingKinds[b.type] ?? { label: b.type, icon: StackIcon };
+            const Icon = kind.icon;
+            const target = b.target && kind.href ? (
+              <Link href={kind.href(b.target)} className="text-kumo-link hover:underline">
+                {b.target}
+              </Link>
+            ) : (
+              b.target
+            );
+            return (
+              <li key={b.type + b.name} className="grid grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-x-2 px-4 py-2.5 md:grid-cols-[1.25rem_12rem_10rem_1fr]">
+                <Icon className="mt-0.5 text-kumo-subtle" />
+                <code className="font-mono">env.{b.name}</code>
+                <span className="col-start-2 text-kumo-subtle md:col-start-auto">{kind.label}</span>
+                <span className="col-start-2 truncate md:col-start-auto">{target}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
   );
 }
