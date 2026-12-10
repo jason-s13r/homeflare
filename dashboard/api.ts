@@ -696,6 +696,7 @@ export type LogFilter = {
   outcome?: string;
   level?: string;
   type?: string;
+  issue?: string;
   before?: number;
   limit?: number;
 };
@@ -707,6 +708,27 @@ function logQuery(f: LogFilter) {
   const s = p.toString();
   return s ? `?${s}` : "";
 }
+
+export type IssueKind = "exception" | "status" | "scan";
+export type IssueStatus = "active" | "resolved" | "ignored";
+export type Issue = {
+  id: string;
+  kind: IssueKind;
+  title: string;
+  frame?: string;
+  sample: string;
+  count: number;
+  first_seen: number;
+  last_seen: number;
+  trend: number[];
+  paths: { path: string; count: number }[];
+  types: string[];
+  event_id: string;
+  status: IssueStatus;
+  regressed?: boolean;
+  status_at?: number;
+};
+export type Issues = { since: number; until: number; bucket_ms: number; issues: Issue[] };
 
 export type D1Database = {
   uuid: string;
@@ -981,6 +1003,10 @@ export const api = {
   // app is a Worker, "@<hostname>" for a Service, or "" for every Worker.
   metrics: (app: string, range: string) =>
     get<Metrics>(`${scope(app)}/metrics?range=${range}`),
+  issues: (app: string, range: string) =>
+    get<Issues>(`/homeflare/v1/apps/${encodeURIComponent(app)}/issues?range=${range}`),
+  setIssue: (app: string, id: string, status: IssueStatus) =>
+    request<null>("PUT", `/homeflare/v1/apps/${encodeURIComponent(app)}/issues/${id}`, { status }),
   logs: (app: string, f: LogFilter) =>
     get<LogEvent[]>(`${scope(app)}/logs${logQuery(f)}`),
   overview: (range: string) =>

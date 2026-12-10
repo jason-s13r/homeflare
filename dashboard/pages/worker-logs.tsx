@@ -22,6 +22,7 @@ import {
   CaretRightIcon,
   ListMagnifyingGlassIcon,
   MagnifyingGlassIcon,
+  XIcon,
 } from "@phosphor-icons/react";
 import {
   api,
@@ -64,6 +65,8 @@ export function LogsTab({
   const [search, setSearch] = useState(query);
   const [outcome, setOutcome] = useState(() => initialParam("outcome") ?? "all");
   const [level, setLevel] = useState("all");
+  // From an issue's "View its events": only events showing that issue.
+  const [issue, setIssue] = useState(() => initialParam("issue") ?? "");
   const [live, setLive] = useState(false);
   const [events, setEvents] = useState<LogEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -76,6 +79,7 @@ export function LogsTab({
     q: search || undefined,
     outcome: outcome === "all" ? undefined : outcome,
     level: level === "all" ? undefined : levelSets[level].join(","),
+    issue: issue || undefined,
   };
   const key = JSON.stringify(filter);
 
@@ -212,6 +216,16 @@ export function LogsTab({
             />
           </>
         )}
+        {issue && (
+          <button
+            type="button"
+            onClick={() => setIssue("")}
+            className="inline-flex items-center gap-1 rounded-full bg-kumo-tint px-2.5 py-1 text-xs text-kumo-default ring ring-kumo-line hover:ring-kumo-danger"
+            title="Show all events"
+          >
+            Issue <span className="font-mono">{issue}</span> <XIcon />
+          </button>
+        )}
       </form>
       {error && <Banner variant="error">{error}</Banner>}
       {events.length === 0 ? (
@@ -229,7 +243,7 @@ export function LogsTab({
               />
             }
             title={
-              search || outcome !== "all" || level !== "all"
+              search || issue || outcome !== "all" || level !== "all"
                 ? "No matching events"
                 : "No logs yet"
             }

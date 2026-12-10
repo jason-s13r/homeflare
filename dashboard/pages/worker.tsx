@@ -1,3 +1,4 @@
+import { IssuesTab } from "./worker-issues";
 import { Badge, Banner, Breadcrumbs, Button, LayerCard, Loader, Tabs } from "@cloudflare/kumo";
 import { ArrowSquareOutIcon, CodeIcon } from "@phosphor-icons/react";
 import { api, appUrls, type App } from "../api";
@@ -81,6 +82,7 @@ export function WorkerPage({ name, tab: path }: { name: string; tab?: string }) 
               { value: "metrics", label: "Metrics" },
               { value: "deployments", label: "Deployments" },
               { value: "logs", label: "Logs" },
+              { value: "issues", label: "Issues" },
               { value: "domains", label: "Domains" },
               { value: "runtime", label: "Runtime" },
               { value: "settings", label: "Settings" },
@@ -97,6 +99,7 @@ export function WorkerPage({ name, tab: path }: { name: string; tab?: string }) 
               </>
             )}
             {tab === "logs" && <LogsTab app={app} />}
+            {tab === "issues" && <IssuesTab app={app} />}
             {tab === "domains" && <DomainsTab app={app} onChange={reload} />}
             {tab === "runtime" && <RuntimeTab app={app} onChange={reload} />}
             {tab === "settings" && (

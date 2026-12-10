@@ -27,7 +27,7 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
   useEffect(() => {
     run();
   }, [run]);
-  return { data, error, loading, reload: run };
+  return { data, error, loading, reload: run, setData };
 }
 
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
@@ -55,7 +55,7 @@ export function fullDate(iso?: string): string {
 // Every tab of a Worker or Service page is its own URL, as on Cloudflare:
 // /workers/<name> is the overview, /workers/<name>/<tab> the rest.
 // /workers/<name>/edit is the code editor, a page of its own beside the tabs.
-export const workerTabs = ["overview", "metrics", "deployments", "logs", "domains", "runtime", "settings", "edit"] as const;
+export const workerTabs = ["overview", "metrics", "deployments", "logs", "issues", "domains", "runtime", "settings", "edit"] as const;
 export type WorkerTab = (typeof workerTabs)[number];
 export const workerPath = (name: string, tab: WorkerTab = "overview", query = "") =>
   `/workers/${encodeURIComponent(name)}${tab === "overview" ? "" : `/${tab}`}${query ? `?${query}` : ""}`;

@@ -275,6 +275,10 @@ type App struct {
 	// bindings as Cloudflare's API describes them, with ids resolved, so
 	// "inherit" bindings and Wrangler's settings lookups work.
 	Bindings []map[string]any `json:"bindings,omitempty"`
+	// Issues are the statuses set on the app's issues (telemetry groups the
+	// issues themselves from its logs), by issue id. An issue without one
+	// is active.
+	Issues map[string]IssueState `json:"issues,omitempty"`
 	// NoDefaultDomain turns off <app>.<domain> (Wrangler's workers_dev:
 	// false, sent as the script's subdomain setting). Custom domains stay.
 	NoDefaultDomain bool `json:"no_default_domain,omitempty"`
@@ -652,4 +656,10 @@ func (st *State) PruneExpired(now time.Time) (sessions, tokens int) {
 	})
 	tokens = n - len(st.Tokens)
 	return sessions, tokens
+}
+
+// IssueState is what was decided about one of an app's issues.
+type IssueState struct {
+	Status string    `json:"status"` // resolved | ignored
+	At     time.Time `json:"at"`     // when; a resolved issue seen after this is active again
 }

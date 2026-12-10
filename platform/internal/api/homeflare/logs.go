@@ -82,6 +82,7 @@ func logFilter(r *http.Request) telemetry.Filter {
 	}
 	return telemetry.Filter{
 		Query: q.Get("q"), Outcomes: list("outcome"), Levels: list("level"), Types: list("type"), Methods: list("method"),
+		Issue: q.Get("issue"),
 	}
 }
 

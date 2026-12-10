@@ -332,3 +332,50 @@ func TestMetricsAndQueryAcrossApps(t *testing.T) {
 		t.Fatalf("QueryAll = %+v, %v", evs, err)
 	}
 }
+
+func TestIssuesGroupsByNormalizedMessageAndFrame(t *testing.T) {
+	now := time.UnixMilli(1_800_000_000_000)
+	s := &Service{Dir: t.TempDir(), Now: func() time.Time { return now }}
+	ev := func(id, msg, stack, path string, status int) Event {
+		e := Event{ID: id, App: "a", Timestamp: now.Add(-time.Minute).UnixMilli(), Type: "fetch",
+			Request: &Request{Method: "GET", URL: "https://a.test" + path}, Response: &Response{Status: status}}
+		if msg != "" {
+			e.Outcome = "exception"
+			e.Exceptions = []Exception{{Name: "Error", Message: msg, Stack: stack}}
+		}
+		return e
+	}
+	s.store([]Event{
+		ev("1", "storage.sync: RunnerContainer:e63c61ffc67a9a262a8296b7a87c4aee", "    at Object.fetch (index.js:10:3)", "/x", 500),
+		ev("2", "storage.sync: RunnerContainer:a14117a0fcd496d618511c8482d88061", "    at Object.fetch (index.js:12:9)", "/y", 500),
+		ev("3", "", "", "/api/1234567", 502),
+		ev("4", "", "", "/.env", 404),
+	})
+	is, err := s.Issues("a", 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, i := range is.Issues {
+		got[i.Kind+" "+i.Title+" "+i.Frame] = i.Count
+	}
+	want := map[string]int{
+		"exception storage.sync: RunnerContainer:… Object.fetch (index.js)": 2,
+		"status 502 Bad Gateway · GET /api/… ":                              1,
+		"scan Potential vulnerability scan · secret-files · low risk ":      1,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("issues = %v", got)
+	}
+	for k, n := range want {
+		if got[k] != n {
+			t.Errorf("%q = %d, want %d (all: %v)", k, got[k], n, got)
+		}
+	}
+	// The logs filter finds an issue's events by its id.
+	for _, i := range is.Issues {
+		if i.Kind == "exception" && !(Filter{Issue: i.ID}).Match(ev("9", "storage.sync: RunnerContainer:ffff0000ffff0000ffff", "    at Object.fetch (index.js:99:1)", "/z", 500)) {
+			t.Error("Filter{Issue} doesn't match another event of the issue")
+		}
+	}
+}

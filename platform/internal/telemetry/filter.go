@@ -20,6 +20,7 @@ type Filter struct {
 	SamplingRate float64  `json:"sampling_rate,omitempty"`
 	Levels       []string `json:"level,omitempty"` // only events with a log line at one of these levels
 	Types        []string `json:"type,omitempty"`
+	Issue        string   `json:"issue,omitempty"` // only events showing this issue (an Issue's ID)
 }
 
 // cfFilter is one entry of Cloudflare's {"filters": [...]} tail body.
@@ -116,6 +117,9 @@ func (f Filter) Match(ev Event) bool {
 	}
 	if len(f.Levels) > 0 && !slices.ContainsFunc(ev.Logs, func(l Log) bool { return slices.Contains(f.Levels, l.Level) }) &&
 		!(slices.Contains(f.Levels, "error") && len(ev.Exceptions) > 0) {
+		return false
+	}
+	if f.Issue != "" && !slices.Contains(IssueIDs(ev), f.Issue) {
 		return false
 	}
 	if f.Query != "" && !matchText(ev, strings.ToLower(f.Query)) {
