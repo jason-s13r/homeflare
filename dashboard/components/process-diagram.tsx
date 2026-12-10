@@ -16,7 +16,7 @@ import {
   StackIcon,
   TextTIcon,
 } from "@phosphor-icons/react";
-import { api, type ProcessKind } from "../api";
+import { api, type Process, type ProcessKind } from "../api";
 import { ago, useLoad } from "../lib";
 import { Canvas } from "./canvas";
 import { GroupIcon } from "./group-icon";
@@ -294,11 +294,19 @@ export function ProcessDiagram({ kind, name }: { kind: ProcessKind; name: string
   );
 }
 
+type ContainerInfo = NonNullable<Awaited<ReturnType<typeof api.processInspect>>["container"]>;
+
+// Names every image sets: not worth listing or calling shared.
+const baseEnv = new Set(["PATH", "HOME", "HOSTNAME", "TERM", "container", "LANG", "LC_ALL"]);
+const mountSource = (m: ContainerInfo["mounts"][number]) => (m.type === "volume" ? `volume ${m.name}` : m.source);
+
 /**
- * A pod (or a set of containers sharing a network) at a glance, like a
- * Worker: what reaches any of it on the left, the group and each of its
- * containers down the middle, and the storage, environment and networks they
- * use on the right. Storage mounted by several members is marked shared.
+ * A pod (or a set of containers sharing a network) as a diagram of
+ * diagrams: the group as a frame, each of its containers a block inside it
+ * with what reaches it and what it uses, placed by where it runs (in the
+ * pod, beside it, outside it). Only what several members share (storage,
+ * environment names) and the group's own networks and files sit outside the
+ * frame.
  */
 export function GroupDiagram({ group }: { group: ProcessGroup }) {
   const containers = group.members.filter((m) => m.kind === "container");
@@ -309,161 +317,233 @@ export function GroupDiagram({ group }: { group: ProcessGroup }) {
   );
   const svcs = useLoad(api.services);
   const byName = new Map((info.data ?? []).filter(Boolean).map((c) => [c!.name, c!]));
-  const routed = (svcs.data?.services ?? []).flatMap((s) => {
-    const m = group.members.find((p) => p.services.includes(s.name));
-    return m ? [{ s, m }] : [];
-  });
-  const ports = new Map<string, { host: string; to: string; member: string }>();
-  for (const c of byName.values())
-    for (const p of c.ports) {
-      const host = `${p.host_ip && p.host_ip !== "0.0.0.0" ? p.host_ip : ""}:${p.host_port}`;
-      if (!ports.has(host)) ports.set(host, { host, to: p.container_port, member: c.pod ? `pod ${c.pod.name}` : c.name });
-    }
-  const mounts = new Map<string, { label: string; type: string; uses: { member: string; dest: string; rw: boolean }[] }>();
-  for (const c of byName.values())
-    for (const m of c.mounts) {
-      const src = m.type === "volume" ? `volume ${m.name}` : m.source;
-      const e = mounts.get(src) ?? { label: src, type: m.type, uses: [] };
-      e.uses.push({ member: c.name, dest: m.destination, rw: m.rw });
-      mounts.set(src, e);
-    }
-  const mountList = [...mounts.values()].sort((a, b) => b.uses.length - a.uses.length || a.label.localeCompare(b.label));
-  const up = group.members.filter(isUp).length;
-  // Boxes open by what they hold when first drawn: wait for it.
-  if (!info.data || !svcs.data) return <div className="h-64 animate-pulse rounded-lg bg-kumo-tint/40" />;
 
-  const inputs: { key: string; node: ReactNode }[] = [
-    {
-      key: "hosts",
-      node: (
-        <Node title="Hostnames" count={routed.length} href="/services">
-          {routed.map(({ s, m }) => (
-            <Item key={s.name} icon={s.exposure === "public" ? GlobeHemisphereWestIcon : HouseIcon} label={m.name}>
-              <Link href={`/services/${encodeURIComponent(s.name)}`} className="truncate text-kumo-link hover:underline">
-                {s.name}
-              </Link>
-            </Item>
-          ))}
-        </Node>
-      ),
-    },
-    {
-      key: "ports",
-      node: (
-        <Node title="Published ports" count={ports.size}>
-          {[...ports.values()].map((p) => (
-            <Item key={p.host} icon={PlugIcon} label={p.to}>
-              <span className="truncate font-mono">{p.host}</span>
-            </Item>
-          ))}
-        </Node>
-      ),
-    },
-  ];
+  // Storage and environment names used by more than one member.
+  const mountUses = new Map<string, { type: string; uses: { member: string; dest: string; rw: boolean }[] }>();
+  const envUses = new Map<string, string[]>();
+  for (const c of byName.values()) {
+    for (const m of c.mounts) {
+      const e = mountUses.get(mountSource(m)) ?? { type: m.type, uses: [] };
+      e.uses.push({ member: c.name, dest: m.destination, rw: m.rw });
+      mountUses.set(mountSource(m), e);
+    }
+    for (const n of new Set(c.env)) if (!baseEnv.has(n)) envUses.set(n, [...(envUses.get(n) ?? []), c.name]);
+  }
+  const sharedMounts = [...mountUses].filter(([, e]) => e.uses.length > 1).sort((a, b) => b[1].uses.length - a[1].uses.length || a[0].localeCompare(b[0]));
+  const sharedEnv = [...envUses].filter(([, ms]) => ms.length > 1).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  const isSharedMount = (m: ContainerInfo["mounts"][number]) => (mountUses.get(mountSource(m))?.uses.length ?? 0) > 1;
+  const isSharedEnv = (n: string) => (envUses.get(n)?.length ?? 0) > 1;
+
+  const up = group.members.filter(isUp).length;
+  // Members by where they run: the pod first, then each kind of attachment.
+  const where = (m: Process) => {
+    const a = group.attached.get(m.key) ?? "";
+    return a.startsWith("Worker ") ? "Worker runtimes" : a;
+  };
+  const sections = new Map<string, Process[]>();
+  for (const m of group.members) sections.set(where(m), [...(sections.get(where(m)) ?? []), m]);
+  const order = [...sections.keys()].sort((a, b) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b)));
+  const heading = (k: string) =>
+    k === "" ? (group.pod ? `In pod ${group.pod}` : group.kind === "network" ? `On network ${group.name}` : "Members") : k[0].toUpperCase() + k.slice(1);
+
+  if (!info.data || !svcs.data) return <div className="h-64 animate-pulse rounded-lg bg-kumo-tint/40" />;
+  const quadlets = group.quadlets.filter((q) => !q.name.includes("@.") && !q.name.startsWith("homeflare-rt-")).sort((a, b) => a.name.localeCompare(b.name));
+  const networks = shownNetworks(group.networks);
 
   return (
-    <Canvas label={`${group.kind} ${group.name}: what reaches it, its containers, and what they use`}>
-      <div className="grid grid-cols-[17rem_2.5rem_20rem_2.5rem_20rem] items-start">
-        <div className="flex flex-col gap-3">
-          {inputs.map((n, i) => (
-            <div key={n.key} className="relative">
-              {n.node}
-              <span aria-hidden className={`absolute left-full w-5 border-t border-kumo-line ${HEADER_Y}`} />
-              {i < inputs.length - 1 && (
-                <span aria-hidden className={`absolute left-[calc(100%+1.25rem)] h-[calc(100%+0.75rem)] border-l border-kumo-line ${HEADER_Y}`} />
-              )}
-            </div>
-          ))}
-        </div>
-        <Arrow />
-        <div className="flex flex-col">
-          <div data-focus className="overflow-hidden rounded-lg bg-kumo-base shadow-sm ring ring-kumo-line">
-            <div className="flex h-11 items-center gap-2 border-b border-kumo-line px-3 font-medium">
-              <GroupIcon g={group} className="shrink-0" />
-              <span className="truncate">{group.name}</span>
-              <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs font-normal text-kumo-subtle">
-                <span className={`size-2 rounded-full ${up === group.members.length ? "bg-kumo-success" : up ? "bg-kumo-warning" : "bg-kumo-danger"}`} />
-                {up} of {group.members.length} up
-              </span>
-            </div>
-            <div className="divide-y divide-kumo-line">
-              {group.members.map((m) => {
-                const c = byName.get(m.name);
-                return (
-                  <Link key={m.key} href={`/processes/${m.kind}/${encodeURIComponent(m.name)}`} className="block px-3 py-2 hover:bg-kumo-tint/50">
-                    <div className="flex items-center gap-2 text-sm">
-                      <span className={`size-2 shrink-0 rounded-full ${isUp(m) ? "bg-kumo-success" : "bg-kumo-danger"}`} />
-                      <span className="truncate font-medium text-kumo-link">{m.name}</span>
-                      {group.attached.has(m.key) && <span className="ml-auto shrink-0 text-xs text-kumo-subtle">{group.attached.get(m.key)}</span>}
-                      {!group.attached.has(m.key) && m.name.endsWith("-infra") && <span className="ml-auto shrink-0 text-xs text-kumo-subtle">holds the network</span>}
-                    </div>
-                    <div className="truncate pl-4 font-mono text-xs text-kumo-subtle">
-                      {m.worker ? `Worker ${m.worker}'s runtime` : (m.image ?? m.description)}
-                      {c?.unit ? ` · ${c.unit}` : ""}
-                      {c && c.mounts.length ? ` · ${c.mounts.length} mount${c.mounts.length > 1 ? "s" : ""}` : ""}
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
+    <Canvas label={`${group.kind} ${group.name}: its containers, what reaches each, and what they share`}>
+      <div className="grid grid-cols-[auto_2.5rem_20rem] items-start">
+        <div data-focus className="rounded-xl bg-kumo-tint/30 p-3 ring ring-kumo-line">
+          <div className="mb-3 flex items-center gap-2 px-1 font-medium">
+            <GroupIcon g={group} className="shrink-0" />
+            <span className="truncate">{group.name}</span>
+            <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs font-normal text-kumo-subtle">
+              <span className={`size-2 rounded-full ${up === group.members.length ? "bg-kumo-success" : up ? "bg-kumo-warning" : "bg-kumo-danger"}`} />
+              {up} of {group.members.length} up
+            </span>
+          </div>
+          <div className="flex flex-col gap-4">
+            {order.map((k) => (
+              <div key={k}>
+                <div className="mb-2 px-1 text-xs font-medium uppercase tracking-wide text-kumo-subtle">{heading(k)}</div>
+                <div className="grid grid-cols-[repeat(2,20rem)] items-start gap-3">
+                  {sections.get(k)!.map((m) => (
+                    <MemberNode
+                      key={m.key}
+                      m={m}
+                      c={byName.get(m.name)}
+                      hosts={(svcs.data?.services ?? []).filter((s) => m.services.includes(s.name))}
+                      sharedMount={isSharedMount}
+                      sharedEnv={isSharedEnv}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
         <Arrow />
         <div className="flex flex-col gap-3">
-          <Node title="Storage" count={mountList.length}>
-            {mountList.map((m) => (
-              <div key={m.label} className="px-3 py-2 text-sm">
+          <Node title="Shared storage" count={sharedMounts.length}>
+            {sharedMounts.map(([src, e]) => (
+              <div key={src} className="px-3 py-2 text-sm">
                 <div className="flex items-center gap-2">
-                  {m.type === "volume" ? <HardDriveIcon className="shrink-0 text-kumo-subtle" /> : <FolderIcon className="shrink-0 text-kumo-subtle" />}
-                  <span className="min-w-0 truncate font-mono text-xs" title={m.label}>
-                    {m.label}
+                  {e.type === "volume" ? <HardDriveIcon className="shrink-0 text-kumo-subtle" /> : <FolderIcon className="shrink-0 text-kumo-subtle" />}
+                  <span className="min-w-0 truncate font-mono text-xs" title={src}>
+                    {src}
                   </span>
-                  {m.uses.length > 1 && <span className="ml-auto shrink-0 rounded bg-(--hf-accent)/15 px-1.5 text-xs text-(--hf-accent)">shared</span>}
                 </div>
-                {m.uses.map((u) => (
+                {e.uses.map((u) => (
                   <div key={u.member + u.dest} className="truncate pl-6 font-mono text-xs text-kumo-subtle" title={`${u.member}: ${u.dest}`}>
-                    → {u.member}:{u.dest}
+                    → {u.member}
                     {u.rw ? "" : " (ro)"}
                   </div>
                 ))}
               </div>
             ))}
           </Node>
-          <Node title="Environment" count={[...byName.values()].reduce((n, c) => n + c.env.length, 0)}>
-            {[...byName.values()]
-              .filter((c) => c.env.length)
-              .map((c) => (
-                <Item key={c.name} icon={TextTIcon} label={`${c.env.length} names`}>
-                  <span className="truncate font-mono text-xs" title={c.env.join(", ")}>
-                    {c.name}
-                  </span>
-                </Item>
-              ))}
+          <Node title="Shared environment" count={sharedEnv.length}>
+            {sharedEnv.map(([n, ms]) => (
+              <Item key={n} icon={TextTIcon} label={`${ms.length} containers`}>
+                <span className="truncate font-mono text-xs" title={ms.join(", ")}>
+                  {n}
+                </span>
+              </Item>
+            ))}
           </Node>
-          <Node title="Networks" count={shownNetworks(group.networks).length}>
-            {shownNetworks(group.networks).map((n) => (
+          <Node title="Networks" count={networks.length}>
+            {networks.map((n) => (
               <Item key={n} icon={NetworkIcon}>
                 <span className="truncate">{n}</span>
               </Item>
             ))}
           </Node>
-          {group.quadlets.length > 0 && (
-            <Node title="Quadlet files" count={group.quadlets.length}>
-              {[...group.quadlets]
-                .filter((q) => !q.name.includes("@.") && !q.name.startsWith("homeflare-rt-"))
-                .sort((a, b) => a.name.localeCompare(b.name))
-                .map((q) => (
-                  <Item key={q.name} icon={FileCodeIcon} label={quadletStatus(q.status)}>
-                    <span className="truncate font-mono text-xs" title={q.path}>
-                      {q.name}
-                    </span>
-                  </Item>
-                ))}
+          {quadlets.length > 0 && (
+            <Node title="Quadlet files" count={quadlets.length}>
+              {quadlets.map((q) => (
+                <Item key={q.name} icon={FileCodeIcon} label={quadletStatus(q.status)}>
+                  <span className="truncate font-mono text-xs" title={q.path}>
+                    {q.name}
+                  </span>
+                </Item>
+              ))}
             </Node>
           )}
         </div>
       </div>
     </Canvas>
+  );
+}
+
+// MemberNode is one container (or unit) of a group: its own small diagram
+// of what reaches it and what it uses. Shared storage and environment are
+// tagged; the frame's side lists who else uses them.
+function MemberNode(props: {
+  m: Process;
+  c?: ContainerInfo;
+  hosts: { name: string; exposure?: string }[];
+  sharedMount: (m: ContainerInfo["mounts"][number]) => boolean;
+  sharedEnv: (n: string) => boolean;
+}) {
+  const { m, c, hosts } = props;
+  const env = (c?.env ?? []).filter((n) => !baseEnv.has(n));
+  const own = env.filter((n) => !props.sharedEnv(n));
+  const shared = env.length - own.length;
+  const label = (t: string, n?: number) => (
+    <div className="mt-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-kumo-subtle">
+      {t}
+      {n !== undefined && <span className="tabular-nums">{n}</span>}
+    </div>
+  );
+  return (
+    <div className={`overflow-hidden rounded-lg bg-kumo-base shadow-xs ring ring-kumo-line ${isUp(m) ? "" : "opacity-70"}`}>
+      <Link href={processPath(m.kind, m.name)} className="flex h-10 items-center gap-2 border-b border-kumo-line px-3 hover:bg-kumo-tint/50">
+        <span className={`size-2 shrink-0 rounded-full ${isUp(m) ? "bg-kumo-success" : "bg-kumo-danger"}`} />
+        {m.kind === "unit" ? <GearSixIcon className="shrink-0 text-kumo-subtle" /> : <ShippingContainerIcon className="shrink-0 text-kumo-subtle" />}
+        <span className="truncate text-sm font-medium text-kumo-link">{m.name}</span>
+        <span className="ml-auto shrink-0 text-xs text-kumo-subtle">{c?.state ?? m.state}</span>
+      </Link>
+      <div className="px-3 pb-2.5 pt-1.5 text-sm">
+        <div className="truncate font-mono text-xs text-kumo-subtle" title={m.image ?? m.description}>
+          {m.worker ? (
+            <Link href={`/workers/${encodeURIComponent(m.worker)}`} className="text-kumo-link hover:underline">
+              Worker {m.worker}'s runtime
+            </Link>
+          ) : (
+            (m.image ?? m.description)
+          )}
+        </div>
+        {c?.unit && <div className="truncate font-mono text-xs text-kumo-subtle">{c.unit}</div>}
+
+        {(hosts.length > 0 || (c?.ports.length ?? 0) > 0) && (
+          <>
+            {label("Reached by")}
+            {hosts.map((s) => (
+              <div key={s.name} className="flex items-center gap-1.5 py-0.5">
+                {s.exposure === "public" ? <GlobeHemisphereWestIcon className="shrink-0 text-kumo-subtle" /> : <HouseIcon className="shrink-0 text-kumo-subtle" />}
+                <Link href={`/services/${encodeURIComponent(s.name)}`} className="truncate text-xs text-kumo-link hover:underline">
+                  {s.name}
+                </Link>
+              </div>
+            ))}
+            {c?.ports.map((p) => (
+              <div key={p.host_port + p.container_port} className="flex items-center gap-1.5 py-0.5 font-mono text-xs">
+                <PlugIcon className="shrink-0 text-kumo-subtle" />
+                <span className="truncate">
+                  {p.host_ip && p.host_ip !== "0.0.0.0" ? p.host_ip : ""}:{p.host_port} → {p.container_port}
+                </span>
+              </div>
+            ))}
+          </>
+        )}
+
+        {c && c.mounts.length > 0 && (
+          <>
+            {label("Storage", c.mounts.length)}
+            {c.mounts.map((mt) => (
+              <div key={mt.destination} className="py-0.5" title={`${mountSource(mt)} → ${mt.destination}`}>
+                <div className="flex items-center gap-1.5">
+                  {mt.type === "volume" ? <HardDriveIcon className="shrink-0 text-kumo-subtle" /> : <FolderIcon className="shrink-0 text-kumo-subtle" />}
+                  <code className="min-w-0 truncate font-mono text-xs">{mt.destination}</code>
+                  {!mt.rw && <span className="shrink-0 text-[11px] text-kumo-subtle">ro</span>}
+                  {props.sharedMount(mt) && <span className="ml-auto shrink-0 rounded bg-(--hf-accent)/15 px-1.5 text-[11px] text-(--hf-accent)">shared</span>}
+                </div>
+                <div className="truncate pl-5 font-mono text-[11px] text-kumo-subtle">← {mountSource(mt)}</div>
+              </div>
+            ))}
+          </>
+        )}
+
+        {env.length > 0 && (
+          <>
+            {label("Environment", env.length)}
+            <div className="mt-1 flex flex-wrap gap-1">
+              {own.map((n) => (
+                <code key={n} className="rounded bg-kumo-tint px-1.5 py-0.5 font-mono text-[11px]">
+                  {n}
+                </code>
+              ))}
+              {shared > 0 && (
+                <span className="rounded bg-(--hf-accent)/15 px-1.5 py-0.5 text-[11px] text-(--hf-accent)" title={env.filter(props.sharedEnv).join(", ")}>
+                  +{shared} shared
+                </span>
+              )}
+            </div>
+          </>
+        )}
+        {c && c.networks.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-kumo-subtle">
+            {c.networks.map((n) => (
+              <span key={n.name} className="flex items-center gap-1">
+                <NetworkIcon className="shrink-0" />
+                {n.name}
+                {n.ip && <span className="font-mono">{n.ip}</span>}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
