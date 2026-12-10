@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CrumbsSlot } from "./crumbs";
 import { Link, useLocation } from "wouter";
-import { Button, Sidebar, useSidebar } from "@cloudflare/kumo";
+import { Button, DropdownMenu, Sidebar, useSidebar } from "@cloudflare/kumo";
 import {
   ArchiveBoxIcon,
   ArrowsSplitIcon,
@@ -17,6 +17,7 @@ import {
   HardDrivesIcon,
   ShippingContainerIcon,
   HouseIcon,
+  InfoIcon,
   KeyIcon,
   ListIcon,
   ListMagnifyingGlassIcon,
@@ -25,6 +26,7 @@ import {
   SignOutIcon,
   StackIcon,
   TreeStructureIcon,
+  type Icon,
 } from "@phosphor-icons/react";
 import { useRecordVisits } from "./recents";
 import { api, type User } from "../api";
@@ -34,14 +36,14 @@ import { Logo } from "./logo";
 // The top bar: the page's breadcrumbs (PageHeader puts them in slot) and,
 // on small screens where the sidebar is a drawer, the button that opens it.
 // On a wide screen without breadcrumbs it takes no room.
-function TopBar({ slot }: { slot: (el: HTMLElement | null) => void }) {
+function TopBar({ slot, menu }: { slot: (el: HTMLElement | null) => void; menu: ReactNode }) {
   const { isMobile, toggleSidebar, setOpenMobile } = useSidebar();
   const [location] = useLocation();
   // Close the drawer after navigating.
   useEffect(() => setOpenMobile(false), [location, setOpenMobile]);
   return (
     <div
-      className={`sticky top-0 z-10 flex min-h-12 items-center gap-2 border-b border-kumo-line bg-kumo-base px-2 py-1.5 md:px-6 ${isMobile ? "" : "has-[[data-crumbs]:empty]:hidden"}`}
+      className={`sticky top-0 z-10 flex min-h-12 items-center gap-2 border-b border-kumo-line bg-kumo-base px-2 py-1.5 md:px-6`}
     >
       {isMobile && (
         <>
@@ -60,6 +62,7 @@ function TopBar({ slot }: { slot: (el: HTMLElement | null) => void }) {
           isMobile ? "[&:not(:empty)]:before:mr-2 [&:not(:empty)]:before:h-5 [&:not(:empty)]:before:shrink-0 [&:not(:empty)]:before:border-l [&:not(:empty)]:before:border-kumo-line [&:not(:empty)]:before:content-['']" : ""
         }`}
       />
+      {menu}
     </div>
   );
 }
@@ -71,20 +74,9 @@ export function Shell(props: {
   onLogout: () => void;
   children: ReactNode;
 }) {
-  const [location, navigate] = useLocation();
+  const [location] = useLocation();
   const [crumbs, setCrumbs] = useState<HTMLElement | null>(null);
-  const is = (prefix: string) =>
-    location === prefix || location.startsWith(prefix + "/");
   useRecordVisits(location);
-
-  const logout = async () => {
-    try {
-      await api.logout();
-      props.onLogout();
-    } catch (e) {
-      notifyError(e, "Couldn't sign out");
-    }
-  };
 
   return (
     <Sidebar.Provider defaultOpen className="h-full min-h-0">
@@ -100,203 +92,40 @@ export function Shell(props: {
         <Sidebar.Content>
           <Sidebar.Group>
             <Sidebar.Menu>
-              <Sidebar.MenuButton
-                icon={HouseIcon}
-                active={location === "/"}
-                onClick={() => navigate("/")}
-              >
-                Account home
-              </Sidebar.MenuButton>
+              <Item icon={HouseIcon} to="/" exact>Home</Item>
             </Sidebar.Menu>
           </Sidebar.Group>
-          <Sidebar.Group>
-            <Sidebar.GroupLabel>Observability</Sidebar.GroupLabel>
-            <Sidebar.Menu>
-              <Sidebar.MenuButton
-                icon={ListMagnifyingGlassIcon}
-                active={is("/logs")}
-                onClick={() => navigate("/logs")}
-              >
-                Logs
-              </Sidebar.MenuButton>
-              <Sidebar.MenuButton
-                icon={ChartLineIcon}
-                active={is("/analytics")}
-                onClick={() => navigate("/analytics")}
-              >
-                Analytics
-              </Sidebar.MenuButton>
-              <Sidebar.MenuButton
-                icon={CpuIcon}
-                active={is("/processes")}
-                onClick={() => navigate("/processes")}
-              >
-                Processes
-              </Sidebar.MenuButton>
-            </Sidebar.Menu>
-          </Sidebar.Group>
-          <Sidebar.Group>
-            <Sidebar.GroupLabel>Compute</Sidebar.GroupLabel>
-            <Sidebar.Menu>
-              <Sidebar.MenuButton
-                icon={CodeIcon}
-                active={is("/workers")}
-                onClick={() => navigate("/workers")}
-              >
-                Workers
-              </Sidebar.MenuButton>
-              <Sidebar.MenuButton
-                icon={HammerIcon}
-                active={is("/builds")}
-                onClick={() => navigate("/builds")}
-              >
-                Builds
-              </Sidebar.MenuButton>
-              <Sidebar.MenuButton
-                icon={CubeIcon}
-                active={is("/durable-objects")}
-                onClick={() => navigate("/durable-objects")}
-              >
-                Durable Objects
-              </Sidebar.MenuButton>
-              <Sidebar.MenuButton
-                icon={StackIcon}
-                active={is("/queues")}
-                onClick={() => navigate("/queues")}
-              >
-                Queues
-              </Sidebar.MenuButton>
-              <Sidebar.MenuButton
-                icon={ShippingContainerIcon}
-                active={is("/containers")}
-                onClick={() => navigate("/containers")}
-              >
-                Containers
-              </Sidebar.MenuButton>
-            </Sidebar.Menu>
-          </Sidebar.Group>
-          <Sidebar.Group>
-            <Sidebar.GroupLabel>Media</Sidebar.GroupLabel>
-            <Sidebar.Menu>
-              <Sidebar.MenuButton
-                icon={FilmStripIcon}
-                active={is("/media")}
-                onClick={() => navigate("/media")}
-              >
-                Media Transformations
-              </Sidebar.MenuButton>
-            </Sidebar.Menu>
-          </Sidebar.Group>
-          <Sidebar.Group>
-            <Sidebar.GroupLabel>Networking</Sidebar.GroupLabel>
-            <Sidebar.Menu>
-              <Sidebar.MenuButton
-                icon={GlobeHemisphereWestIcon}
-                active={is("/domains")}
-                onClick={() => navigate("/domains")}
-              >
-                Domains
-              </Sidebar.MenuButton>
-              <Sidebar.MenuButton
-                icon={TreeStructureIcon}
-                active={is("/dns")}
-                onClick={() => navigate("/dns")}
-              >
-                DNS
-              </Sidebar.MenuButton>
-              <Sidebar.MenuButton
-                icon={PlugsConnectedIcon}
-                active={is("/services")}
-                onClick={() => navigate("/services")}
-              >
-                Services
-              </Sidebar.MenuButton>
-              <Sidebar.MenuButton
-                icon={ArrowsSplitIcon}
-                active={is("/routes")}
-                onClick={() => navigate("/routes")}
-              >
-                Routes
-              </Sidebar.MenuButton>
-            </Sidebar.Menu>
-          </Sidebar.Group>
-          <Sidebar.Group>
-            <Sidebar.GroupLabel>Storage and databases</Sidebar.GroupLabel>
-            <Sidebar.Menu>
-              <Sidebar.MenuButton
-                icon={DatabaseIcon}
-                active={is("/d1")}
-                onClick={() => navigate("/d1")}
-              >
-                D1 SQL databases
-              </Sidebar.MenuButton>
-              <Sidebar.MenuButton
-                icon={PackageIcon}
-                active={is("/r2")}
-                onClick={() => navigate("/r2")}
-              >
-                R2 object storage
-              </Sidebar.MenuButton>
-              <Sidebar.MenuButton
-                icon={ArchiveBoxIcon}
-                active={is("/s3")}
-                onClick={() => navigate("/s3")}
-              >
-                S3 storage
-              </Sidebar.MenuButton>
-              <Sidebar.MenuButton
-                icon={HardDrivesIcon}
-                active={is("/storage")}
-                onClick={() => navigate("/storage")}
-              >
-                Fleet storage
-              </Sidebar.MenuButton>
-            </Sidebar.Menu>
-          </Sidebar.Group>
-          <Sidebar.Group>
-            <Sidebar.GroupLabel>Manage account</Sidebar.GroupLabel>
-            <Sidebar.Menu>
-              <Sidebar.MenuButton
-                icon={GitBranchIcon}
-                active={is("/git-accounts")}
-                onClick={() => navigate("/git-accounts")}
-              >
-                Git accounts
-              </Sidebar.MenuButton>
-              <Sidebar.MenuButton
-                icon={KeyIcon}
-                active={is("/tokens")}
-                onClick={() => navigate("/tokens")}
-              >
-                API Tokens
-              </Sidebar.MenuButton>
-            </Sidebar.Menu>
-          </Sidebar.Group>
+          <Group label="Observability">
+            <Item icon={ListMagnifyingGlassIcon} to="/logs">Logs</Item>
+            <Item icon={ChartLineIcon} to="/analytics">Analytics</Item>
+          </Group>
+          <Group label="Workers" hint="celld">
+            <Item icon={CodeIcon} to="/workers">Workers</Item>
+            <Item icon={HammerIcon} to="/builds">Builds</Item>
+            <Item icon={StackIcon} to="/queues">Queues</Item>
+            <Item icon={CubeIcon} to="/durable-objects">Durable Objects</Item>
+          </Group>
+          <Group label="Worker data" hint="in each fleet">
+            <Item icon={DatabaseIcon} to="/d1">D1 databases</Item>
+            <Item icon={PackageIcon} to="/r2">R2 buckets</Item>
+            <Item icon={HardDrivesIcon} to="/storage">Fleet storage</Item>
+            <Item icon={FilmStripIcon} to="/media">Media</Item>
+          </Group>
+          <Group label="Network">
+            <Item icon={GlobeHemisphereWestIcon} to="/domains">Domains</Item>
+            <Item icon={TreeStructureIcon} to="/dns">DNS</Item>
+            <Item icon={ArrowsSplitIcon} to="/routes">Routes</Item>
+            <Item icon={PlugsConnectedIcon} to="/services">Services</Item>
+          </Group>
+          <Group label="This machine" hint="Podman · systemd">
+            <Item icon={CpuIcon} to="/processes">Processes</Item>
+            <Item icon={ShippingContainerIcon} to="/containers">Containers</Item>
+            <Item icon={ArchiveBoxIcon} to="/s3">S3 buckets</Item>
+          </Group>
         </Sidebar.Content>
-        <Sidebar.Footer>
-          <div className="flex items-center justify-between gap-2 px-2 py-1">
-            <div className="min-w-0">
-              <div className="truncate text-sm text-kumo-default">
-                {props.user.username}
-              </div>
-              <div className="truncate text-xs text-kumo-subtle">
-                {props.domain}
-              </div>
-              <Version version={props.version} />
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              shape="square"
-              icon={SignOutIcon}
-              aria-label="Sign out"
-              onClick={logout}
-            />
-          </div>
-        </Sidebar.Footer>
       </Sidebar>
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-kumo-canvas">
-        <TopBar slot={setCrumbs} />
+        <TopBar slot={setCrumbs} menu={<UserMenu {...props} />} />
         <div className="mx-auto max-w-6xl px-4 pb-6 pt-4 md:px-6 md:pb-8 md:pt-6">
           <CrumbsSlot.Provider value={crumbs}>{props.children}</CrumbsSlot.Provider>
         </div>
@@ -305,14 +134,71 @@ export function Shell(props: {
   );
 }
 
-// The version, linking to the About page (the version and the changelog).
-function Version(props: { version: string }) {
-  const label = `Homeflare ${props.version}`;
+// A sidebar group: a label, with a hint of what runs it.
+function Group(props: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="truncate text-xs text-kumo-subtle" title={label}>
-      <Link className="hover:underline" href="/about">
-        {label}
-      </Link>
-    </div>
+    <Sidebar.Group>
+      <Sidebar.GroupLabel>
+        {props.label}
+        {props.hint && <span className="ml-1.5 font-normal text-kumo-inactive">{props.hint}</span>}
+      </Sidebar.GroupLabel>
+      <Sidebar.Menu>{props.children}</Sidebar.Menu>
+    </Sidebar.Group>
+  );
+}
+
+function Item(props: { icon: Icon; to: string; exact?: boolean; children: ReactNode }) {
+  const [location, navigate] = useLocation();
+  const active = props.exact
+    ? location === props.to
+    : location === props.to || location.startsWith(props.to + "/");
+  return (
+    <Sidebar.MenuButton icon={props.icon} active={active} onClick={() => navigate(props.to)}>
+      {props.children}
+    </Sidebar.MenuButton>
+  );
+}
+
+// Top right: who's signed in, the account's settings, the version and sign out.
+function UserMenu(props: { user: User; domain: string; version: string; onLogout: () => void }) {
+  const [, navigate] = useLocation();
+  const logout = async () => {
+    try {
+      await api.logout();
+      props.onLogout();
+    } catch (e) {
+      notifyError(e, "Couldn't sign out");
+    }
+  };
+  const name = props.user.username;
+  return (
+    <DropdownMenu>
+      <DropdownMenu.Trigger
+        aria-label="Account"
+        className="ml-auto flex size-8 shrink-0 items-center justify-center rounded-full bg-(--hf-accent)/20 text-sm font-semibold uppercase text-(--hf-accent) ring ring-kumo-line hover:ring-(--hf-accent)"
+      >
+        {name.slice(0, 1)}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content align="end" className="min-w-56">
+        <div className="px-2 py-1.5">
+          <div className="truncate text-sm font-medium text-kumo-default">{name}</div>
+          <div className="truncate text-xs text-kumo-subtle">{props.domain}</div>
+        </div>
+        <DropdownMenu.Separator />
+        <DropdownMenu.Item icon={GitBranchIcon} onClick={() => navigate("/git-accounts")}>
+          Git accounts
+        </DropdownMenu.Item>
+        <DropdownMenu.Item icon={KeyIcon} onClick={() => navigate("/tokens")}>
+          API tokens
+        </DropdownMenu.Item>
+        <DropdownMenu.Item icon={InfoIcon} onClick={() => navigate("/about")}>
+          About <span className="ml-auto pl-3 font-mono text-xs text-kumo-subtle">{props.version}</span>
+        </DropdownMenu.Item>
+        <DropdownMenu.Separator />
+        <DropdownMenu.Item icon={SignOutIcon} variant="danger" onClick={logout}>
+          Sign out
+        </DropdownMenu.Item>
+      </DropdownMenu.Content>
+    </DropdownMenu>
   );
 }
