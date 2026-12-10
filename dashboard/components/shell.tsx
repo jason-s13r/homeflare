@@ -9,6 +9,7 @@ import {
   CodeIcon,
   CpuIcon,
   CubeIcon,
+  PlugIcon,
   DatabaseIcon,
   FilmStripIcon,
   GitBranchIcon,
@@ -106,6 +107,7 @@ export function Shell(props: {
             <Item icon={StackIcon} to="/queues">Queues</Item>
             <Item icon={FlowArrowIcon} to="/workflows">Workflows</Item>
             <Item icon={CubeIcon} to="/durable-objects">Durable Objects</Item>
+            <Item icon={PlugIcon} to="/bindings">Bindings</Item>
           </Group>
           <Group label="Worker data" hint="in each fleet">
             <Item icon={DatabaseIcon} to="/d1">D1 databases</Item>

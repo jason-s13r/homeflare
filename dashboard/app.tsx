@@ -1,3 +1,4 @@
+import { BindingsPage } from "./pages/bindings";
 import { PodPage, PodsPage } from "./pages/pods";
 import { KVNamespacePage, KVPage, WorkflowsPage } from "./pages/kv";
 import { useEffect, useState } from "react";
@@ -87,6 +88,7 @@ export function App() {
             <Route path="/logs" component={AllLogsPage} />
             <Route path="/analytics" component={AnalyticsPage} />
             <Route path="/builds" component={AllBuildsPage} />
+            <Route path="/bindings" component={BindingsPage} />
             <Route path="/pods" component={PodsPage} />
             <Route path="/system/:tab?">{(p) => <PodPage key="system" name="homeflare" tab={p.tab} system />}</Route>
             <Route path="/pods/:name/:tab?">

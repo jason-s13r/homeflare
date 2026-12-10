@@ -36,10 +36,11 @@ export const bindingKinds: Record<string, { label: string; icon: React.ElementTy
   media: { label: "Media Transformations", icon: FilmStripIcon, href: () => "/media" },
   workflow: { label: "Workflow", icon: FlowArrowIcon, href: () => "/workflows" },
   service: { label: "Service binding", icon: CodeIcon, href: (t) => workerPath(t) },
-  ratelimit: { label: "Rate limit", icon: GaugeIcon },
-  send_email: { label: "Email sending", icon: EnvelopeSimpleIcon },
-  assets: { label: "Static assets", icon: PackageIcon },
-  version_metadata: { label: "Version metadata", icon: TagIcon },
+  // No page of their own: the Bindings page lists every Worker's.
+  ratelimit: { label: "Rate limit", icon: GaugeIcon, href: () => "/bindings?type=ratelimit" },
+  send_email: { label: "Email sending", icon: EnvelopeSimpleIcon, href: () => "/bindings?type=send_email" },
+  assets: { label: "Static assets", icon: PackageIcon, href: () => "/bindings?type=assets" },
+  version_metadata: { label: "Version metadata", icon: TagIcon, href: () => "/bindings?type=version_metadata" },
 };
 
 // Where the connector lines meet a node: the middle of its header row.

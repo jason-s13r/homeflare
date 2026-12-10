@@ -42,6 +42,7 @@ const pages: { title: string; section: string; path: string }[] = [
   { title: "Homeflare system", section: "This machine", path: "/system" },
   { title: "KV namespaces", section: "Storage", path: "/kv" },
   { title: "Workflows", section: "Compute", path: "/workflows" },
+  { title: "Bindings", section: "Compute", path: "/bindings" },
   { title: "Domains", section: "Networking", path: "/domains" },
   { title: "DNS", section: "Networking", path: "/dns" },
   { title: "Services", section: "Networking", path: "/services" },
