@@ -1,0 +1,202 @@
+import { useEffect } from "react";
+import { Link, Redirect, useLocation } from "wouter";
+import { Badge, Banner, Breadcrumbs, Empty, LayerCard, Loader, Table, Tabs } from "@cloudflare/kumo";
+import { CubeIcon, NetworkIcon } from "@phosphor-icons/react";
+import { api, type ProcessKind } from "../api";
+import { podPath, podTabs, servicePath, useLoad, type PodTab } from "../lib";
+import { PageHeader } from "../components/page-header";
+import { GroupDiagram } from "../components/process-diagram";
+import { groupProcesses, isUp, type ProcessGroup } from "../components/process-groups";
+import { formatBytes, formatCPU, ResourcesPanel } from "../components/process-views";
+import { GroupRow, ProcessRow } from "./processes";
+import { ProcessOutput } from "./process-output";
+import { LogsTab } from "./worker-logs";
+import { MetricsTab } from "./worker-metrics";
+
+function useGroups() {
+  const data = useLoad(api.processes);
+  const { reload } = data;
+  // Keep states and resource use current.
+  useEffect(() => {
+    const t = setInterval(() => reload(), 15_000);
+    return () => clearInterval(t);
+  }, [reload]);
+  return { ...data, groups: data.data ? groupProcesses(data.data.processes).groups : undefined };
+}
+
+// Pods, and containers grouped by a shared network: each one the parts of
+// something, the way a Worker is.
+export function PodsPage() {
+  const { groups, error } = useGroups();
+  return (
+    <>
+      <PageHeader
+        title="Pods"
+        description="Podman pods, with the podless containers on their network, and containers that share a network of their own. Each is one thing made of several containers, like a Worker."
+      />
+      {error && <Banner variant="error">{error.message}</Banner>}
+      {!groups && !error && <Loader />}
+      {groups && groups.length === 0 && (
+        <LayerCard>
+          <LayerCard.Primary>
+            <Empty icon={<CubeIcon size={40} className="text-kumo-inactive" />} title="No pods" description="Containers in a pod, or sharing a network, show up here together." />
+          </LayerCard.Primary>
+        </LayerCard>
+      )}
+      {groups && groups.length > 0 && (
+        <LayerCard className="p-0">
+          <Table>
+            <Table.Header>
+              <Table.Row>
+                <Table.Head>Name</Table.Head>
+                <Table.Head>Network</Table.Head>
+                <Table.Head className="text-right">CPU</Table.Head>
+                <Table.Head className="text-right">Memory</Table.Head>
+                <Table.Head className="hidden lg:table-cell" />
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
+              {groups.map((g) => (
+                <GroupRow key={`${g.kind}:${g.name}`} g={g} />
+              ))}
+            </Table.Body>
+          </Table>
+        </LayerCard>
+      )}
+    </>
+  );
+}
+
+const tabLabels: Record<PodTab, string> = { overview: "Overview", metrics: "Metrics", logs: "Logs", output: "Output", resources: "Resources" };
+
+export function PodPage({ name, tab: path }: { name: string; tab?: string }) {
+  const { groups, error } = useGroups();
+  const [, navigate] = useLocation();
+  const tab = (path ?? "overview") as PodTab;
+  if (!podTabs.includes(tab)) return <Redirect replace to={podPath(name)} />;
+  // A pod by that name, else a network group.
+  const g: ProcessGroup | undefined = groups?.find((x) => x.kind === "pod" && x.name === name) ?? groups?.find((x) => x.name === name);
+  const up = g ? g.members.filter(isUp).length : 0;
+  const services = g ? [...new Set(g.members.flatMap((m) => m.services))] : [];
+  const sum = (f: (s: NonNullable<ProcessGroup["members"][number]["sample"]>) => number) =>
+    g ? g.members.reduce((n, p) => n + (p.sample && f(p.sample) > 0 ? f(p.sample) : 0), 0) : 0;
+  return (
+    <>
+      <PageHeader
+        above={
+          <Breadcrumbs>
+            <Breadcrumbs.Link href="/pods">Pods</Breadcrumbs.Link>
+            <Breadcrumbs.Separator />
+            {tab === "overview" ? (
+              <Breadcrumbs.Current>{name}</Breadcrumbs.Current>
+            ) : (
+              <>
+                <Breadcrumbs.Link href={podPath(name)}>{name}</Breadcrumbs.Link>
+                <Breadcrumbs.Separator />
+                <Breadcrumbs.Current>{tabLabels[tab]}</Breadcrumbs.Current>
+              </>
+            )}
+          </Breadcrumbs>
+        }
+        title={
+          <span className="inline-flex items-center gap-3">
+            <span className="font-mono">{name}</span>
+            {g && (
+              <Badge variant={up === g.members.length ? "green" : up ? "orange" : "red"}>
+                {up} of {g.members.length} up
+              </Badge>
+            )}
+          </span>
+        }
+        description={
+          g ? (
+            <span className="inline-flex flex-wrap items-center gap-x-2">
+              <span className="inline-flex items-center gap-1">
+                {g.kind === "pod" ? <CubeIcon /> : <NetworkIcon />}
+                {g.kind === "pod" ? "Pod" : "Network"}
+              </span>
+              {g.networks.length > 0 && <span>· network {g.networks.join(", ")}</span>}
+              {g.attached.size > 0 && <span>· {g.attached.size} joined by network</span>}
+              <span>
+                · {formatCPU(sum((s) => s.cpu))} CPU · {formatBytes(sum((s) => s.mem))}
+              </span>
+              {services.map((s) => (
+                <Link key={s} href={servicePath(s)} className="text-kumo-link hover:underline">
+                  · {s}
+                </Link>
+              ))}
+            </span>
+          ) : groups ? (
+            `There's no pod or network group called ${name} right now.`
+          ) : (
+            ""
+          )
+        }
+      />
+      {error && <Banner variant="error">{error.message}</Banner>}
+      {!groups && !error && <Loader />}
+      {g && (
+        <>
+          <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
+            <Tabs
+              variant="underline"
+              value={tab}
+              onValueChange={(v) => navigate(podPath(name, v as PodTab))}
+              tabs={podTabs.map((t) => ({ value: t, label: tabLabels[t] }))}
+            />
+          </div>
+          <div className="mt-4">
+            {tab === "overview" && (
+              <>
+                <GroupDiagram group={g} />
+                <LayerCard className="mt-4 p-0">
+                  <Table>
+                    <Table.Header>
+                      <Table.Row>
+                        <Table.Head>Name</Table.Head>
+                        <Table.Head>Used by</Table.Head>
+                        <Table.Head className="text-right">CPU</Table.Head>
+                        <Table.Head className="text-right">Memory</Table.Head>
+                        <Table.Head className="hidden text-right lg:table-cell">Network in / out</Table.Head>
+                      </Table.Row>
+                    </Table.Header>
+                    <Table.Body>
+                      {g.members.map((p) => (
+                        <ProcessRow key={p.key} p={p} nested />
+                      ))}
+                    </Table.Body>
+                  </Table>
+                </LayerCard>
+              </>
+            )}
+            {(tab === "metrics" || tab === "logs") &&
+              (services.length === 0 ? (
+                <LayerCard>
+                  <LayerCard.Primary>
+                    <Empty
+                      size="sm"
+                      title="No requests to show"
+                      description="Requests are counted from Caddy's access log for Homeflare services. Route a service to one of this pod's containers to see its traffic here; the containers' own output is on the Output tab."
+                    />
+                  </LayerCard.Primary>
+                </LayerCard>
+              ) : tab === "metrics" ? (
+                <MetricsTab sources={services.map((s) => `@${s}`)} />
+              ) : (
+                <LogsTab apps={services.map((s) => `@${s}`)} only={services.map((s) => `@${s}`)} />
+              ))}
+            {tab === "output" && <ProcessOutput only={g.members.map((p) => `${p.kind}:${p.name}`)} />}
+            {tab === "resources" && (
+              <ResourcesPanel
+                kind={"container" as ProcessKind}
+                name={name}
+                members={g.members.map((p) => ({ kind: p.kind, name: p.name }))}
+                note={`All ${g.members.length} containers added together; each one's own is on its page.`}
+              />
+            )}
+          </div>
+        </>
+      )}
+    </>
+  );
+}

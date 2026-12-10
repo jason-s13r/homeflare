@@ -26,8 +26,9 @@ export const ranges = {
   "7d": "Last 7 days",
 };
 
-export function useMetrics(app: string, range: string) {
-  return useLoad(() => api.metrics(app, range), [app, range]);
+export function useMetrics(app: string, range: string, sources?: string[]) {
+  const key = sources?.join(",");
+  return useLoad(() => (sources ? api.metricsOf(sources, range) : api.metrics(app, range)), [app, range, key]);
 }
 
 function tickFormat(range: string) {
@@ -162,10 +163,13 @@ export function ChartCard(props: {
 export function MetricsTab({
   app,
   service,
+  sources,
   children,
 }: {
   app?: App;
   service?: string;
+  // Several Workers or services ("@<host>") together.
+  sources?: string[];
   children?: (m: Metrics, range: string) => React.ReactNode;
 }) {
   const [range, setRange] = useState("24h");
@@ -173,7 +177,7 @@ export function MetricsTab({
     data: m,
     error,
     loading,
-  } = useMetrics(service ? `@${service}` : (app?.name ?? ""), range);
+  } = useMetrics(service ? `@${service}` : (app?.name ?? ""), range, sources);
   const dark = useDarkMode();
   const sc = statusColors(dark);
   const sum = (k: keyof Metrics["buckets"][number]) =>

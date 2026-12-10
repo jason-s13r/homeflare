@@ -1,3 +1,4 @@
+import { PodPage, PodsPage } from "./pages/pods";
 import { KVNamespacePage, KVPage, WorkflowsPage } from "./pages/kv";
 import { useEffect, useState } from "react";
 import { Redirect, Route, Switch } from "wouter";
@@ -86,6 +87,10 @@ export function App() {
             <Route path="/logs" component={AllLogsPage} />
             <Route path="/analytics" component={AnalyticsPage} />
             <Route path="/builds" component={AllBuildsPage} />
+            <Route path="/pods" component={PodsPage} />
+            <Route path="/pods/:name/:tab?">
+              {(p) => <PodPage key={p.name} name={decodeURIComponent(p.name)} tab={p.tab} />}
+            </Route>
             <Route path="/processes" component={ProcessesPage} />
             <Route path="/processes/:kind/:name">
               {(p) => (

@@ -65,6 +65,12 @@ export type ServiceTab = (typeof serviceTabs)[number];
 export const servicePath = (name: string, tab: ServiceTab = "overview", query = "") =>
   `/services/${encodeURIComponent(name)}${tab === "overview" ? "" : `/${tab}`}${query ? `?${query}` : ""}`;
 
+// A pod's (or network group's) page: /pods/<name> is its overview.
+export const podTabs = ["overview", "metrics", "logs", "output", "resources"] as const;
+export type PodTab = (typeof podTabs)[number];
+export const podPath = (name: string, tab: PodTab = "overview") =>
+  `/pods/${encodeURIComponent(name)}${tab === "overview" ? "" : `/${tab}`}`;
+
 // Tabs that were merged into others (Builds into Deployments, Variables and
 // Secrets into Settings, the Editor into its own page), so old links and
 // bookmarks still land somewhere sensible.

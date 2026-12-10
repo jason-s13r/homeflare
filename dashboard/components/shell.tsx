@@ -121,6 +121,7 @@ export function Shell(props: {
             <Item icon={PlugsConnectedIcon} to="/services">Services</Item>
           </Group>
           <Group label="This machine" hint="Podman · systemd">
+            <Item icon={CubeIcon} to="/pods">Pods</Item>
             <Item icon={CpuIcon} to="/processes">Processes</Item>
             <Item icon={ShippingContainerIcon} to="/containers">Containers</Item>
             <Item icon={ArchiveBoxIcon} to="/s3">S3 buckets</Item>

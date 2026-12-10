@@ -1089,6 +1089,8 @@ export const api = {
     ),
   // app "" means every Worker.
   // app is a Worker, "@<hostname>" for a Service, or "" for every Worker.
+  metricsOf: (sources: string[], range: string) =>
+    get<Metrics>(`/homeflare/v1/metrics?range=${range}&apps=${encodeURIComponent(sources.join(","))}`),
   metrics: (app: string, range: string) =>
     get<Metrics>(`${scope(app)}/metrics?range=${range}`),
   issues: (app: string, range: string) =>

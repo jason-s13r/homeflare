@@ -1,8 +1,7 @@
-import { GroupDiagram, ProcessDiagram } from "../components/process-diagram";
-import { groupPath, groupProcesses, isUp, type GroupKind, type ProcessGroup } from "../components/process-groups";
-import { ProcessOutput } from "./process-output";
+import { ProcessDiagram } from "../components/process-diagram";
+import { groupProcesses, isUp, type ProcessGroup } from "../components/process-groups";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useSearch } from "wouter";
+import { Link, Redirect, useLocation, useSearch } from "wouter";
 import {
   Badge,
   Banner,
@@ -24,7 +23,7 @@ import {
   PackageIcon,
 } from "@phosphor-icons/react";
 import { api, type Process, type ProcessKind, type ProcessList } from "../api";
-import { useLoad, workerPath } from "../lib";
+import { podPath, useLoad, workerPath } from "../lib";
 import { PageHeader } from "../components/page-header";
 import {
   formatBytes,
@@ -187,7 +186,7 @@ function stateBadge(p: Process) {
   return up ? null : <Badge variant="secondary">{p.state}</Badge>;
 }
 
-function GroupRow({ g }: { g: ProcessGroup }) {
+export function GroupRow({ g }: { g: ProcessGroup }) {
   const up = g.members.filter(isUp).length;
   const sum = (f: (s: NonNullable<Process["sample"]>) => number) =>
     g.members.reduce((n, p) => n + (p.sample && f(p.sample) > 0 ? f(p.sample) : 0), 0);
@@ -196,7 +195,7 @@ function GroupRow({ g }: { g: ProcessGroup }) {
       <Table.Cell>
         <div className="flex items-center gap-2">
           {g.kind === "pod" ? <CubeIcon className="shrink-0" aria-label="Pod" /> : <NetworkIcon className="shrink-0" aria-label="Network" />}
-          <Link href={groupPath(g)} className="font-medium text-kumo-link hover:underline">
+          <Link href={podPath(g.name)} className="font-medium text-kumo-link hover:underline">
             {g.kind} {g.name}
           </Link>
           <Badge variant={up === g.members.length ? "green" : up ? "orange" : "red"}>
@@ -212,7 +211,7 @@ function GroupRow({ g }: { g: ProcessGroup }) {
   );
 }
 
-function ProcessRow({ p, nested }: { p: Process; nested?: boolean }) {
+export function ProcessRow({ p, nested }: { p: Process; nested?: boolean }) {
   const s = p.sample;
   return (
     <Table.Row>
@@ -377,9 +376,8 @@ function MachineCard({ data }: { data: ProcessList }) {
 
 // A process's page, or a pod's or network's (its containers together).
 export function ProcessPage(props: { kind: ProcessKind; name: string }) {
-  const { data } = useLoad(api.processes);
   const k = props.kind as string;
-  if (k === "pod" || k === "network") return <GroupPage kind={k} name={props.name} data={data} />;
+  if (k === "pod" || k === "network") return <Redirect replace to={podPath(props.name)} />;
   return <ProcessDetail {...props} />;
 }
 
@@ -468,78 +466,3 @@ function ProcessDetail({
   );
 }
 
-// A pod, or containers sharing a network: its parts together, like a Worker.
-function GroupPage({ kind, name, data }: { kind: GroupKind; name: string; data?: ProcessList }) {
-  const search = useSearch();
-  const [, navigate] = useLocation();
-  const tab = new URLSearchParams(search).get("tab") ?? "overview";
-  const g = data && groupProcesses(data.processes).groups.find((x) => x.kind === kind && x.name === name);
-  const up = g ? g.members.filter(isUp).length : 0;
-  return (
-    <>
-      <PageHeader
-        above={
-          <Breadcrumbs>
-            <Breadcrumbs.Link href="/processes">Processes</Breadcrumbs.Link>
-            <Breadcrumbs.Separator />
-            <Breadcrumbs.Current>
-              {kind} {name}
-            </Breadcrumbs.Current>
-          </Breadcrumbs>
-        }
-        title={
-          <span>
-            <span className="font-mono">{name}</span> <span className="text-base font-normal text-kumo-subtle">{kind}</span>
-          </span>
-        }
-        description={
-          g
-            ? `${g.members.length} containers, ${up} up${g.networks.length ? ` · network ${g.networks.join(", ")}` : ""}${g.attached.size ? ` · ${g.attached.size} joined by network` : ""}`
-            : data
-              ? `There's no ${kind} called ${name} right now.`
-              : ""
-        }
-      />
-      {!data && <Loader />}
-      {g && (
-        <>
-          <Tabs
-            variant="underline"
-            value={tab}
-            onValueChange={(v) => navigate(groupPath(g, v === "overview" ? "" : String(v)))}
-            tabs={[
-              { value: "overview", label: "Overview" },
-              { value: "output", label: "Output" },
-            ]}
-          />
-          <div className="mt-4">
-            {tab === "overview" && (
-              <>
-                <GroupDiagram group={g} />
-                <LayerCard className="mt-4 p-0">
-                  <Table>
-                    <Table.Header>
-                      <Table.Row>
-                        <Table.Head>Name</Table.Head>
-                        <Table.Head>Used by</Table.Head>
-                        <Table.Head className="text-right">CPU</Table.Head>
-                        <Table.Head className="text-right">Memory</Table.Head>
-                        <Table.Head className="hidden text-right lg:table-cell">Network in / out</Table.Head>
-                      </Table.Row>
-                    </Table.Header>
-                    <Table.Body>
-                      {g.members.map((p) => (
-                        <ProcessRow key={p.key} p={p} nested />
-                      ))}
-                    </Table.Body>
-                  </Table>
-                </LayerCard>
-              </>
-            )}
-            {tab === "output" && <ProcessOutput only={g.members.map((p) => `${p.kind}:${p.name}`)} />}
-          </div>
-        </>
-      )}
-    </>
-  );
-}

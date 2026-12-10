@@ -61,10 +61,13 @@ export function LogsTab({
   app,
   apps,
   service,
+  only,
 }: {
   app?: App;
   apps?: string[];
   service?: string;
+  // Only these sources (Workers, or services as "@<host>"), as for a pod.
+  only?: string[];
 }) {
   const [worker, setWorker] = useState(() => initialParam("worker") ?? "all");
   const name = service ? `@${service}` : (app?.name ?? "");
@@ -92,8 +95,10 @@ export function LogsTab({
     // "workers" and "services" pick every source of that kind (services'
     // logs are "@<hostname>").
     apps:
-      app || service || worker === "all"
+      app || service
         ? undefined
+        : worker === "all"
+          ? only?.join(",")
         : worker === "workers"
           ? (apps ?? []).filter((a) => !a.startsWith("@")).join(",")
           : worker === "services"

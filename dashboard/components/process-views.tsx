@@ -16,6 +16,7 @@ import {
   type LogLine,
   type ProcessKind,
   type ResourceSample,
+  type ResourceSeries,
 } from "../api";
 import { notifyError, useLoad } from "../lib";
 import { echarts, useDarkMode } from "./charts";
@@ -68,16 +69,23 @@ export function ResourcesPanel({
   name,
   cpus,
   note,
+  members,
 }: {
   kind: ProcessKind;
   name: string;
   cpus?: number; // for the machine: CPU is shown as a share of all cores
   note?: string;
+  // Several processes summed, as for a pod: kind and name then only label it.
+  members?: { kind: ProcessKind; name: string }[];
 }) {
   const [range, setRange] = useState("1h");
+  const memberKey = members?.map((m) => `${m.kind}:${m.name}`).join(",");
   const { data, error, loading, reload } = useLoad(
-    () => api.processResources(kind, name, range),
-    [kind, name, range],
+    () =>
+      members
+        ? Promise.all(members.map((m) => api.processResources(m.kind, m.name, range).catch(() => undefined))).then(sumSeries)
+        : api.processResources(kind, name, range),
+    [kind, name, range, memberKey],
   );
   // Keep the short ranges moving.
   useEffect(() => {
@@ -564,4 +572,24 @@ export function OutputPanel({
       )}
     </Section>
   );
+}
+
+// sumSeries adds processes' samples taken at the same time (the sampler
+// reads them all together), each counter only where it's tracked.
+function sumSeries(list: (ResourceSeries | undefined)[]): ResourceSeries {
+  const ok = list.filter((x): x is ResourceSeries => !!x);
+  const byT = new Map<number, ResourceSample>();
+  const keys = ["cpu", "mem", "mem_limit", "net_rx", "net_tx", "disk_r", "disk_w", "pids", "cpu_max", "mem_max"] as const;
+  for (const s of ok)
+    for (const x of s.samples) {
+      const t = byT.get(x.t) ?? { t: x.t, cpu: -1, mem: -1, mem_limit: -1, net_rx: -1, net_tx: -1, disk_r: -1, disk_w: -1, pids: -1 };
+      for (const k of keys) {
+        const v = x[k];
+        if (v === undefined || v < 0) continue;
+        t[k] = Math.max(0, t[k] ?? 0) + v;
+      }
+      byT.set(x.t, t);
+    }
+  const samples = [...byT.values()].sort((a, b) => a.t - b.t);
+  return { since: ok[0]?.since ?? 0, until: ok[0]?.until ?? 0, step_ms: ok[0]?.step_ms ?? 0, samples };
 }
