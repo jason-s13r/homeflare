@@ -379,3 +379,35 @@ func TestIssuesGroupsByNormalizedMessageAndFrame(t *testing.T) {
 		}
 	}
 }
+
+func TestStatsHistogramAndGroups(t *testing.T) {
+	now := time.UnixMilli(1_800_000_000_000)
+	s := &Service{Dir: t.TempDir(), Now: func() time.Time { return now }}
+	ev := func(id string, ago time.Duration, path string, status int) Event {
+		return Event{ID: id, App: "a", Timestamp: now.Add(-ago).UnixMilli(), Type: "fetch", Outcome: "ok", DurationMs: 5,
+			Request: &Request{Method: "GET", URL: "https://a.test" + path}, Response: &Response{Status: status}}
+	}
+	s.store([]Event{ev("1", time.Minute, "/x", 200), ev("2", 2*time.Minute, "/x", 502), ev("3", 50*time.Minute, "/y", 200), ev("4", 2*time.Hour, "/y", 200)})
+	since := now.Add(-time.Hour).UnixMilli()
+	st, err := s.Stats([]string{"a"}, Filter{}, since, now.UnixMilli()+1, "path")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Total.Events != 3 || st.Total.Errors != 1 {
+		t.Errorf("total = %+v, want 3 events, 1 error", st.Total)
+	}
+	if len(st.Groups) != 2 || st.Groups[0].Key != "/x" || st.Groups[0].Events != 2 || st.Groups[0].Errors != 1 {
+		t.Errorf("groups = %+v", st.Groups)
+	}
+	n := 0
+	for _, b := range st.Buckets {
+		n += b.Events
+	}
+	if n != 3 {
+		t.Errorf("buckets hold %d events, want 3", n)
+	}
+	st, _ = s.Stats([]string{"a"}, Filter{Where: []Where{{Field: "status", Value: "502", Not: true}}}, since, now.UnixMilli()+1, "")
+	if st.Total.Events != 2 {
+		t.Errorf("where status!=502: %d events, want 2", st.Total.Events)
+	}
+}

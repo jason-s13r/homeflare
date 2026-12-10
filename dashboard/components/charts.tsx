@@ -135,3 +135,80 @@ export function Sparkline({
   }, [el, data, color, dark, bars, format, label]);
   return <div ref={setEl} style={{ height }} className="w-full" />;
 }
+
+// EventsHistogram: events over time, failed ones stacked on top. Drag across
+// it (or tap a bar) to zoom to that time.
+export function EventsHistogram(props: {
+  buckets: { t: number; events: number; errors: number }[];
+  bucketMs: number;
+  height?: number;
+  onZoom: (since: number, until: number) => void;
+}) {
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const dark = useDarkMode();
+  const { buckets, bucketMs, onZoom } = props;
+  useEffect(() => {
+    if (!el) return;
+    const chart = echarts.init(el, undefined, { renderer: "canvas" });
+    const text = dark ? "#a3a19b" : "#6b6b6b";
+    const span = (buckets.at(-1)?.t ?? 0) - (buckets[0]?.t ?? 0);
+    const fmt = (t: number) =>
+      new Date(t).toLocaleString(undefined, span > 36 * 3600e3 ? { month: "short", day: "numeric", hour: "2-digit" } : { hour: "2-digit", minute: "2-digit" });
+    chart.setOption({
+      animation: false,
+      grid: { left: 36, right: 8, top: 8, bottom: 22 },
+      xAxis: {
+        type: "category",
+        data: buckets.map((b) => b.t),
+        axisLabel: { color: text, fontSize: 11, formatter: (v: string) => fmt(Number(v)), hideOverlap: true },
+        axisTick: { show: false },
+        axisLine: { lineStyle: { color: dark ? "#333" : "#e5e5e5" } },
+      },
+      yAxis: {
+        type: "value",
+        minInterval: 1,
+        splitNumber: 3,
+        axisLabel: { color: text, fontSize: 11 },
+        splitLine: { lineStyle: { color: dark ? "#2a2a2a" : "#efefef" } },
+      },
+      tooltip: {
+        trigger: "axis",
+        confine: true,
+        backgroundColor: dark ? "#1f1f1e" : "#fff",
+        borderColor: dark ? "#333" : "#e5e5e5",
+        textStyle: { color: dark ? "#efede8" : "#1a1a1a", fontSize: 12 },
+        formatter: (ps: { dataIndex: number }[]) => {
+          const b = buckets[ps[0].dataIndex];
+          return `${new Date(b.t).toLocaleString()}<br/>${b.events - b.errors} OK · <b style="color:#dc3c3d">${b.errors} failed</b>`;
+        },
+      },
+      brush: { xAxisIndex: 0, brushType: "lineX", brushMode: "single", transformable: false, throttleType: "debounce", brushStyle: { color: "rgba(66,144,240,0.15)", borderColor: "#4290F0" } },
+      toolbox: { show: false },
+      series: [
+        { type: "bar", stack: "e", name: "OK", data: buckets.map((b) => b.events - b.errors), itemStyle: { color: "#4290F0" }, barCategoryGap: "20%" },
+        { type: "bar", stack: "e", name: "Failed", data: buckets.map((b) => b.errors), itemStyle: { color: "#dc3c3d", borderRadius: [2, 2, 0, 0] } },
+      ],
+      aria: { enabled: true, label: { description: "Events over time; failed events stacked in red." } },
+    });
+    chart.dispatchAction({ type: "takeGlobalCursor", key: "brush", brushOption: { brushType: "lineX", brushMode: "single" } });
+    chart.on("brushEnd", (e: unknown) => {
+      const area = (e as { areas?: { coordRange?: [number, number] }[] }).areas?.[0]?.coordRange;
+      if (!area) return;
+      const [a, b] = area;
+      const lo = buckets[Math.max(0, Math.min(a, b))];
+      const hi = buckets[Math.min(buckets.length - 1, Math.max(a, b))];
+      if (lo && hi) onZoom(lo.t, hi.t + bucketMs);
+    });
+    chart.on("click", (p: { dataIndex?: number }) => {
+      const b = p.dataIndex !== undefined ? buckets[p.dataIndex] : undefined;
+      if (b) onZoom(b.t, b.t + bucketMs);
+    });
+    const ro = new ResizeObserver(() => chart.resize());
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      chart.dispose();
+    };
+  }, [el, buckets, bucketMs, dark, onZoom]);
+  return <div ref={setEl} style={{ height: props.height ?? 140 }} className="w-full touch-pan-y" />;
+}

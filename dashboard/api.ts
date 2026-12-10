@@ -697,17 +697,47 @@ export type LogFilter = {
   level?: string;
   type?: string;
   issue?: string;
+  since?: number;
+  // field=value or field!=value conditions (see LogStats' group fields).
+  where?: string[];
   before?: number;
   limit?: number;
 };
 
 function logQuery(f: LogFilter) {
   const p = new URLSearchParams();
-  for (const [k, v] of Object.entries(f))
-    if (v !== undefined && v !== "") p.set(k, String(v));
+  for (const [k, v] of Object.entries(f)) {
+    if (Array.isArray(v)) for (const x of v) p.append(k, x);
+    else if (v !== undefined && v !== "") p.set(k, String(v));
+  }
   const s = p.toString();
   return s ? `?${s}` : "";
 }
+
+export const groupFields = {
+  path: "Path",
+  status: "Status",
+  method: "Method",
+  host: "Host",
+  type: "Invocation type",
+  outcome: "Outcome",
+  level: "Log level",
+  exception: "Exception",
+  cell: "Durable Object class",
+  client_ip: "Client IP",
+  user_agent: "User agent",
+  app: "Worker",
+} as const;
+export type GroupField = keyof typeof groupFields;
+export type LogStats = {
+  since: number;
+  until: number;
+  bucket_ms: number;
+  buckets: { t: number; events: number; errors: number }[];
+  total: { events: number; errors: number };
+  group_by?: string;
+  groups?: { key: string; events: number; errors: number; p50_ms: number; p99_ms: number }[];
+};
 
 export type IssueKind = "exception" | "status" | "scan";
 export type IssueStatus = "active" | "resolved" | "ignored";
@@ -1180,6 +1210,8 @@ export const api = {
     ),
   buildLogURL: (app: string, id: string, follow = false) =>
     `/homeflare/v1/apps/${encodeURIComponent(app)}/builds/${id}/log${follow ? "?follow=1" : ""}`,
+  logStats: (app: string, f: LogFilter & { until?: number; group?: string }) =>
+    get<LogStats>(`${scope(app)}/logs/stats${logQuery(f)}`),
   liveLogsURL: (app: string, f: LogFilter) =>
     `${scope(app)}/logs/live${logQuery(f)}`,
 

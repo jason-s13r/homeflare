@@ -21,6 +21,16 @@ type Filter struct {
 	Levels       []string `json:"level,omitempty"` // only events with a log line at one of these levels
 	Types        []string `json:"type,omitempty"`
 	Issue        string   `json:"issue,omitempty"` // only events showing this issue (an Issue's ID)
+	Since        int64    `json:"since,omitempty"` // unix ms: only events from then on
+	// Where are field=value conditions on GroupFields, all of which must hold.
+	Where []Where `json:"where,omitempty"`
+}
+
+// Where is one condition: the event's field (see GroupFields) has Value.
+type Where struct {
+	Field string `json:"field"`
+	Value string `json:"value"`
+	Not   bool   `json:"not,omitempty"`
 }
 
 // cfFilter is one entry of Cloudflare's {"filters": [...]} tail body.
@@ -121,6 +131,14 @@ func (f Filter) Match(ev Event) bool {
 	}
 	if f.Issue != "" && !slices.Contains(IssueIDs(ev), f.Issue) {
 		return false
+	}
+	if f.Since > 0 && ev.Timestamp < f.Since {
+		return false
+	}
+	for _, w := range f.Where {
+		if slices.Contains(groupKeys(ev, w.Field), w.Value) == w.Not {
+			return false
+		}
 	}
 	if f.Query != "" && !matchText(ev, strings.ToLower(f.Query)) {
 		return false

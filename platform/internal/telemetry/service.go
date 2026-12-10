@@ -399,8 +399,9 @@ func (s *Service) Query(app string, f Filter, before int64, limit int) ([]Event,
 	}
 	var days []string
 	lastDay := time.UnixMilli(before).UTC().Format("2006-01-02")
+	firstDay := time.UnixMilli(f.Since).UTC().Format("2006-01-02")
 	for _, e := range entries {
-		if d := strings.TrimSuffix(e.Name(), ".jsonl"); d <= lastDay {
+		if d := strings.TrimSuffix(e.Name(), ".jsonl"); d <= lastDay && d >= firstDay {
 			days = append(days, d)
 		}
 	}

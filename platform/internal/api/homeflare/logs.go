@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,9 @@ func registerLogs(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/logs", d.Require(auth.WorkersScriptsRead, h.queryLogs))
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/logs/live", d.Require(auth.WorkersScriptsRead, h.liveLogs))
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/metrics", d.Require(auth.WorkersScriptsRead, h.metrics))
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/logs/stats", d.Require(auth.WorkersScriptsRead, h.logStats))
+	mux.HandleFunc("GET "+prefix+"/logs/stats", d.Require(auth.WorkersScriptsRead, h.logStats))
+	mux.HandleFunc("GET "+prefix+"/services/{name}/logs/stats", d.Require(auth.WorkersScriptsRead, h.logStats))
 	// Across Workers: every app, or ?apps=a,b.
 	mux.HandleFunc("GET "+prefix+"/logs", d.Require(auth.WorkersScriptsRead, h.queryLogs))
 	mux.HandleFunc("GET "+prefix+"/logs/live", d.Require(auth.WorkersScriptsRead, h.liveLogs))
@@ -80,10 +84,51 @@ func logFilter(r *http.Request) telemetry.Filter {
 		}
 		return out
 	}
-	return telemetry.Filter{
+	f := telemetry.Filter{
 		Query: q.Get("q"), Outcomes: list("outcome"), Levels: list("level"), Types: list("type"), Methods: list("method"),
 		Issue: q.Get("issue"),
 	}
+	f.Since, _ = strconv.ParseInt(q.Get("since"), 10, 64)
+	// where=field=value, or where=field!=value; repeated.
+	for _, w := range q["where"] {
+		field, value, ok := strings.Cut(w, "=")
+		if !ok || field == "" {
+			continue
+		}
+		not := strings.HasSuffix(field, "!")
+		f.Where = append(f.Where, telemetry.Where{Field: strings.TrimSuffix(field, "!"), Value: value, Not: not})
+	}
+	return f
+}
+
+// logStats: GET .../logs/stats?since=&until=&group=<field>&<filters>: the
+// matching events' histogram and counts by field.
+func (h *handlers) logStats(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	apps, ok := h.logsApps(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	until, _ := strconv.ParseInt(q.Get("until"), 10, 64)
+	if until <= 0 {
+		until = time.Now().UnixMilli() + 1
+	}
+	f := logFilter(r)
+	since := f.Since
+	if since <= 0 {
+		since = until - 24*time.Hour.Milliseconds()
+	}
+	group := q.Get("group")
+	if group != "" && !slices.Contains(telemetry.GroupFields, group) {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "group must be one of "+strings.Join(telemetry.GroupFields, ", "))
+		return
+	}
+	st, err := h.d.Telemetry.Stats(apps, f, since, until, group)
+	if err != nil {
+		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, st)
 }
 
 func (h *handlers) logsApp(w http.ResponseWriter, r *http.Request) (string, bool) {

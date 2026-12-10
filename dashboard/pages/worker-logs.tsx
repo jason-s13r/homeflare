@@ -2,6 +2,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -29,9 +30,13 @@ import {
   type App,
   type LogEvent,
   type LogFilter,
+  type LogStats,
+  type GroupField,
+  groupFields,
   type TraceSpan,
 } from "../api";
 import { initialParam, notifyError } from "../lib";
+import { EventsHistogram, formatMs } from "../components/charts";
 import { Section } from "./worker";
 
 const outcomes = { all: "All outcomes", ok: "OK", exception: "Errors" };
@@ -46,6 +51,8 @@ const levelSets: Record<string, string[]> = {
   warn: ["warn", "error"],
   log: ["log", "warn", "error"],
 };
+const ranges: Record<string, string> = { "15m": "Last 15 minutes", "1h": "Last hour", "24h": "Last 24 hours", "7d": "Last 7 days" };
+const rangeMs: Record<string, number> = { "15m": 15 * 60e3, "1h": 3600e3, "24h": 24 * 3600e3, "7d": 7 * 24 * 3600e3 };
 const PAGE = 50;
 const MAX_LIVE = 500;
 
@@ -67,6 +74,13 @@ export function LogsTab({
   const [level, setLevel] = useState("all");
   // From an issue's "View its events": only events showing that issue.
   const [issue, setIssue] = useState(() => initialParam("issue") ?? "");
+  // The time window: a range back from now, or a zoomed-in stretch.
+  const [range, setRange] = useState("24h");
+  const [zoom, setZoom] = useState<{ since: number; until: number }>();
+  const [where, setWhere] = useState<string[]>(() => (initialParam("where") ? [initialParam("where")!] : []));
+  const [group, setGroup] = useState<GroupField | "">("");
+  const [stats, setStats] = useState<LogStats>();
+  const [tick, setTick] = useState(0);
   const [live, setLive] = useState(false);
   const [events, setEvents] = useState<LogEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -80,15 +94,19 @@ export function LogsTab({
     outcome: outcome === "all" ? undefined : outcome,
     level: level === "all" ? undefined : levelSets[level].join(","),
     issue: issue || undefined,
+    where: where.length ? where : undefined,
   };
-  const key = JSON.stringify(filter);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const win = useMemo(() => zoom ?? { since: Date.now() - rangeMs[range], until: 0 }, [zoom, range, tick]);
+  filter.since = win.since;
+  const key = JSON.stringify(filter) + win.until;
 
   const load = useCallback(
     async (before?: number) => {
       setLoading(true);
       setError(undefined);
       try {
-        const page = await api.logs(name, { ...filter, before, limit: PAGE });
+        const page = await api.logs(name, { ...filter, before: before ?? (win.until || undefined), limit: PAGE });
         setEvents((prev) => (before ? [...prev, ...page] : page));
         setMore(page.length === PAGE);
       } catch (e) {
@@ -104,6 +122,28 @@ export function LogsTab({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The histogram and group-by table, for the same filter and window.
+  useEffect(() => {
+    let stale = false;
+    api
+      .logStats(name, { ...filter, until: win.until || undefined, group: group || undefined })
+      .then((s) => !stale && setStats(s))
+      .catch(() => !stale && setStats(undefined));
+    return () => {
+      stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name, key, group]);
+  const onZoom = useCallback((since: number, until: number) => setZoom({ since, until }), []);
+  // Adding field=value drops the field's other conditions; field!=value
+  // adds to its other exclusions.
+  const addWhere = (cond: string) =>
+    setWhere((w) => {
+      const [field] = cond.split(/!?=/);
+      const only = !cond.startsWith(`${field}!=`);
+      return [...w.filter((x) => x !== cond && !(x.split(/!?=/)[0] === field && (only || !x.startsWith(`${field}!=`)))), cond];
+    });
 
   // Live: new events arrive over Server-Sent Events and go on top.
   const seen = useRef(new Set<string>());
@@ -157,7 +197,7 @@ export function LogsTab({
           <Button
             size="sm"
             icon={ArrowClockwiseIcon}
-            onClick={() => load()}
+            onClick={() => (zoom ? load() : setTick((t) => t + 1))}
             loading={loading && !live}
           >
             Refresh
@@ -216,6 +256,17 @@ export function LogsTab({
             />
           </>
         )}
+        <Select
+          aria-label="Time range"
+          className="w-40"
+          items={zoom ? { ...ranges, zoom: "Zoomed in" } : ranges}
+          value={zoom ? "zoom" : range}
+          onValueChange={(v) => {
+            if (v === "zoom") return;
+            setZoom(undefined);
+            setRange(String(v));
+          }}
+        />
         {issue && (
           <button
             type="button"
@@ -227,6 +278,44 @@ export function LogsTab({
           </button>
         )}
       </form>
+      {(zoom || where.length > 0) && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-kumo-line px-4 py-2">
+          {zoom && (
+            <Chip onRemove={() => setZoom(undefined)}>
+              {new Date(zoom.since).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} –{" "}
+              {new Date(zoom.until).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+            </Chip>
+          )}
+          {where.map((w) => {
+            const [, f, op, v] = /^(\w+)(!?=)(.*)$/.exec(w) ?? [];
+            return (
+              <Chip key={w} onRemove={() => setWhere((x) => x.filter((y) => y !== w))}>
+                {groupFields[f as GroupField] ?? f} {op === "!=" ? "≠" : "="} <span className="font-mono">{v}</span>
+              </Chip>
+            );
+          })}
+        </div>
+      )}
+      {stats && (
+        <div className="border-b border-kumo-line px-4 pb-2 pt-3">
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-sm text-kumo-subtle">
+              <span className="font-medium tabular-nums text-kumo-default">{stats.total.events.toLocaleString()}</span> events ·{" "}
+              <span className={`tabular-nums ${stats.total.errors ? "text-kumo-danger" : ""}`}>{stats.total.errors.toLocaleString()} failed</span>
+              <span className="ml-2 hidden text-xs sm:inline">Drag across the chart, or tap a bar, to zoom in.</span>
+            </div>
+            <Select
+              aria-label="Group by"
+              className="w-48"
+              items={{ "": "Group by…", ...groupFields }}
+              value={group}
+              onValueChange={(v) => setGroup(String(v) as GroupField | "")}
+            />
+          </div>
+          <EventsHistogram buckets={stats.buckets} bucketMs={stats.bucket_ms} onZoom={onZoom} />
+          {group && stats.groups && <GroupTable field={group} stats={stats} onWhere={addWhere} />}
+        </div>
+      )}
       {error && <Banner variant="error">{error}</Banner>}
       {events.length === 0 ? (
         loading ? (
@@ -243,7 +332,7 @@ export function LogsTab({
               />
             }
             title={
-              search || issue || outcome !== "all" || level !== "all"
+              search || issue || where.length || outcome !== "all" || level !== "all"
                 ? "No matching events"
                 : "No logs yet"
             }
@@ -559,4 +648,65 @@ function formatDuration(ms: number) {
   if (ms < 1) return `${Math.round(ms * 1000)} µs`;
   if (ms < 1000) return `${ms < 10 ? ms.toFixed(2) : Math.round(ms)} ms`;
   return `${(ms / 1000).toFixed(2)} s`;
+}
+
+function Chip(props: { children: React.ReactNode; onRemove: () => void }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-kumo-tint py-0.5 pl-2.5 pr-1 text-xs text-kumo-default ring ring-kumo-line">
+      {props.children}
+      <button type="button" onClick={props.onRemove} aria-label="Remove" className="rounded-full p-0.5 hover:bg-kumo-line">
+        <XIcon />
+      </button>
+    </span>
+  );
+}
+
+// GroupTable: the matching events counted by one field, busiest first. A row
+// filters to (=) or excludes (≠) its value.
+function GroupTable(props: { field: GroupField; stats: LogStats; onWhere: (cond: string) => void }) {
+  const groups = props.stats.groups ?? [];
+  const max = Math.max(1, ...groups.map((g) => g.events));
+  if (!groups.length) return <div className="py-3 text-sm text-kumo-subtle">No values for {groupFields[props.field]}.</div>;
+  return (
+    <div className="mt-2 max-h-80 overflow-auto">
+      <table className="w-full text-sm">
+        <thead className="sticky top-0 bg-kumo-base text-left text-xs text-kumo-subtle">
+          <tr>
+            <th className="w-full py-1.5 pr-3 font-medium">{groupFields[props.field]}</th>
+            <th className="py-1.5 pr-3 text-right font-medium">Events</th>
+            <th className="py-1.5 pr-3 text-right font-medium">Failed</th>
+            <th className="hidden py-1.5 pr-3 text-right font-medium sm:table-cell">p50</th>
+            <th className="hidden py-1.5 pr-3 text-right font-medium sm:table-cell">p99</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((g) => (
+            <tr key={g.key} className="border-t border-kumo-line">
+              <td className="max-w-0 py-1.5 pr-3">
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 rounded bg-(--hf-accent)/15" style={{ width: `${(g.events / max) * 100}%` }} />
+                  <div className="relative truncate px-1.5 font-mono text-xs leading-6" title={g.key}>
+                    {g.key || "(empty)"}
+                  </div>
+                </div>
+              </td>
+              <td className="py-1.5 pr-3 text-right tabular-nums">{g.events.toLocaleString()}</td>
+              <td className={`py-1.5 pr-3 text-right tabular-nums ${g.errors ? "text-kumo-danger" : "text-kumo-subtle"}`}>{g.errors.toLocaleString()}</td>
+              <td className="hidden whitespace-nowrap py-1.5 pr-3 text-right tabular-nums text-kumo-subtle sm:table-cell">{formatMs(g.p50_ms)}</td>
+              <td className="hidden whitespace-nowrap py-1.5 pr-3 text-right tabular-nums text-kumo-subtle sm:table-cell">{formatMs(g.p99_ms)}</td>
+              <td className="whitespace-nowrap py-1 text-right">
+                <button type="button" className="rounded px-1.5 py-0.5 text-xs text-kumo-link hover:bg-kumo-tint" onClick={() => props.onWhere(`${props.field}=${g.key}`)} title="Only these">
+                  =
+                </button>
+                <button type="button" className="rounded px-1.5 py-0.5 text-xs text-kumo-link hover:bg-kumo-tint" onClick={() => props.onWhere(`${props.field}!=${g.key}`)} title="Exclude these">
+                  ≠
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
