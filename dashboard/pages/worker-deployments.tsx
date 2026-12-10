@@ -65,7 +65,7 @@ function ActiveDeployment({ app, dep }: { app: App; dep: Deployment }) {
   return (
     <LayerCard className="mb-4">
       <LayerCard.Secondary className="text-sm font-medium">Active deployment</LayerCard.Secondary>
-      <LayerCard.Primary className="flex flex-wrap items-end gap-x-8 gap-y-3 p-4">
+      <LayerCard.Primary className="flex flex-row flex-wrap items-end gap-x-8 gap-y-3 p-4">
         {fields.map(([k, v]) => (
           <div key={k} className="min-w-24">
             <div className="text-xs text-kumo-subtle">{k}</div>

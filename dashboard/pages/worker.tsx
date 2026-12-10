@@ -167,8 +167,8 @@ function Overview({ app }: { app: App }) {
 export function Section(props: { title: string; description?: string; actions?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <LayerCard className="mb-6">
-      <LayerCard.Secondary className="flex items-center justify-between gap-4">
-        <div>
+      <LayerCard.Secondary className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0 flex-1 basis-64">
           <div className="font-medium">{props.title}</div>
           {props.description && <div className="text-sm text-kumo-subtle">{props.description}</div>}
         </div>
