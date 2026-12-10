@@ -334,7 +334,7 @@ function FleetNode({ app, rt, error }: { app: App; rt?: RuntimeInfo; error?: Err
                 }
               >
                 {Array.from({ length: squares }, (_, i) => (
-                  <span key={i} className={`rounded-[2px] ${i < filled ? "bg-(--hf-accent)" : "bg-kumo-inactive/40"}`} />
+                  <span key={i} className={`rounded-[2px] ${i < filled ? "bg-(--hf-accent)" : "bg-kumo-fill ring ring-kumo-hairline"}`} />
                 ))}
               </div>
               <div className="flex justify-between py-0.5">
