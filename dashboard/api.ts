@@ -584,6 +584,7 @@ export type Process = {
   homeflare?: boolean;
   worker?: string;
   services: string[];
+  networks?: string[];
   sample?: ResourceSample;
 };
 export type HostInfo = {

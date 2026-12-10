@@ -20,6 +20,7 @@ import { api, type ProcessKind } from "../api";
 import { ago, useLoad } from "../lib";
 import { Canvas } from "./canvas";
 import { Arrow, Down, HEADER_Y, Item, Node } from "./worker-diagram";
+import { isUp, type ProcessGroup } from "./process-groups";
 
 const processPath = (kind: string, name: string, tab = "") =>
   `/processes/${kind}/${encodeURIComponent(name)}${tab ? `?tab=${tab}` : ""}`;
@@ -289,5 +290,166 @@ export function ProcessDiagram({ kind, name }: { kind: ProcessKind; name: string
         </p>
       )}
     </>
+  );
+}
+
+/**
+ * A pod (or a set of containers sharing a network) at a glance, like a
+ * Worker: what reaches any of it on the left, the group and each of its
+ * containers down the middle, and the storage, environment and networks they
+ * use on the right. Storage mounted by several members is marked shared.
+ */
+export function GroupDiagram({ group }: { group: ProcessGroup }) {
+  const containers = group.members.filter((m) => m.kind === "container");
+  const key = containers.map((c) => c.name).join(",");
+  const info = useLoad(
+    () => Promise.all(containers.map((c) => api.processInspect("container", c.name).then((d) => d.container).catch(() => undefined))),
+    [key],
+  );
+  const svcs = useLoad(api.services);
+  const byName = new Map((info.data ?? []).filter(Boolean).map((c) => [c!.name, c!]));
+  const routed = (svcs.data?.services ?? []).flatMap((s) => {
+    const m = group.members.find((p) => p.services.includes(s.name));
+    return m ? [{ s, m }] : [];
+  });
+  const ports = new Map<string, { host: string; to: string; member: string }>();
+  for (const c of byName.values())
+    for (const p of c.ports) {
+      const host = `${p.host_ip && p.host_ip !== "0.0.0.0" ? p.host_ip : ""}:${p.host_port}`;
+      if (!ports.has(host)) ports.set(host, { host, to: p.container_port, member: c.pod ? `pod ${c.pod.name}` : c.name });
+    }
+  const mounts = new Map<string, { label: string; type: string; uses: { member: string; dest: string; rw: boolean }[] }>();
+  for (const c of byName.values())
+    for (const m of c.mounts) {
+      const src = m.type === "volume" ? `volume ${m.name}` : m.source;
+      const e = mounts.get(src) ?? { label: src, type: m.type, uses: [] };
+      e.uses.push({ member: c.name, dest: m.destination, rw: m.rw });
+      mounts.set(src, e);
+    }
+  const mountList = [...mounts.values()].sort((a, b) => b.uses.length - a.uses.length || a.label.localeCompare(b.label));
+  const up = group.members.filter(isUp).length;
+  // Boxes open by what they hold when first drawn: wait for it.
+  if (!info.data || !svcs.data) return <div className="h-64 animate-pulse rounded-lg bg-kumo-tint/40" />;
+
+  const inputs: { key: string; node: ReactNode }[] = [
+    {
+      key: "hosts",
+      node: (
+        <Node title="Hostnames" count={routed.length} href="/services">
+          {routed.map(({ s, m }) => (
+            <Item key={s.name} icon={s.exposure === "public" ? GlobeHemisphereWestIcon : HouseIcon} label={m.name}>
+              <Link href={`/services/${encodeURIComponent(s.name)}`} className="truncate text-kumo-link hover:underline">
+                {s.name}
+              </Link>
+            </Item>
+          ))}
+        </Node>
+      ),
+    },
+    {
+      key: "ports",
+      node: (
+        <Node title="Published ports" count={ports.size}>
+          {[...ports.values()].map((p) => (
+            <Item key={p.host} icon={PlugIcon} label={p.to}>
+              <span className="truncate font-mono">{p.host}</span>
+            </Item>
+          ))}
+        </Node>
+      ),
+    },
+  ];
+
+  return (
+    <Canvas label={`${group.kind} ${group.name}: what reaches it, its containers, and what they use`}>
+      <div className="grid grid-cols-[17rem_2.5rem_20rem_2.5rem_20rem] items-start">
+        <div className="flex flex-col gap-3">
+          {inputs.map((n, i) => (
+            <div key={n.key} className="relative">
+              {n.node}
+              <span aria-hidden className={`absolute left-full w-5 border-t border-kumo-line ${HEADER_Y}`} />
+              {i < inputs.length - 1 && (
+                <span aria-hidden className={`absolute left-[calc(100%+1.25rem)] h-[calc(100%+0.75rem)] border-l border-kumo-line ${HEADER_Y}`} />
+              )}
+            </div>
+          ))}
+        </div>
+        <Arrow />
+        <div className="flex flex-col">
+          <div data-focus className="overflow-hidden rounded-lg bg-kumo-base shadow-sm ring ring-kumo-line">
+            <div className="flex h-11 items-center gap-2 border-b border-kumo-line px-3 font-medium">
+              {group.kind === "pod" ? <CubeIcon className="shrink-0" /> : <NetworkIcon className="shrink-0" />}
+              <span className="truncate">
+                {group.kind} {group.name}
+              </span>
+              <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs font-normal text-kumo-subtle">
+                <span className={`size-2 rounded-full ${up === group.members.length ? "bg-kumo-success" : up ? "bg-kumo-warning" : "bg-kumo-danger"}`} />
+                {up} of {group.members.length} up
+              </span>
+            </div>
+            <div className="divide-y divide-kumo-line">
+              {group.members.map((m) => {
+                const c = byName.get(m.name);
+                return (
+                  <Link key={m.key} href={`/processes/${m.kind}/${encodeURIComponent(m.name)}`} className="block px-3 py-2 hover:bg-kumo-tint/50">
+                    <div className="flex items-center gap-2 text-sm">
+                      <span className={`size-2 shrink-0 rounded-full ${isUp(m) ? "bg-kumo-success" : "bg-kumo-danger"}`} />
+                      <span className="truncate font-medium text-kumo-link">{m.name}</span>
+                      {group.attached.has(m.key) && <span className="ml-auto shrink-0 text-xs text-kumo-subtle">on its network</span>}
+                      {!group.attached.has(m.key) && m.name.endsWith("-infra") && <span className="ml-auto shrink-0 text-xs text-kumo-subtle">holds the network</span>}
+                    </div>
+                    <div className="truncate pl-4 font-mono text-xs text-kumo-subtle">
+                      {m.worker ? `Worker ${m.worker}'s runtime` : (m.image ?? m.description)}
+                      {c?.unit ? ` · ${c.unit}` : ""}
+                      {c && c.mounts.length ? ` · ${c.mounts.length} mount${c.mounts.length > 1 ? "s" : ""}` : ""}
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+        <Arrow />
+        <div className="flex flex-col gap-3">
+          <Node title="Storage" count={mountList.length}>
+            {mountList.map((m) => (
+              <div key={m.label} className="px-3 py-2 text-sm">
+                <div className="flex items-center gap-2">
+                  {m.type === "volume" ? <HardDriveIcon className="shrink-0 text-kumo-subtle" /> : <FolderIcon className="shrink-0 text-kumo-subtle" />}
+                  <span className="min-w-0 truncate font-mono text-xs" title={m.label}>
+                    {m.label}
+                  </span>
+                  {m.uses.length > 1 && <span className="ml-auto shrink-0 rounded bg-(--hf-accent)/15 px-1.5 text-xs text-(--hf-accent)">shared</span>}
+                </div>
+                {m.uses.map((u) => (
+                  <div key={u.member + u.dest} className="truncate pl-6 font-mono text-xs text-kumo-subtle" title={`${u.member}: ${u.dest}`}>
+                    → {u.member}:{u.dest}
+                    {u.rw ? "" : " (ro)"}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </Node>
+          <Node title="Environment" count={[...byName.values()].reduce((n, c) => n + c.env.length, 0)}>
+            {[...byName.values()]
+              .filter((c) => c.env.length)
+              .map((c) => (
+                <Item key={c.name} icon={TextTIcon} label={`${c.env.length} names`}>
+                  <span className="truncate font-mono text-xs" title={c.env.join(", ")}>
+                    {c.name}
+                  </span>
+                </Item>
+              ))}
+          </Node>
+          <Node title="Networks" count={group.networks.length}>
+            {group.networks.map((n) => (
+              <Item key={n} icon={NetworkIcon}>
+                <span className="truncate">{n}</span>
+              </Item>
+            ))}
+          </Node>
+        </div>
+      </div>
+    </Canvas>
   );
 }

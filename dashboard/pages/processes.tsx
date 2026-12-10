@@ -1,5 +1,7 @@
-import { ProcessDiagram } from "../components/process-diagram";
-import { useEffect, useMemo, useState } from "react";
+import { GroupDiagram, ProcessDiagram } from "../components/process-diagram";
+import { groupPath, groupProcesses, isUp, type GroupKind, type ProcessGroup } from "../components/process-groups";
+import { ProcessOutput } from "./process-output";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import {
   Badge,
@@ -16,6 +18,8 @@ import {
 import {
   ArrowSquareOutIcon,
   CpuIcon,
+  CubeIcon,
+  NetworkIcon,
   GearSixIcon,
   PackageIcon,
 } from "@phosphor-icons/react";
@@ -80,6 +84,8 @@ export function ProcessesPage() {
             : a.name.localeCompare(b.name)),
     );
   }, [data, filter, sort, q]);
+  // Pods (and containers sharing a network) together, like a Worker's parts.
+  const grouped = useMemo(() => groupProcesses(list), [list]);
 
   return (
     <>
@@ -150,7 +156,15 @@ export function ProcessesPage() {
                   </Table.Row>
                 </Table.Header>
                 <Table.Body>
-                  {list.map((p) => (
+                  {grouped.groups.map((g) => (
+                    <Fragment key={`${g.kind}:${g.name}`}>
+                      <GroupRow g={g} />
+                      {g.members.map((p) => (
+                        <ProcessRow key={p.key} p={p} nested />
+                      ))}
+                    </Fragment>
+                  ))}
+                  {grouped.alone.map((p) => (
                     <ProcessRow key={p.key} p={p} />
                   ))}
                 </Table.Body>
@@ -173,11 +187,36 @@ function stateBadge(p: Process) {
   return up ? null : <Badge variant="secondary">{p.state}</Badge>;
 }
 
-function ProcessRow({ p }: { p: Process }) {
+function GroupRow({ g }: { g: ProcessGroup }) {
+  const up = g.members.filter(isUp).length;
+  const sum = (f: (s: NonNullable<Process["sample"]>) => number) =>
+    g.members.reduce((n, p) => n + (p.sample && f(p.sample) > 0 ? f(p.sample) : 0), 0);
+  return (
+    <Table.Row className="bg-kumo-tint/40">
+      <Table.Cell>
+        <div className="flex items-center gap-2">
+          {g.kind === "pod" ? <CubeIcon className="shrink-0" aria-label="Pod" /> : <NetworkIcon className="shrink-0" aria-label="Network" />}
+          <Link href={groupPath(g)} className="font-medium text-kumo-link hover:underline">
+            {g.kind} {g.name}
+          </Link>
+          <Badge variant={up === g.members.length ? "green" : up ? "orange" : "red"}>
+            {up}/{g.members.length} up
+          </Badge>
+        </div>
+      </Table.Cell>
+      <Table.Cell className="text-xs text-kumo-subtle">{g.networks.join(", ")}</Table.Cell>
+      <Table.Cell className="text-right tabular-nums">{formatCPU(sum((s) => s.cpu))}</Table.Cell>
+      <Table.Cell className="text-right tabular-nums">{formatBytes(sum((s) => s.mem))}</Table.Cell>
+      <Table.Cell className="hidden lg:table-cell" />
+    </Table.Row>
+  );
+}
+
+function ProcessRow({ p, nested }: { p: Process; nested?: boolean }) {
   const s = p.sample;
   return (
     <Table.Row>
-      <Table.Cell>
+      <Table.Cell className={nested ? "pl-8" : undefined}>
         <div className="flex items-center gap-2">
           {p.kind === "container" ? (
             <PackageIcon
@@ -197,7 +236,7 @@ function ProcessRow({ p }: { p: Process }) {
             {p.name}
           </Link>
           {stateBadge(p)}
-          {p.pod && <Badge variant="outline">pod {p.pod}</Badge>}
+          {p.pod && !nested && <Badge variant="outline">pod {p.pod}</Badge>}
         </div>
         <div className="ml-6 truncate text-xs text-kumo-subtle">
           {p.kind === "container" ? p.image : p.description}
@@ -336,7 +375,15 @@ function MachineCard({ data }: { data: ProcessList }) {
   );
 }
 
-export function ProcessPage({
+// A process's page, or a pod's or network's (its containers together).
+export function ProcessPage(props: { kind: ProcessKind; name: string }) {
+  const { data } = useLoad(api.processes);
+  const k = props.kind as string;
+  if (k === "pod" || k === "network") return <GroupPage kind={k} name={props.name} data={data} />;
+  return <ProcessDetail {...props} />;
+}
+
+function ProcessDetail({
   kind,
   name,
 }: {
@@ -414,6 +461,82 @@ export function ProcessPage({
             {tab === "output" && (
               <OutputPanel kind={kind as "container" | "unit"} name={name} />
             )}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+// A pod, or containers sharing a network: its parts together, like a Worker.
+function GroupPage({ kind, name, data }: { kind: GroupKind; name: string; data?: ProcessList }) {
+  const search = useSearch();
+  const [, navigate] = useLocation();
+  const tab = new URLSearchParams(search).get("tab") ?? "overview";
+  const g = data && groupProcesses(data.processes).groups.find((x) => x.kind === kind && x.name === name);
+  const up = g ? g.members.filter(isUp).length : 0;
+  return (
+    <>
+      <PageHeader
+        above={
+          <Breadcrumbs>
+            <Breadcrumbs.Link href="/processes">Processes</Breadcrumbs.Link>
+            <Breadcrumbs.Separator />
+            <Breadcrumbs.Current>
+              {kind} {name}
+            </Breadcrumbs.Current>
+          </Breadcrumbs>
+        }
+        title={
+          <span>
+            <span className="font-mono">{name}</span> <span className="text-base font-normal text-kumo-subtle">{kind}</span>
+          </span>
+        }
+        description={
+          g
+            ? `${g.members.length} containers, ${up} up${g.networks.length ? ` · network ${g.networks.join(", ")}` : ""}${g.attached.size ? ` · ${g.attached.size} joined by network` : ""}`
+            : data
+              ? `There's no ${kind} called ${name} right now.`
+              : ""
+        }
+      />
+      {!data && <Loader />}
+      {g && (
+        <>
+          <Tabs
+            variant="underline"
+            value={tab}
+            onValueChange={(v) => navigate(groupPath(g, v === "overview" ? "" : String(v)))}
+            tabs={[
+              { value: "overview", label: "Overview" },
+              { value: "output", label: "Output" },
+            ]}
+          />
+          <div className="mt-4">
+            {tab === "overview" && (
+              <>
+                <GroupDiagram group={g} />
+                <LayerCard className="mt-4 p-0">
+                  <Table>
+                    <Table.Header>
+                      <Table.Row>
+                        <Table.Head>Name</Table.Head>
+                        <Table.Head>Used by</Table.Head>
+                        <Table.Head className="text-right">CPU</Table.Head>
+                        <Table.Head className="text-right">Memory</Table.Head>
+                        <Table.Head className="hidden text-right lg:table-cell">Network in / out</Table.Head>
+                      </Table.Row>
+                    </Table.Header>
+                    <Table.Body>
+                      {g.members.map((p) => (
+                        <ProcessRow key={p.key} p={p} nested />
+                      ))}
+                    </Table.Body>
+                  </Table>
+                </LayerCard>
+              </>
+            )}
+            {tab === "output" && <ProcessOutput only={g.members.map((p) => `${p.kind}:${p.name}`)} />}
           </div>
         </>
       )}

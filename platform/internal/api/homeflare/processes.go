@@ -73,6 +73,7 @@ type processInfo struct {
 	Homeflare   bool              `json:"homeflare,omitempty"` // one of Homeflare's own
 	Worker      string            `json:"worker,omitempty"`    // a Worker's runtime
 	Services    []string          `json:"services"`            // service hostnames it runs
+	Networks    []string          `json:"networks,omitempty"`  // a container's (its pod's, in a pod)
 	Sample      *resources.Sample `json:"sample,omitempty"`
 }
 
@@ -108,7 +109,7 @@ func (h *handlers) listProcesses(w http.ResponseWriter, r *http.Request, _ auth.
 	procs := []processInfo{}
 	for _, c := range containers {
 		p := processInfo{Key: resources.Key(resources.Container, c.Name), Kind: resources.Container, Name: c.Name,
-			Image: c.Image, State: c.State, Pod: c.Pod, Unit: c.Unit, Services: []string{}}
+			Image: c.Image, State: c.State, Pod: c.Pod, Unit: c.Unit, Services: []string{}, Networks: c.Networks}
 		p.Homeflare = strings.HasPrefix(c.Name, "homeflare-") || c.Pod == "homeflare"
 		if app, ok := strings.CutPrefix(c.Name, runtimePrefix); ok {
 			p.Worker = app

@@ -12,7 +12,7 @@ type Line = LogLine & { kind: "container" | "unit"; name: string };
 
 // Every container's and user service's output on this machine, merged
 // newest first: what Podman and the journal have, not Worker events.
-export function ProcessOutput() {
+export function ProcessOutput({ only }: { only?: string[] } = {}) {
   const procs = useLoad(api.processes);
   const [range, setRange] = useState("1h");
   const [source, setSource] = useState("all");
@@ -28,16 +28,17 @@ export function ProcessOutput() {
     setLoading(true);
     setError(undefined);
     api
-      .allProcessLogs({ since: Date.now() - rangeMs[range], q: search || undefined, processes: source === "all" ? undefined : source, limit: 500 })
+      .allProcessLogs({ since: Date.now() - rangeMs[range], q: search || undefined, processes: source === "all" ? only?.join(",") : source, limit: 500 })
       .then((l) => !stale && setLines(l))
       .catch((e) => !stale && setError(e instanceof Error ? e.message : String(e)))
       .finally(() => !stale && setLoading(false));
     return () => {
       stale = true;
     };
-  }, [range, source, search, tick]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range, source, search, tick, only?.join(",")]);
 
-  const list = procs.data?.processes ?? [];
+  const list = (procs.data?.processes ?? []).filter((p) => !only || only.includes(`${p.kind}:${p.name}`));
   const counts = new Map<string, number>();
   for (const l of lines ?? []) counts.set(`${l.kind}:${l.name}`, (counts.get(`${l.kind}:${l.name}`) ?? 0) + 1);
   const busiest = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 6);
