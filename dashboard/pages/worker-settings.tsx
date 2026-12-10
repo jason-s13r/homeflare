@@ -31,43 +31,51 @@ function useAction(app: App, onChange: () => void) {
 export function PowerSection({ app, onChange }: { app: App; onChange: () => void }) {
   const { busy, run } = useAction(app, onChange);
   if (app.archived) return null;
+  // One row: the state on the left, the buttons on the right. What each
+  // button does is in its tooltip.
   return (
-    <Section title="Process" description={app.stopped ? "Stopped: it stays stopped across restarts and deploys until you start it." : "The Worker's celld runtime on this node."}>
-      <div className="divide-y divide-kumo-line">
-        {app.stopped ? (
-          <Row
-            title="Start"
-            text="Starts the current deployment and keeps it running at boot."
-            button={
-              <Button variant="primary" icon={PlayIcon} loading={busy === "start"} disabled={!app.current} onClick={() => run("start", `${app.name} started`)}>
-                Start
+    <Section
+      title="Process"
+      description={app.stopped ? "Stopped: stays stopped across restarts and deploys." : "The Worker's celld runtime on this node."}
+      actions={
+        <div className="flex flex-wrap gap-2">
+          {app.stopped ? (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={PlayIcon}
+              loading={busy === "start"}
+              disabled={!app.current}
+              title="Starts the current deployment and keeps it running at boot."
+              onClick={() => run("start", `${app.name} started`)}
+            >
+              Start
+            </Button>
+          ) : (
+            <>
+              <Button
+                size="sm"
+                icon={ArrowClockwiseIcon}
+                loading={busy === "restart"}
+                title="A fresh runtime process. Durable Objects and storage carry on; in-flight requests and WebSockets drop."
+                onClick={() => run("restart", `${app.name} restarted`)}
+              >
+                Restart
               </Button>
-            }
-          />
-        ) : (
-          <>
-            <Row
-              title="Restart"
-              text="A fresh runtime process. Durable Objects and storage carry on; in-flight requests and WebSockets drop."
-              button={
-                <Button icon={ArrowClockwiseIcon} loading={busy === "restart"} onClick={() => run("restart", `${app.name} restarted`)}>
-                  Restart
-                </Button>
-              }
-            />
-            <Row
-              title="Stop"
-              text="Stops serving requests, cron triggers and alarms, and doesn't start at boot. Deploys still record new versions."
-              button={
-                <Button icon={StopIcon} loading={busy === "stop"} onClick={() => run("stop", `${app.name} stopped`)}>
-                  Stop
-                </Button>
-              }
-            />
-          </>
-        )}
-      </div>
-    </Section>
+              <Button
+                size="sm"
+                icon={StopIcon}
+                loading={busy === "stop"}
+                title="Stops serving requests, cron triggers and alarms, and doesn't start at boot. Deploys still record new versions."
+                onClick={() => run("stop", `${app.name} stopped`)}
+              >
+                Stop
+              </Button>
+            </>
+          )}
+        </div>
+      }
+    />
   );
 }
 
@@ -102,18 +110,6 @@ export function SettingsTab({ app, onChange }: { app: App; onChange: () => void 
         </div>
       </Section>
     </>
-  );
-}
-
-function Row({ title, text, button }: { title: string; text: string; button: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between">
-      <div>
-        <div className="font-medium">{title}</div>
-        <div className="text-sm text-kumo-subtle">{text}</div>
-      </div>
-      <div className="shrink-0">{button}</div>
-    </div>
   );
 }
 
