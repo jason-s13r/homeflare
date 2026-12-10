@@ -55,7 +55,7 @@ export function PodsPage() {
             <Table.Header>
               <Table.Row>
                 <Table.Head>Name</Table.Head>
-                <Table.Head>Network</Table.Head>
+                <Table.Head className="hidden sm:table-cell">Network</Table.Head>
                 <Table.Head className="text-right">CPU</Table.Head>
                 <Table.Head className="text-right">Memory</Table.Head>
                 <Table.Head className="hidden lg:table-cell" />
@@ -166,7 +166,7 @@ export function PodPage({ name, tab: path, system }: { name: string; tab?: strin
                     <Table.Header>
                       <Table.Row>
                         <Table.Head>Name</Table.Head>
-                        <Table.Head>Used by</Table.Head>
+                        <Table.Head className="hidden sm:table-cell">Used by</Table.Head>
                         <Table.Head className="text-right">CPU</Table.Head>
                         <Table.Head className="text-right">Memory</Table.Head>
                         <Table.Head className="hidden text-right lg:table-cell">Network in / out</Table.Head>

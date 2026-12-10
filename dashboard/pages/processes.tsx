@@ -146,7 +146,7 @@ export function ProcessesPage() {
                 <Table.Header>
                   <Table.Row>
                     <Table.Head>Name</Table.Head>
-                    <Table.Head>Used by</Table.Head>
+                    <Table.Head className="hidden sm:table-cell">Used by</Table.Head>
                     <Table.Head className="text-right">CPU</Table.Head>
                     <Table.Head className="text-right">Memory</Table.Head>
                     <Table.Head className="hidden text-right lg:table-cell">
@@ -196,14 +196,14 @@ export function GroupRow({ g }: { g: ProcessGroup }) {
         <div className="flex items-center gap-2">
           {g.kind === "pod" ? <CubeIcon className="shrink-0" aria-label="Pod" /> : <NetworkIcon className="shrink-0" aria-label="Network" />}
           <Link href={podPath(g.name)} className="font-medium text-kumo-link hover:underline">
-            {g.kind} {g.name}
+            {g.name}
           </Link>
           <Badge variant={up === g.members.length ? "green" : up ? "orange" : "red"}>
             {up}/{g.members.length} up
           </Badge>
         </div>
       </Table.Cell>
-      <Table.Cell className="text-xs text-kumo-subtle">{g.networks.join(", ")}</Table.Cell>
+      <Table.Cell className="hidden text-xs text-kumo-subtle sm:table-cell">{g.networks.join(", ")}</Table.Cell>
       <Table.Cell className="text-right tabular-nums">{formatCPU(sum((s) => s.cpu))}</Table.Cell>
       <Table.Cell className="text-right tabular-nums">{formatBytes(sum((s) => s.mem))}</Table.Cell>
       <Table.Cell className="hidden lg:table-cell" />
@@ -241,7 +241,7 @@ export function ProcessRow({ p, nested }: { p: Process; nested?: boolean }) {
           {p.kind === "container" ? p.image : p.description}
         </div>
       </Table.Cell>
-      <Table.Cell>
+      <Table.Cell className="hidden sm:table-cell">
         <UsedBy p={p} />
       </Table.Cell>
       <Table.Cell className="text-right tabular-nums">
