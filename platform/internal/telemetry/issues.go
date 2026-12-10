@@ -86,7 +86,10 @@ func frameOf(stack string) string {
 
 // Scanner probes: paths no Worker serves but bots try everywhere, by what
 // they're after.
-var scanProbes = []struct{ kind, risk string; prefixes []string }{
+var scanProbes = []struct {
+	kind, risk string
+	prefixes   []string
+}{
 	{"secret-files", "low risk", []string{"/.env", "/.aws", "/.ssh", "/config.json", "/credentials", "/.npmrc", "/.docker", "/id_rsa", "/.htpasswd"}},
 	{"source-control", "low risk", []string{"/.git", "/.svn", "/.hg", "/.DS_Store"}},
 	{"wordpress", "low risk", []string{"/wp-admin", "/wp-login", "/wp-content", "/wp-includes", "/xmlrpc.php", "/wordpress"}},

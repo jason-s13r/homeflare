@@ -3,6 +3,9 @@ import { Link } from "wouter";
 import { Badge } from "@cloudflare/kumo";
 import {
   CaretDownIcon,
+  EnvelopeSimpleIcon,
+  FlowArrowIcon,
+  GaugeIcon,
   CaretUpIcon,
   ClockIcon,
   CodeIcon,
@@ -24,14 +27,17 @@ import { ago, short, useLoad, workerPath } from "../lib";
 import { bytes } from "../pages/r2";
 import { Canvas } from "./canvas";
 
-export const bindingKinds: Record<string, { label: string; icon: React.ElementType; href?: (target: string) => string }> = {
+export const bindingKinds: Record<string, { label: string; icon: React.ElementType; href?: (target: string, id?: string) => string }> = {
   d1: { label: "D1 database", icon: DatabaseIcon, href: () => "/d1" },
   r2_bucket: { label: "R2 bucket", icon: PackageIcon, href: (t) => `/r2/${t}` },
-  kv_namespace: { label: "KV namespace", icon: KeyIcon },
+  kv_namespace: { label: "KV namespace", icon: KeyIcon, href: (_, id) => (id ? `/kv/${id}` : "/kv") },
   durable_object_namespace: { label: "Durable Object", icon: CubeIcon, href: () => "/durable-objects" },
   queue: { label: "Queue", icon: StackIcon, href: (t) => `/queues/${encodeURIComponent(t)}` },
   media: { label: "Media Transformations", icon: FilmStripIcon, href: () => "/media" },
-  workflow: { label: "Workflow", icon: StackIcon },
+  workflow: { label: "Workflow", icon: FlowArrowIcon, href: () => "/workflows" },
+  service: { label: "Service binding", icon: CodeIcon, href: (t) => workerPath(t) },
+  ratelimit: { label: "Rate limit", icon: GaugeIcon },
+  send_email: { label: "Email sending", icon: EnvelopeSimpleIcon },
   assets: { label: "Static assets", icon: PackageIcon },
   version_metadata: { label: "Version metadata", icon: TagIcon },
 };
@@ -141,7 +147,7 @@ export function WorkerDiagram({ app }: { app: App }) {
                     <span className="flex min-w-0 items-center gap-1">
                       <Icon className="shrink-0 text-kumo-subtle" />
                       {b.target && kind.href ? (
-                        <Link href={kind.href(b.target)} className="truncate text-kumo-link hover:underline">
+                        <Link href={kind.href(b.target, b.id)} className="truncate text-kumo-link hover:underline">
                           {b.target}
                         </Link>
                       ) : (

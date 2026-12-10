@@ -406,7 +406,7 @@ export type App = {
   vars: Var[];
   domains: Domain[];
   runtime?: { app: string; active: boolean; state: string };
-  bindings: { name: string; type: string; target?: string }[];
+  bindings: { name: string; type: string; target?: string; id?: string }[];
   /** Cron triggers, as Wrangler set them. */
   crons: string[];
   /** Queues whose messages this Worker consumes. */
@@ -739,6 +739,10 @@ export type LogStats = {
   groups?: { key: string; events: number; errors: number; p50_ms: number; p99_ms: number }[];
 };
 
+export type KVNamespace = { id: string; title: string; homeflare_worker?: string };
+export type KVKey = { name: string; expiration?: number; metadata?: unknown };
+export type Workflow = { id: string; name: string; script_name: string; class_name: string; created_on: string; modified_on: string };
+
 export type IssueKind = "exception" | "status" | "scan";
 export type IssueStatus = "active" | "resolved" | "ignored";
 export type Issue = {
@@ -945,6 +949,21 @@ export const api = {
       { sql },
     ).then((r) => r.result),
 
+  kvNamespaces: (acct: string) =>
+    get<KVNamespace[]>(`/client/v4/accounts/${acct}/storage/kv/namespaces?per_page=1000`),
+  kvKeys: async (acct: string, ns: string, prefix: string, cursor?: string) => {
+    const q = new URLSearchParams({ limit: "100" });
+    if (prefix) q.set("prefix", prefix);
+    if (cursor) q.set("cursor", cursor);
+    const r = await raw<{ result: KVKey[]; result_info?: { cursor?: string } }>(
+      "GET",
+      `/client/v4/accounts/${acct}/storage/kv/namespaces/${enc(ns)}/keys?${q}`,
+    );
+    return { keys: r.result, cursor: r.result_info?.cursor || undefined };
+  },
+  kvValueURL: (acct: string, ns: string, key: string) =>
+    `/client/v4/accounts/${acct}/storage/kv/namespaces/${enc(ns)}/values/${enc(key)}`,
+  workflows: (acct: string) => get<Workflow[]>(`/client/v4/accounts/${acct}/workflows`),
   r2Buckets: (acct: string) =>
     get<{ buckets: R2Bucket[] }>(`/client/v4/accounts/${acct}/r2/buckets`).then(
       (r) => r.buckets,

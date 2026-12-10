@@ -16,6 +16,7 @@ import {
   HammerIcon,
   HardDrivesIcon,
   ShippingContainerIcon,
+  FlowArrowIcon,
   HouseIcon,
   InfoIcon,
   KeyIcon,
@@ -103,11 +104,13 @@ export function Shell(props: {
             <Item icon={CodeIcon} to="/workers">Workers</Item>
             <Item icon={HammerIcon} to="/builds">Builds</Item>
             <Item icon={StackIcon} to="/queues">Queues</Item>
+            <Item icon={FlowArrowIcon} to="/workflows">Workflows</Item>
             <Item icon={CubeIcon} to="/durable-objects">Durable Objects</Item>
           </Group>
           <Group label="Worker data" hint="in each fleet">
             <Item icon={DatabaseIcon} to="/d1">D1 databases</Item>
             <Item icon={PackageIcon} to="/r2">R2 buckets</Item>
+            <Item icon={KeyIcon} to="/kv">KV namespaces</Item>
             <Item icon={HardDrivesIcon} to="/storage">Fleet storage</Item>
             <Item icon={FilmStripIcon} to="/media">Media</Item>
           </Group>

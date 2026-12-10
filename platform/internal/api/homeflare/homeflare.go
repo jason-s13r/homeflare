@@ -5,6 +5,7 @@ package homeflare
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"time"
@@ -264,6 +265,7 @@ type bindingView struct {
 	Name   string `json:"name"`
 	Type   string `json:"type"`
 	Target string `json:"target,omitempty"` // the database, bucket, namespace or class it points at
+	ID     string `json:"id,omitempty"`     // the target's id, where its page needs one (KV)
 }
 
 func bindingViews(st store.State, a store.App) []bindingView {
@@ -283,6 +285,7 @@ func bindingViews(st store.State, a store.App) []bindingView {
 			v.Target = str("bucket_name")
 		case "kv_namespace":
 			v.Target = str("namespace_id")
+			v.ID = v.Target
 			if ns := st.FindKV(v.Target); ns != nil {
 				v.Target = ns.Title
 			}
@@ -294,6 +297,24 @@ func bindingViews(st store.State, a store.App) []bindingView {
 			v.Target = str("workflow_name")
 		case "media":
 			v.Target = "homeflare-media"
+		case "service":
+			v.Target = str("service")
+		case "ratelimit":
+			// {"simple": {"limit": 100, "period": 60}}: N requests a period.
+			if s, ok := b["simple"].(map[string]any); ok {
+				limit, _ := s["limit"].(float64)
+				period, _ := s["period"].(float64)
+				v.Target = fmt.Sprintf("%g per %gs", limit, period)
+			}
+		case "send_email":
+			switch {
+			case str("destination_address") != "":
+				v.Target = str("destination_address")
+			case b["allowed_destination_addresses"] != nil:
+				v.Target = "allowed addresses"
+			default:
+				v.Target = "verified addresses"
+			}
 		case "version_metadata":
 			if cur, ok := a.Current(); ok {
 				v.Target = cur.ID

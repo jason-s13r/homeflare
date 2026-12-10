@@ -1,3 +1,4 @@
+import { KVNamespacePage, KVPage, WorkflowsPage } from "./pages/kv";
 import { useEffect, useState } from "react";
 import { Redirect, Route, Switch } from "wouter";
 import { Loader } from "@cloudflare/kumo";
@@ -101,6 +102,9 @@ export function App() {
             <Route path="/workers/:name/:tab?">
               {(p) => <WorkerPage key={p.name} name={decodeURIComponent(p.name)} tab={p.tab} />}
             </Route>
+            <Route path="/kv" component={KVPage} />
+            <Route path="/kv/:id">{(p) => <KVNamespacePage id={p.id} />}</Route>
+            <Route path="/workflows" component={WorkflowsPage} />
             <Route path="/d1" component={D1Page} />
             <Route path="/d1/:id">{(p) => <D1DatabasePage id={p.id} />}</Route>
             <Route path="/r2" component={R2Page} />
