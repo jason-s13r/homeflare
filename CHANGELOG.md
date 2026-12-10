@@ -1,5 +1,95 @@
 # Changelog
 
+## v0.8.0 (2026-12-10)
+
+### Features
+
+- a Disk usage page shows the machine's and RustFS's disks, images, volumes and buckets
+
+- an App metrics tab charts a process's Prometheus endpoint, opt-in per process
+
+- a Bindings page lists every Worker's bindings by type
+
+- services and pods get an Issues tab; a pod's merges its Workers' and services' issues
+
+- Home shows what needs attention, your pods, and this machine's CPU, memory and busiest process
+
+- Pods groups by Quadlet application, with each app's volumes, networks and stopped units
+
+- each Worker runtime gets its own network, so runtimes can't reach celld or its secrets
+
+- process pages show any Quadlet file, read through Podman's quadlet API
+
+- every Metrics tab charts requests, CPU, memory, network and disk over one range
+
+- the account menu gains a Homeflare system page, and the Pods page lists only your own
+
+- each pod or network group gets Overview, Metrics, Logs, Output and summed Resources tabs
+
+- pods and containers sharing a network group like a Worker, with a page and diagram
+
+- global logs and analytics cover services and this machine's processes, not just Workers
+
+- services and processes get an Overview diagram of the container, unit, pod and mounts
+
+- the Worker's start, restart and stop buttons sit in one row
+
+- KV and Workflows pages, and rate limit, email and service bindings show what they point at
+
+- logs gain a time range, an events histogram to zoom by dragging, group-by counts and field filters
+
+- the Deployments tab opens with the active deployment's traffic, error rate and duration
+
+- an Issues tab groups a Worker's exceptions, 5xx responses and scanner probes, to resolve or ignore
+
+- sidebar grouped by what runs it, and an account menu at the top right
+
+- the phone's top bar names Homeflare beside the breadcrumbs, and diagram boxes start open
+
+- a new Homeflare mark, a roof over a flame, in place of the menu-like bars
+
+- breadcrumbs sit in a slim top bar, and the diagram starts at 4:3 with a More button
+
+- the Worker diagram stacks the celld fleet and its storage under the Worker
+
+- the celld fleet box draws its cells as a 5 by 20 grid, each square 1% of them
+
+- the Worker diagram pans and zooms on one layout, with its celld fleet and storage
+
+- a Worker's Overview draws it as a diagram: domains, crons and queues into it, its bindings out
+
+- install.sh --build puts dispat preview's unreleased entry in the About page's changelog
+
+- start, stop and restart a Worker from its Runtime tab; Settings keeps archive and delete
+
+- a Worker regroups into 7 tabs, and its code editor moves to its own /edit page
+
+- each Worker and Service tab is its own URL, and old ?tab= links redirect
+
+- analytics list the top paths and exceptions, each linked to its logs
+
+- prune expired sessions and build tokens hourly; hide expired node leases
+  The Tokens page removes expired API tokens in one go. celld keeps expired node leases as tombstones and retires them itself, so the Runtime tab hides them behind a toggle.
+
+### Fixes
+
+- Disk usage folds untagged images into one row, shows more rows and fits phones
+
+- memory in use excludes the page cache, disk use mirrors df, and Busiest is per core
+
+- joining a runtime's network that another join just joined isn't an error
+
+- a pod's containers are indented under it in the processes list
+
+- pod rows drop the 'pod' prefix, and pod and process tables fit a phone
+
+- podless containers named after a pod join its group, so homeflare-dns shows with Homeflare
+
+- the diagram pane keeps one height, and stops refitting once you touch it
+
+- wide tables scroll sideways on phones, and a page's tab stays in its URL
+
+
 ## v0.7.0 (2026-12-07)
 
 ### Features
