@@ -1330,6 +1330,11 @@ export const api = {
     ),
   processLiveURL: (kind: ProcessKind, name: string) =>
     `${proc(kind, name)}/logs/live`,
+  allProcessLogs: (f: { since: number; until?: number; q?: string; processes?: string; limit?: number }) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") p.set(k, String(v));
+    return get<(LogLine & { kind: "container" | "unit"; name: string })[]>(`/homeflare/v1/processes/logs?${p}`);
+  },
   processInspect: (kind: ProcessKind, name: string) => get<ProcessInspect>(`${proc(kind, name)}/inspect`),
   processResources: (kind: ProcessKind, name: string, range: string) =>
     get<ResourceSeries>(`${proc(kind, name)}/resources?range=${range}`),

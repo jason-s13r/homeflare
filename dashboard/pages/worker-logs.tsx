@@ -89,7 +89,16 @@ export function LogsTab({
   const [open, setOpen] = useState<Set<string>>(new Set());
 
   const filter: LogFilter = {
-    apps: !app && !service && worker !== "all" ? worker : undefined,
+    // "workers" and "services" pick every source of that kind (services'
+    // logs are "@<hostname>").
+    apps:
+      app || service || worker === "all"
+        ? undefined
+        : worker === "workers"
+          ? (apps ?? []).filter((a) => !a.startsWith("@")).join(",")
+          : worker === "services"
+            ? (apps ?? []).filter((a) => a.startsWith("@")).join(",")
+            : worker,
     q: search || undefined,
     outcome: outcome === "all" ? undefined : outcome,
     level: level === "all" ? undefined : levelSets[level].join(","),
@@ -228,11 +237,13 @@ export function LogsTab({
         />
         {!app && !service && apps && (
           <Select
-            aria-label="Worker"
-            className="w-44"
+            aria-label="Source"
+            className="w-48"
             items={{
-              all: "All Workers",
-              ...Object.fromEntries(apps.map((a) => [a, a])),
+              all: "Workers and services",
+              workers: "All Workers",
+              services: "All services",
+              ...Object.fromEntries(apps.map((a) => [a, a.startsWith("@") ? `Service ${a.slice(1)}` : a])),
             }}
             value={worker}
             onValueChange={(v) => setWorker(String(v))}
@@ -478,7 +489,7 @@ function EventRow({
         <span className="block">
           {showApp && (
             <span className="mr-2 rounded bg-kumo-tint px-1.5 py-0.5 font-mono text-xs">
-              {ev.app}
+              {ev.app.startsWith("@") ? ev.app.slice(1) : ev.app}
             </span>
           )}
           {summary(ev)}

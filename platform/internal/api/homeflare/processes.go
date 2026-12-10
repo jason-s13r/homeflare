@@ -25,6 +25,7 @@ import (
 
 func registerProcesses(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+prefix+"/processes", d.Require(auth.HomeflareAdmin, h.listProcesses))
+	mux.HandleFunc("GET "+prefix+"/processes/logs", d.Require(auth.HomeflareAdmin, h.allProcessLogs))
 	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/logs", d.Require(auth.HomeflareAdmin, h.processLogs))
 	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/logs/live", d.Require(auth.HomeflareAdmin, h.processLiveLogs))
 	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/resources", d.Require(auth.HomeflareAdmin, h.processResources))

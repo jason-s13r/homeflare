@@ -1,4 +1,5 @@
-import { Link } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
+import { ProcessOutput } from "./process-output";
 import {
   Badge,
   Banner,
@@ -6,10 +7,12 @@ import {
   LayerCard,
   Loader,
   Table,
+  Tabs,
 } from "@cloudflare/kumo";
 import { HammerIcon } from "@phosphor-icons/react";
 import { api } from "../api";
-import { ago, fullDate, useLoad, workerPath } from "../lib";
+import { ago, fullDate, servicePath, useLoad, workerPath } from "../lib";
+import { formatBytes } from "../components/process-views";
 import { formatMs } from "../components/charts";
 import { PageHeader } from "../components/page-header";
 import { LogsTab } from "./worker-logs";
@@ -21,15 +24,37 @@ import { BuildStatusBadge } from "./worker-builds";
 
 export function AllLogsPage() {
   const apps = useLoad(api.apps);
+  const svcs = useLoad(api.services);
+  const search = useSearch();
+  const [, navigate] = useLocation();
+  const view = new URLSearchParams(search).get("view") === "output" ? "output" : "requests";
   return (
     <>
       <PageHeader
         title="Logs"
-        description="Requests, cron runs and alarms from every Worker, with their console output and exceptions."
+        description="Requests to every Worker and service, and the output of every container and systemd service on this machine."
       />
-      <LogsTab
-        apps={(apps.data ?? []).filter((a) => a.current).map((a) => a.name)}
+      <Tabs
+        variant="underline"
+        value={view}
+        onValueChange={(v) => navigate(v === "output" ? "/logs?view=output" : "/logs")}
+        tabs={[
+          { value: "requests", label: "Requests" },
+          { value: "output", label: "Process output" },
+        ]}
       />
+      <div className="mt-4">
+        {view === "requests" ? (
+          <LogsTab
+            apps={[
+              ...(apps.data ?? []).filter((a) => a.current).map((a) => a.name),
+              ...(svcs.data?.services ?? []).map((s) => `@${s.name}`),
+            ]}
+          />
+        ) : (
+          <ProcessOutput />
+        )}
+      </div>
     </>
   );
 }
@@ -39,7 +64,7 @@ export function AnalyticsPage() {
     <>
       <PageHeader
         title="Analytics"
-        description="Every Worker together, and each one on its own below."
+        description="Every Worker and service together, each one on its own below, and what this machine's processes use."
       />
       <MetricsTab>
         {(m) => {
@@ -49,7 +74,7 @@ export function AnalyticsPage() {
           return (
             <LayerCard className="mt-4 p-0">
               <LayerCard.Secondary className="font-medium">
-                By Worker
+                By Worker and service
               </LayerCard.Secondary>
               {rows.length === 0 ? (
                 <p className="p-4 text-sm text-kumo-subtle">
@@ -59,7 +84,7 @@ export function AnalyticsPage() {
                 <Table>
                   <Table.Header>
                     <Table.Row>
-                      <Table.Head>Worker</Table.Head>
+                      <Table.Head>Source</Table.Head>
                       <Table.Head className="text-right">Requests</Table.Head>
                       <Table.Head className="text-right">Errors</Table.Head>
                       <Table.Head className="hidden text-right md:table-cell">
@@ -81,11 +106,12 @@ export function AnalyticsPage() {
                       <Table.Row key={app}>
                         <Table.Cell>
                           <Link
-                            href={workerPath(app, "metrics")}
+                            href={app.startsWith("@") ? servicePath(app.slice(1), "metrics") : workerPath(app, "metrics")}
                             className="font-medium text-kumo-link hover:underline"
                           >
-                            {app}
+                            {app.startsWith("@") ? app.slice(1) : app}
                           </Link>
+                          <span className="ml-2 text-xs text-kumo-subtle">{app.startsWith("@") ? "service" : "Worker"}</span>
                         </Table.Cell>
                         <Table.Cell className="text-right tabular-nums">
                           {t.requests.toLocaleString()}
@@ -116,7 +142,60 @@ export function AnalyticsPage() {
           );
         }}
       </MetricsTab>
+      <MachineCard />
     </>
+  );
+}
+
+// What the machine's processes use right now: the busiest by CPU and by
+// memory, from the resource sampler.
+function MachineCard() {
+  const { data } = useLoad(api.processes);
+  if (!data?.sampling) return null;
+  const ps = data.processes.filter((p) => p.sample);
+  const top = (by: (p: (typeof ps)[number]) => number) => [...ps].sort((a, b) => by(b) - by(a)).slice(0, 6);
+  const cpu = top((p) => p.sample!.cpu);
+  const mem = top((p) => p.sample!.mem);
+  const maxCpu = Math.max(1, ...cpu.map((p) => p.sample!.cpu));
+  const maxMem = Math.max(1, ...mem.map((p) => p.sample!.mem));
+  const h = data.host.sample;
+  const list = (rows: typeof ps, val: (p: (typeof ps)[number]) => number, max: number, fmt: (n: number) => string) => (
+    <div className="space-y-1.5">
+      {rows.map((p) => (
+        <Link key={p.key} href={`/processes/${p.kind}/${encodeURIComponent(p.name)}?tab=resources`} className="group block">
+          <div className="flex justify-between gap-2 text-sm">
+            <span className="truncate font-mono text-xs group-hover:underline">{p.name}</span>
+            <span className="shrink-0 tabular-nums text-kumo-subtle">{fmt(val(p))}</span>
+          </div>
+          <div className="mt-0.5 h-1.5 rounded-full bg-kumo-tint">
+            <div className="h-full rounded-full bg-(--hf-accent)" style={{ width: `${(val(p) / max) * 100}%` }} />
+          </div>
+        </Link>
+      ))}
+    </div>
+  );
+  return (
+    <LayerCard className="mt-4">
+      <LayerCard.Secondary className="flex items-center justify-between">
+        <span className="font-medium">This machine</span>
+        {h && (
+          <span className="text-sm text-kumo-subtle">
+            CPU {Math.round(h.cpu)}% · memory {formatBytes(h.mem)}
+            {h.mem_limit > 0 ? ` of ${formatBytes(h.mem_limit)}` : ""}
+          </span>
+        )}
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="grid gap-6 p-4 md:grid-cols-2">
+        <div>
+          <div className="mb-2 text-sm text-kumo-subtle">Busiest by CPU (percent of a core)</div>
+          {list(cpu, (p) => p.sample!.cpu, maxCpu, (n) => `${n.toFixed(1)}%`)}
+        </div>
+        <div>
+          <div className="mb-2 text-sm text-kumo-subtle">Biggest by memory</div>
+          {list(mem, (p) => p.sample!.mem, maxMem, formatBytes)}
+        </div>
+      </LayerCard.Primary>
+    </LayerCard>
   );
 }
 

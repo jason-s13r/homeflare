@@ -61,11 +61,18 @@ func (h *handlers) logsApps(w http.ResponseWriter, r *http.Request) ([]string, b
 			want[a] = true
 		}
 	}
+	// Every Worker and every Service (its Caddy access log, as "@<host>"):
+	// ?apps= narrows to some, by Worker name or "@<host>".
 	var out []string
 	h.d.Store.View(func(st store.State) {
 		for _, a := range st.Apps {
 			if len(want) == 0 || want[a.Name] {
 				out = append(out, a.Name)
+			}
+		}
+		for _, hn := range st.Hostnames {
+			if n := telemetry.ServicePrefix + hn.Name; hn.IsService() && (len(want) == 0 || want[n]) {
+				out = append(out, n)
 			}
 		}
 	})
