@@ -206,3 +206,70 @@ func (c *Client) Quadlets(ctx context.Context) ([]Quadlet, error) {
 	}
 	return out, nil
 }
+
+// DiskUsage is Podman's `system df`: what images, containers and volumes
+// take on disk.
+type DiskUsage struct {
+	ImagesSize int64           `json:"images_size"` // on disk, shared layers counted once
+	Images     []DiskImage     `json:"images"`
+	Containers []DiskContainer `json:"containers"`
+	Volumes    []DiskVolume    `json:"volumes"`
+}
+
+type DiskImage struct {
+	Repository string `json:"repository"`
+	Tag        string `json:"tag"`
+	ID         string `json:"id"`
+	Size       int64  `json:"size"`
+	UniqueSize int64  `json:"unique_size"` // only this image's layers
+	Containers int    `json:"containers"`
+}
+
+type DiskContainer struct {
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`    // image and writable layer
+	RWSize int64  `json:"rw_size"` // what the container wrote
+	Status string `json:"status"`
+}
+
+type DiskVolume struct {
+	Name  string `json:"name"`
+	Size  int64  `json:"size"`
+	Links int    `json:"links"` // containers using it
+}
+
+// DiskUsage runs Podman's system df (a few seconds on a busy machine).
+func (c *Client) DiskUsage(ctx context.Context) (DiskUsage, error) {
+	var raw struct {
+		ImagesSize int64
+		Images     []struct {
+			Repository, Tag, ImageID string
+			Size, UniqueSize         int64
+			Containers               int
+		}
+		Containers []struct {
+			Names        string
+			Size, RWSize int64
+			Status       string
+		}
+		Volumes []struct {
+			VolumeName string
+			Size       int64
+			Links      int
+		}
+	}
+	if err := c.getJSON(ctx, "/v4.0.0/libpod/system/df", &raw); err != nil {
+		return DiskUsage{}, err
+	}
+	out := DiskUsage{ImagesSize: raw.ImagesSize}
+	for _, i := range raw.Images {
+		out.Images = append(out.Images, DiskImage{i.Repository, i.Tag, i.ImageID, i.Size, i.UniqueSize, i.Containers})
+	}
+	for _, c := range raw.Containers {
+		out.Containers = append(out.Containers, DiskContainer{c.Names, c.Size, c.RWSize, c.Status})
+	}
+	for _, v := range raw.Volumes {
+		out.Volumes = append(out.Volumes, DiskVolume{v.VolumeName, v.Size, v.Links})
+	}
+	return out, nil
+}

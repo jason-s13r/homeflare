@@ -609,6 +609,23 @@ export type AppMetrics = {
   help?: Record<string, string>;
   series: AppMetricSeries[];
 };
+// What's on this machine's disks, measured every 10 minutes.
+export type DiskUsage = {
+  measuring: boolean;
+  snapshot?: {
+    at: number;
+    took_ms: number;
+    disk?: { path?: string; total: number; used: number; free: number };
+    rustfs?: { total: number; used: number; free: number };
+    images_size: number;
+    images: { repository: string; tag: string; id: string; size: number; unique_size: number; containers: number }[];
+    containers: { name: string; size: number; rw_size: number; status: string }[];
+    volumes: { name: string; size: number; containers: string[] }[];
+    buckets: { name: string; objects: number; size: number; partial?: boolean; error?: string }[];
+    data: { name: string; size: number }[];
+    errors?: Record<string, string>;
+  };
+};
 // One of the user's Quadlet files; app is the folder it's in.
 export type Quadlet = { name: string; unit: string; path: string; status: string; app?: string; pod?: string };
 export type ProcessList = {
@@ -1110,6 +1127,7 @@ export const api = {
   metrics: (app: string, range: string) =>
     get<Metrics>(`${scope(app)}/metrics?range=${range}`),
   // A Worker's issues, or a service's ("@<hostname>").
+  diskUsage: (refresh: boolean) => get<DiskUsage>(`/homeflare/v1/disk-usage${refresh ? "?refresh=1" : ""}`),
   appMetrics: (kind: ProcessKind, name: string) =>
     get<AppMetrics>(`/homeflare/v1/processes/${kind}/${encodeURIComponent(name)}/app-metrics`),
   setAppMetrics: (kind: ProcessKind, name: string, url: string) =>

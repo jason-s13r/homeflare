@@ -150,3 +150,23 @@ func (c *Client) CreateAccessKey(ctx context.Context, k NewKey) (AccessKey, stri
 func (c *Client) DeleteAccessKey(ctx context.Context, accessKey string) error {
 	return c.admin(ctx, http.MethodDelete, "/delete-service-accounts", url.Values{"accessKey": {accessKey}}, nil, nil)
 }
+
+// Capacity is the space on RustFS's disks, in bytes.
+type Capacity struct {
+	Total int64 `json:"total"`
+	Used  int64 `json:"used"`
+	Free  int64 `json:"free"`
+}
+
+// Capacity asks RustFS how much space its disks have and use.
+func (c *Client) Capacity(ctx context.Context) (Capacity, error) {
+	var body struct {
+		Total int64 `json:"total_capacity"`
+		Used  int64 `json:"total_used_capacity"`
+		Free  int64 `json:"total_free_capacity"`
+	}
+	if err := c.admin(ctx, http.MethodGet, "/datausageinfo", nil, nil, &body); err != nil {
+		return Capacity{}, err
+	}
+	return Capacity(body), nil
+}

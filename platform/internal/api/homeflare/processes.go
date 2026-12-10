@@ -31,6 +31,7 @@ func registerProcesses(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/logs/live", d.Require(auth.HomeflareAdmin, h.processLiveLogs))
 	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/resources", d.Require(auth.HomeflareAdmin, h.processResources))
 	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/inspect", d.Require(auth.HomeflareAdmin, h.processInspect))
+	mux.HandleFunc("GET "+prefix+"/disk-usage", d.Require(auth.HomeflareAdmin, h.diskUsage))
 	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/app-metrics", d.Require(auth.HomeflareAdmin, h.processAppMetrics))
 	mux.HandleFunc("PUT "+prefix+"/processes/{kind}/{name}/app-metrics", d.Require(auth.HomeflareAdmin, h.setProcessAppMetrics))
 	mux.HandleFunc("GET "+prefix+"/services/{name}/process", d.Require(auth.HomeflareAdmin, h.serviceProcessGet))
@@ -458,4 +459,19 @@ func (h *handlers) setProcessAppMetrics(w http.ResponseWriter, r *http.Request, 
 		h.d.AppMetrics.Now(ctx, key)
 	}
 	api.OK(w, http.StatusOK, map[string]string{"url": req.URL})
+}
+
+// diskUsage: GET /disk-usage: the last measurement of disks, images,
+// volumes, buckets and the platform's data. ?refresh=1 starts a new one
+// (the answer is still the last; "measuring" says one is running).
+func (h *handlers) diskUsage(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	if h.d.DiskUsage == nil {
+		api.Fail(w, http.StatusNotImplemented, api.CodeUnsupported, "disk usage isn't measured on this platform")
+		return
+	}
+	if r.URL.Query().Get("refresh") == "1" {
+		go h.d.DiskUsage.Measure(context.WithoutCancel(r.Context()))
+	}
+	last, running := h.d.DiskUsage.Last()
+	api.OK(w, http.StatusOK, map[string]any{"snapshot": last, "measuring": running || r.URL.Query().Get("refresh") == "1"})
 }

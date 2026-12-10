@@ -40,6 +40,7 @@ const pages: { title: string; section: string; path: string }[] = [
   { title: "Pods", section: "This machine", path: "/pods" },
   { title: "Processes", section: "This machine", path: "/processes" },
   { title: "Homeflare system", section: "This machine", path: "/system" },
+  { title: "Disk usage", section: "This machine", path: "/disk" },
   { title: "KV namespaces", section: "Storage", path: "/kv" },
   { title: "Workflows", section: "Compute", path: "/workflows" },
   { title: "Bindings", section: "Compute", path: "/bindings" },
@@ -710,6 +711,8 @@ function Machine({
   };
 }) {
   const info = m.host.info;
+  const du = useLoad(() => api.diskUsage(false));
+  const disk = du.data?.snapshot?.disk;
   const cpu = m.host.sample && m.host.sample.cpu >= 0 && info ? m.host.sample.cpu / info.cpus : undefined;
   const used = info ? info.mem_total - info.mem_free : undefined;
   return (
@@ -720,12 +723,18 @@ function Machine({
           Processes
         </Link>
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat label={info ? `CPU (${info.cpus} cores)` : "CPU"} value={cpu === undefined ? "—" : formatCPU(cpu)} />
         <Stat
           label="Memory"
           value={used === undefined ? "—" : formatBytes(used)}
           sub={info ? `of ${formatBytes(info.mem_total)}` : undefined}
+        />
+        <Stat
+          label="Disk"
+          value={disk ? `${Math.round((disk.used / disk.total) * 100)}% used` : "—"}
+          sub={disk ? `${formatBytes(disk.free)} free` : undefined}
+          href="/disk"
         />
         <Stat label="Containers running" value={`${m.running}`} sub={`of ${m.containers}`} />
         <Stat

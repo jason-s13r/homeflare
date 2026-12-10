@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"github.com/jason-s13r/homeflare/platform/internal/appmetrics"
 	"github.com/jason-s13r/homeflare/platform/internal/builds"
+	"github.com/jason-s13r/homeflare/platform/internal/diskusage"
 	"github.com/jason-s13r/homeflare/platform/internal/email"
 	"github.com/jason-s13r/homeflare/platform/internal/localdns"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/podman"
@@ -42,9 +43,11 @@ type Deps struct {
 	Resources *resources.Sampler // CPU, memory and IO of containers, units and the machine; nil when off
 	// AppMetrics scrapes the Prometheus endpoints processes are given.
 	AppMetrics *appmetrics.Scraper
-	LocalDNS   *localdns.Service // Homeflare's resolver (CoreDNS) for the LAN and tailnet; nil when off
-	Log        *slog.Logger
-	Now        func() time.Time
+	// DiskUsage measures disks, images, volumes and buckets every 10 minutes.
+	DiskUsage *diskusage.Collector
+	LocalDNS  *localdns.Service // Homeflare's resolver (CoreDNS) for the LAN and tailnet; nil when off
+	Log       *slog.Logger
+	Now       func() time.Time
 }
 
 // Cloudflare error codes used by Homeflare.

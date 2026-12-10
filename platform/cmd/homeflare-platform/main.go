@@ -27,6 +27,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/builds"
 	"github.com/jason-s13r/homeflare/platform/internal/config"
 	"github.com/jason-s13r/homeflare/platform/internal/deploy"
+	"github.com/jason-s13r/homeflare/platform/internal/diskusage"
 	"github.com/jason-s13r/homeflare/platform/internal/edge"
 	"github.com/jason-s13r/homeflare/platform/internal/email"
 	"github.com/jason-s13r/homeflare/platform/internal/localdns"
@@ -232,6 +233,12 @@ func run(log *slog.Logger) error {
 		return out
 	}}
 	go deps.AppMetrics.Run(ctx)
+	// Disks, images, volumes, buckets and the platform's data, every 10 minutes.
+	deps.DiskUsage = &diskusage.Collector{Podman: deps.Podman, DataDir: cfg.DataDir, Log: log}
+	if cli := s3.FromEnv(); cli != nil && cli.Endpoint != "" {
+		deps.DiskUsage.S3 = cli
+	}
+	go deps.DiskUsage.Run(ctx)
 	// Unit journals: journalctl runs on the host and writes to a FIFO in a
 	// directory shared with this container.
 	if dir := getenv("HOMEFLARE_RUNTIME_SHARE", "/run/homeflare-host"); dir != "" {
