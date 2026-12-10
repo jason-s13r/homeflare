@@ -8,9 +8,10 @@ export type ProcessGroup = {
   kind: GroupKind;
   name: string;
   members: Process[];
-  // Members not in the pod but on its network (a pod's network, joined by
-  // podless containers, like a Quadlet .network).
-  attached: Set<string>;
+  // Members not in the pod, by key, with why they belong: they're on its
+  // network (a Quadlet .network, say), or named after it (homeflare-dns,
+  // which needs host networking and so can't be in the pod).
+  attached: Map<string, string>;
   networks: string[];
 };
 
@@ -29,7 +30,7 @@ export function groupProcesses(ps: Process[]): { groups: ProcessGroup[]; alone: 
   for (const p of ps) {
     if (p.kind !== "container" || !p.pod) continue;
     let g = pods.get(p.pod);
-    if (!g) pods.set(p.pod, (g = { kind: "pod", name: p.pod, members: [], attached: new Set(), networks: [] }));
+    if (!g) pods.set(p.pod, (g = { kind: "pod", name: p.pod, members: [], attached: new Map(), networks: [] }));
     g.members.push(p);
     for (const n of nets(p)) if (!g.networks.includes(n)) g.networks.push(n);
   }
@@ -41,12 +42,18 @@ export function groupProcesses(ps: Process[]): { groups: ProcessGroup[]; alone: 
     const pod = [...pods.values()].find((g) => ns.some((n) => g.networks.includes(n)));
     if (pod) {
       pod.members.push(p);
-      pod.attached.add(p.key);
+      pod.attached.set(p.key, "on its network");
+      continue;
+    }
+    const named = p.kind === "container" ? [...pods.values()].find((g) => p.name.startsWith(`${g.name}-`)) : undefined;
+    if (named) {
+      named.members.push(p);
+      named.attached.set(p.key, (p.networks ?? []).includes("host") ? "host network" : "named for it");
       continue;
     }
     if (ns.length) {
       let g = byNet.get(ns[0]);
-      if (!g) byNet.set(ns[0], (g = { kind: "network", name: ns[0], members: [], attached: new Set(), networks: [ns[0]] }));
+      if (!g) byNet.set(ns[0], (g = { kind: "network", name: ns[0], members: [], attached: new Map(), networks: [ns[0]] }));
       g.members.push(p);
       continue;
     }

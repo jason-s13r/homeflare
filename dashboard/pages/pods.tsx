@@ -116,7 +116,7 @@ export function PodPage({ name, tab: path }: { name: string; tab?: string }) {
                 {g.kind === "pod" ? "Pod" : "Network"}
               </span>
               {g.networks.length > 0 && <span>· network {g.networks.join(", ")}</span>}
-              {g.attached.size > 0 && <span>· {g.attached.size} joined by network</span>}
+              {g.attached.size > 0 && <span>· {g.attached.size} joined from outside the pod</span>}
               <span>
                 · {formatCPU(sum((s) => s.cpu))} CPU · {formatBytes(sum((s) => s.mem))}
               </span>

@@ -395,7 +395,7 @@ export function GroupDiagram({ group }: { group: ProcessGroup }) {
                     <div className="flex items-center gap-2 text-sm">
                       <span className={`size-2 shrink-0 rounded-full ${isUp(m) ? "bg-kumo-success" : "bg-kumo-danger"}`} />
                       <span className="truncate font-medium text-kumo-link">{m.name}</span>
-                      {group.attached.has(m.key) && <span className="ml-auto shrink-0 text-xs text-kumo-subtle">on its network</span>}
+                      {group.attached.has(m.key) && <span className="ml-auto shrink-0 text-xs text-kumo-subtle">{group.attached.get(m.key)}</span>}
                       {!group.attached.has(m.key) && m.name.endsWith("-infra") && <span className="ml-auto shrink-0 text-xs text-kumo-subtle">holds the network</span>}
                     </div>
                     <div className="truncate pl-4 font-mono text-xs text-kumo-subtle">
