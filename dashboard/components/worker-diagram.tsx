@@ -299,9 +299,13 @@ function FleetNode({ app, rt, error }: { app: App; rt?: RuntimeInfo; error?: Err
   const resident = sum("resident_cells");
   const rss = sum("rss_bytes");
   const instances = (rt?.durable_objects ?? []).reduce((a, d) => a + d.instances, 0);
-  // A clean 5 × 20 grid, each square 1% of the cells (a waffle chart),
-  // filled for the share in memory. A fleet with any in memory fills one.
-  const filled = owned ? Math.max(resident ? 1 : 0, Math.round((resident / owned) * 100)) : 0;
+  // Every cell the app has is in its bucket; the ones in memory are active.
+  // Up to 200, a square per cell; past that, a 5 × 20 waffle of 1% squares.
+  // Any cell in memory fills at least one.
+  const total = Math.max(instances, owned, resident);
+  const perCell = total <= 200;
+  const squares = perCell ? total : 100;
+  const filled = perCell ? resident : total ? Math.max(resident ? 1 : 0, Math.round((resident / total) * 100)) : 0;
   return (
     <div className="relative">
       <div className="overflow-hidden rounded-lg bg-kumo-base shadow-xs ring ring-kumo-line">
@@ -318,15 +322,19 @@ function FleetNode({ app, rt, error }: { app: App; rt?: RuntimeInfo; error?: Err
               <div className="flex justify-between py-0.5">
                 <span className="text-kumo-subtle">Cells</span>
                 <span className="tabular-nums">
-                  {resident} in memory of {owned}
+                  {resident} in memory of {total}
                 </span>
               </div>
               <div
-                className="my-1.5 grid w-max grid-flow-col grid-cols-[repeat(20,0.625rem)] grid-rows-[repeat(5,0.625rem)] gap-[3px]"
-                title={owned ? `${resident} of ${owned} cells in memory: each square is 1% of them` : "No cells yet"}
+                className="my-1.5 grid w-max grid-cols-[repeat(20,0.625rem)] auto-rows-[0.625rem] gap-[3px]"
+                title={
+                  total
+                    ? `${resident} of ${total} cells in memory (green); the rest are in storage, idle (grey)${perCell ? "" : ". Each square is 1% of them"}`
+                    : "No cells yet"
+                }
               >
-                {Array.from({ length: 100 }, (_, i) => (
-                  <span key={i} className={`rounded-[2px] ${i < filled ? "bg-(--hf-accent)" : "bg-kumo-tint ring ring-kumo-line"}`} />
+                {Array.from({ length: squares }, (_, i) => (
+                  <span key={i} className={`rounded-[2px] ${i < filled ? "bg-(--hf-accent)" : "bg-kumo-inactive/40"}`} />
                 ))}
               </div>
               <div className="flex justify-between py-0.5">
