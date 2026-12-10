@@ -88,11 +88,30 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
+	// The user's Podman socket: service upstreams, process views, and
+	// joining runtimes' networks.
+	var pm *podman.Client
+	if sock := getenv("HOMEFLARE_PODMAN_SOCKET", "/run/podman/podman.sock"); sock != "" {
+		if _, err := os.Stat(sock); err == nil {
+			pm = podman.New(sock)
+		}
+	}
+
 	var units celld.Units
 	if dir := os.Getenv("HOMEFLARE_QUADLET_DIR"); dir != "" {
-		units = celld.SystemdUnits{QuadletDir: dir, DropIn: func(app string) string {
+		su := celld.SystemdUnits{QuadletDir: dir, DropIn: func(app string) string {
 			return runtimeDropIn(cfg, tel, relay, app)
 		}}
+		if pm != nil {
+			su.Join = func(ctx context.Context, app string) error {
+				_, err := joinRuntimeNetwork(ctx, pm, celld.Network(app))
+				return err
+			}
+			su.Leave = func(ctx context.Context, app string) error { return leaveRuntimeNetwork(ctx, pm, celld.Network(app)) }
+		} else {
+			log.Warn("no Podman socket: runtimes' networks won't be joined to the homeflare pod")
+		}
+		units = su
 	} else {
 		log.Warn("HOMEFLARE_QUADLET_DIR not set: deploys won't start runtimes")
 	}
@@ -191,12 +210,7 @@ func run(log *slog.Logger) error {
 		go b.Run(ctx)
 	}
 
-	// The user's Podman socket, for picking containers as service upstreams.
-	if sock := getenv("HOMEFLARE_PODMAN_SOCKET", "/run/podman/podman.sock"); sock != "" {
-		if _, err := os.Stat(sock); err == nil {
-			deps.Podman = podman.New(sock)
-		}
-	}
+	deps.Podman = pm
 
 	// Resource use of containers, user units and the machine, sampled
 	// every 10s; the last hour in memory, minute rollups on disk.
@@ -221,6 +235,9 @@ func run(log *slog.Logger) error {
 		log.Warn("can't receive Caddy's access log: requests won't show in Worker logs", "addr", cfg.AccessLogListen, "err", err)
 	} else {
 		go tel.ServeAccessLog(ctx, ln)
+	}
+	if units != nil && pm != nil {
+		go rejoinRuntimeNetworks(ctx, pm, log)
 	}
 	if units != nil {
 		// Give existing runtimes their settings (restarts them once on a change).
@@ -633,6 +650,71 @@ func pruneExpired(ctx context.Context, st *store.Store, log *slog.Logger) {
 				log.Warn("prune expired sessions and build tokens", "err", err)
 			} else {
 				log.Info("pruned expired state", "sessions", sessions, "build_tokens", tokens)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// The containers joined to each runtime's own network, by the name the
+// runtime reaches them at: the homeflare pod (platform, Caddy, RustFS) and
+// the media worker.
+const (
+	homeflarePod   = "homeflare"
+	mediaContainer = "homeflare-media"
+)
+
+// joinRuntimeNetwork connects the homeflare pod and the media worker (if
+// it runs) to a runtime's network, and reports whether it connected any.
+func joinRuntimeNetwork(ctx context.Context, pm *podman.Client, network string) (bool, error) {
+	infra, err := pm.PodInfra(ctx, homeflarePod)
+	if err != nil {
+		return false, err
+	}
+	joined, err := pm.Join(ctx, network, infra, homeflarePod)
+	if err != nil {
+		return false, err
+	}
+	// Media is optional (HOMEFLARE_MEDIA); a missing container isn't an error.
+	if ok, err := pm.Join(ctx, network, mediaContainer, mediaContainer); err == nil {
+		joined = joined || ok
+	} else if !strings.Contains(err.Error(), "no such container") && !strings.Contains(err.Error(), "404") {
+		return joined, err
+	}
+	return joined, nil
+}
+
+// leaveRuntimeNetwork disconnects them from a removed runtime's network and
+// removes it.
+func leaveRuntimeNetwork(ctx context.Context, pm *podman.Client, network string) error {
+	if infra, err := pm.PodInfra(ctx, homeflarePod); err == nil {
+		_ = pm.Leave(ctx, network, infra)
+	}
+	_ = pm.Leave(ctx, network, mediaContainer)
+	if err := pm.RemoveNetwork(ctx, network); err != nil && !strings.Contains(err.Error(), "404") {
+		return err
+	}
+	return nil
+}
+
+// rejoinRuntimeNetworks keeps the pod and the media worker on every
+// runtime's network: Quadlet recreates them on a restart, which drops
+// networks joined after they started.
+func rejoinRuntimeNetworks(ctx context.Context, pm *podman.Client, log *slog.Logger) {
+	t := time.NewTicker(15 * time.Second)
+	defer t.Stop()
+	for {
+		if nets, err := pm.Networks(ctx, celld.Network("")); err == nil {
+			for _, n := range nets {
+				if joined, err := joinRuntimeNetwork(ctx, pm, n); err != nil {
+					log.Warn("join runtime network", "network", n, "err", err)
+				} else if joined {
+					log.Info("joined runtime network", "network", n)
+				}
 			}
 		}
 		select {

@@ -1,5 +1,6 @@
 import { ProcessDiagram } from "../components/process-diagram";
 import { groupProcesses, isUp, type ProcessGroup } from "../components/process-groups";
+import { shownNetworks } from "../components/process-groups";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link, Redirect, useLocation, useSearch } from "wouter";
 import {
@@ -203,7 +204,7 @@ export function GroupRow({ g }: { g: ProcessGroup }) {
           </Badge>
         </div>
       </Table.Cell>
-      <Table.Cell className="hidden text-xs text-kumo-subtle sm:table-cell">{g.networks.join(", ")}</Table.Cell>
+      <Table.Cell className="hidden text-xs text-kumo-subtle sm:table-cell">{shownNetworks(g.networks).join(", ")}</Table.Cell>
       <Table.Cell className="text-right tabular-nums">{formatCPU(sum((s) => s.cpu))}</Table.Cell>
       <Table.Cell className="text-right tabular-nums">{formatBytes(sum((s) => s.mem))}</Table.Cell>
       <Table.Cell className="hidden lg:table-cell" />

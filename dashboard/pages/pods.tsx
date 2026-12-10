@@ -7,6 +7,7 @@ import { podPath as podLink, podTabs, servicePath, useLoad, type PodTab } from "
 import { PageHeader } from "../components/page-header";
 import { GroupDiagram } from "../components/process-diagram";
 import { groupProcesses, homeflareGroup, isUp, type ProcessGroup } from "../components/process-groups";
+import { shownNetworks } from "../components/process-groups";
 import { formatBytes, formatCPU } from "../components/process-views";
 import { GroupRow, ProcessRow } from "./processes";
 import { ProcessOutput } from "./process-output";
@@ -137,7 +138,7 @@ export function PodPage({ name, tab: path, system }: { name: string; tab?: strin
                 {g.kind === "pod" ? <CubeIcon /> : <NetworkIcon />}
                 {system ? "Pod, and what runs beside it" : g.kind === "pod" ? "Pod" : "Network"}
               </span>
-              {g.networks.length > 0 && <span>· network {g.networks.join(", ")}</span>}
+              {shownNetworks(g.networks).length > 0 && <span>· network {shownNetworks(g.networks).join(", ")}</span>}
               {g.attached.size > 0 && <span>· {g.attached.size} outside it</span>}
               <span>
                 · {formatCPU(sum((s) => s.cpu))} CPU · {formatBytes(sum((s) => s.mem))}

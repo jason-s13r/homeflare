@@ -320,11 +320,13 @@ if [ "$storage" = rustfs ]; then
 else
   rm -f "$QUADLET_DIR/homeflare-rustfs.container" # its data (HOMEFLARE_RUSTFS_VOLUME) is kept
 fi
-# Each runtime reads its fleet bucket from a drop-in. The platform writes
-# them too; this covers instances from before drop-ins existed.
+# Each runtime reads its fleet bucket and network from a drop-in. The
+# platform writes them too (and restarts runtimes onto their own networks
+# when it starts); this covers instances from before drop-ins existed.
 for app in $(installed_apps); do
   [ -f "$QUADLET_DIR/homeflare-runtime@$app.container.d/10-homeflare.conf" ] || write_runtime_dropin "$app"
 done
+write_runtime_env
 # Real client addresses: rootless Podman's default port forwarder
 # (rootlessport) replaces them with the pod's own address. pasta keeps them.
 # This is a setting for all of this user's rootless containers, so it's

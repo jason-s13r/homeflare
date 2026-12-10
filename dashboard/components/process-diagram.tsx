@@ -20,7 +20,7 @@ import { api, type ProcessKind } from "../api";
 import { ago, useLoad } from "../lib";
 import { Canvas } from "./canvas";
 import { Arrow, Down, HEADER_Y, Item, Node } from "./worker-diagram";
-import { isUp, type ProcessGroup } from "./process-groups";
+import { isUp, shownNetworks, type ProcessGroup } from "./process-groups";
 
 const processPath = (kind: string, name: string, tab = "") =>
   `/processes/${kind}/${encodeURIComponent(name)}${tab ? `?tab=${tab}` : ""}`;
@@ -441,8 +441,8 @@ export function GroupDiagram({ group }: { group: ProcessGroup }) {
                 </Item>
               ))}
           </Node>
-          <Node title="Networks" count={group.networks.length}>
-            {group.networks.map((n) => (
+          <Node title="Networks" count={shownNetworks(group.networks).length}>
+            {shownNetworks(group.networks).map((n) => (
               <Item key={n} icon={NetworkIcon}>
                 <span className="truncate">{n}</span>
               </Item>

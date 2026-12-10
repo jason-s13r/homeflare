@@ -22,22 +22,58 @@ type SystemdUnits struct {
 	// lines), written to homeflare-runtime@<app>.container.d/10-homeflare.conf.
 	// Empty means no drop-in.
 	DropIn func(app string) string
+	// Join connects what each runtime must reach and be reached by (the
+	// homeflare pod, the media worker) to the runtime's own network, after
+	// it starts. Leave undoes it when the runtime is removed.
+	Join  func(ctx context.Context, app string) error
+	Leave func(ctx context.Context, app string) error
+}
+
+// Network is the network an app's runtime runs on, its own: runtimes
+// can't reach each other or the rest of Homeflare's network, only what's
+// joined to it.
+func Network(app string) string { return "homeflare-rt-" + app }
+
+// writeNetwork writes the Quadlet file for the app's network and reports
+// whether it changed.
+func (u SystemdUnits) writeNetwork(app string) (bool, error) {
+	path := filepath.Join(u.QuadletDir, Network(app)+".network")
+	body := "# Written by the Homeflare platform; changes are overwritten.\n" +
+		"# homeflare-runtime-" + app + "'s own network. The homeflare pod (as\n" +
+		"# \"homeflare\") and the media worker are joined to it after it starts.\n" +
+		"[Network]\nNetworkName=" + Network(app) + "\n"
+	if old, err := os.ReadFile(path); err == nil && string(old) == body {
+		return false, nil
+	}
+	return true, os.WriteFile(path, []byte(body), 0o644)
+}
+
+// join runs Join, if set.
+func (u SystemdUnits) join(ctx context.Context, app string) error {
+	if u.Join == nil {
+		return nil
+	}
+	if err := u.Join(ctx, app); err != nil {
+		return fmt.Errorf("join %s: %w", Network(app), err)
+	}
+	return nil
 }
 
 // writeDropIn writes the app's drop-in and reports whether it changed.
 func (u SystemdUnits) writeDropIn(app string) (bool, error) {
-	if u.DropIn == nil {
-		return false, nil
-	}
 	dir := filepath.Join(u.QuadletDir, "homeflare-runtime@"+app+".container.d")
 	path := filepath.Join(dir, "10-homeflare.conf")
-	body := u.DropIn(app)
-	if body == "" {
-		err := os.Remove(path)
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
-		return err == nil, err
+	var body string
+	if u.DropIn != nil {
+		body = u.DropIn(app)
+	}
+	// Its own network (the template names none).
+	net := "Network=" + Network(app) + ".network\n"
+	if i := strings.Index(body, "[Container]\n"); i >= 0 {
+		i += len("[Container]\n")
+		body = body[:i] + net + body[i:]
+	} else {
+		body += "\n[Container]\n" + net
 	}
 	body = "# Written by the Homeflare platform; changes are overwritten.\n" + body
 	if old, err := os.ReadFile(path); err == nil && string(old) == body {
@@ -71,6 +107,11 @@ func (u SystemdUnits) Ensure(ctx context.Context, app string) error {
 	} else if err != nil {
 		return err
 	}
+	netChanged, err := u.writeNetwork(app)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", Network(app), err)
+	}
+	reload = reload || netChanged
 	changed, err := u.writeDropIn(app)
 	if err != nil {
 		return fmt.Errorf("write %s drop-in: %w", unitName(app), err)
@@ -87,7 +128,7 @@ func (u SystemdUnits) Ensure(ctx context.Context, app string) error {
 	}
 	running := state == "active" || state == "activating"
 	if running && !changed {
-		return nil // running nodes pick up new deployments themselves
+		return u.join(ctx, app) // running nodes pick up new deployments themselves
 	}
 	done := make(chan string, 1)
 	start := conn.StartUnitContext
@@ -105,7 +146,7 @@ func (u SystemdUnits) Ensure(ctx context.Context, app string) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	return nil
+	return u.join(ctx, app)
 }
 
 func (u SystemdUnits) State(ctx context.Context, app string) (string, error) {
@@ -180,6 +221,14 @@ func (u SystemdUnits) Remove(ctx context.Context, app string) error {
 	}
 	if err := os.RemoveAll(filepath.Join(u.QuadletDir, "homeflare-runtime@"+app+".container.d")); err != nil {
 		return err
+	}
+	if err := os.Remove(filepath.Join(u.QuadletDir, Network(app)+".network")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if u.Leave != nil {
+		if err := u.Leave(ctx, app); err != nil {
+			return fmt.Errorf("remove %s: %w", Network(app), err)
+		}
 	}
 	conn, err := systemdbus.Connect(ctx)
 	if err != nil {

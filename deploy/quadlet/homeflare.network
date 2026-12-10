@@ -1,4 +1,5 @@
-# Shared network for the homeflare pod and every homeflare-runtime@<app> container.
-# Caddy reaches each app by name (e.g. homeflare-runtime-hello:8080).
+# Homeflare's own network: the homeflare pod, the media worker, the
+# registry and backups. Worker runtimes aren't on it: each has its own
+# (homeflare-rt-<app>), with the pod and the media worker joined to it.
 [Network]
 NetworkName=homeflare

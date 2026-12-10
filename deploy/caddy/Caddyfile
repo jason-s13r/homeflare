@@ -74,7 +74,7 @@ dash.{$HOMEFLARE_DOMAIN} {
 }
 
 # Default Worker domain (the workers.dev equivalent):
-#   <app>.<HOMEFLARE_DOMAIN>  ->  homeflare-runtime-<app>:8080
+#   <app>.<HOMEFLARE_DOMAIN>  ->  homeflare-runtime-<app>:8080  (on the runtime's own network, which the pod joins)
 # One wildcard certificate via DNS-01, so app names stay out of CT logs.
 *.{$HOMEFLARE_DOMAIN} {
 	import worker_logs

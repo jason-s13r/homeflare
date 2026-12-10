@@ -60,11 +60,25 @@ app_bucket() {
 
 # The runtime drop-in that tells homeflare-runtime@<app> its fleet bucket.
 # The platform rewrites it with more settings; this is enough to start.
+# Its network too (the platform joins the homeflare pod to it).
 write_runtime_dropin() {
   local app="$1" dir="$QUADLET_DIR/homeflare-runtime@$1.container.d"
   mkdir -p "$dir"
-  printf '[Service]\nEnvironment=HOMEFLARE_APP_BUCKET=%s\n' "$(app_bucket "$app")" > "$dir/10-homeflare.conf"
+  printf '[Network]\nNetworkName=homeflare-rt-%s\n' "$app" > "$QUADLET_DIR/homeflare-rt-$app.network"
+  printf '[Service]\nEnvironment=HOMEFLARE_APP_BUCKET=%s\n\n[Container]\nNetwork=homeflare-rt-%s.network\n' \
+    "$(app_bucket "$app")" "$app" > "$dir/10-homeflare.conf"
   chmod 600 "$dir/10-homeflare.conf"
+}
+
+# runtime.env: what celld reads from homeflare.env, and nothing else, for
+# the runtimes (they run Workers' code; keep Homeflare's own secrets out).
+write_runtime_env() {
+  local out="$HOMEFLARE_CONFIG_DIR/runtime.env"
+  { echo "# Written by install.sh from homeflare.env: only what celld reads. Edit homeflare.env."
+    grep -E '^(CELLD_[A-Z0-9_]*|AWS_[A-Z0-9_]*|S3_ENDPOINT|OTEL_[A-Z0-9_]*)=' "$HOMEFLARE_ENV_FILE" || true
+  } > "$out.tmp"
+  chmod 600 "$out.tmp"
+  mv "$out.tmp" "$out"
 }
 
 # Apps with a runtime instance on this machine.

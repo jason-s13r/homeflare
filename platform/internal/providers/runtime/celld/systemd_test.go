@@ -17,7 +17,8 @@ func TestWriteDropIn(t *testing.T) {
 		t.Fatalf("first write: %v %v", changed, err)
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.HasSuffix(string(b), body) {
+	// The runtime's own network goes first in its [Container] section.
+	if !strings.HasSuffix(string(b), "[Container]\nNetwork=homeflare-rt-tessera.network\nEnvironment=A=1\n") {
 		t.Fatalf("content: %q", b)
 	}
 	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
@@ -26,11 +27,27 @@ func TestWriteDropIn(t *testing.T) {
 	if changed, _ := u.writeDropIn("tessera"); changed {
 		t.Fatal("unchanged content reported as changed")
 	}
+	// With no settings of its own, it still names the network.
 	body = ""
 	if changed, _ := u.writeDropIn("tessera"); !changed {
-		t.Fatal("removal not reported")
+		t.Fatal("change not reported")
 	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal("drop-in not removed")
+	if b, _ := os.ReadFile(path); !strings.HasSuffix(string(b), "\n[Container]\nNetwork=homeflare-rt-tessera.network\n") {
+		t.Fatalf("content: %q", b)
+	}
+}
+
+func TestWriteNetwork(t *testing.T) {
+	dir := t.TempDir()
+	u := SystemdUnits{QuadletDir: dir}
+	if changed, err := u.writeNetwork("tessera"); !changed || err != nil {
+		t.Fatalf("first write: %v %v", changed, err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "homeflare-rt-tessera.network"))
+	if !strings.Contains(string(b), "[Network]\nNetworkName=homeflare-rt-tessera\n") {
+		t.Fatalf("content: %q", b)
+	}
+	if changed, _ := u.writeNetwork("tessera"); changed {
+		t.Fatal("unchanged network reported as changed")
 	}
 }

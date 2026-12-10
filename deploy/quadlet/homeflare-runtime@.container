@@ -5,9 +5,17 @@
 #     -> homeflare-runtime@.container
 # then started with: systemctl --user start homeflare-runtime@<app>
 #
-# Each app's fleet bucket comes from its drop-in,
-# homeflare-runtime@<app>.container.d/10-homeflare.conf (HOMEFLARE_APP_BUCKET),
-# which the platform (or deploy-app.sh) writes.
+# Each app's fleet bucket and network come from its drop-in,
+# homeflare-runtime@<app>.container.d/10-homeflare.conf (HOMEFLARE_APP_BUCKET,
+# Network=homeflare-rt-<app>.network), which the platform (or deploy-app.sh)
+# writes. Each runtime has a network of its own: runtimes can't reach each
+# other. The platform joins the homeflare pod (as "homeflare": the platform,
+# Caddy, RustFS) and the media worker to it, so Caddy reaches
+# homeflare-runtime-<app>:8080 and the runtime reaches homeflare:9000.
+#
+# runtime.env is the part of homeflare.env celld reads (CELLD_*, AWS_*,
+# S3_ENDPOINT, OTEL_*): install.sh writes it, so a runtime never holds the
+# tunnel token, Cloudflare API tokens or Homeflare's secret key.
 
 [Unit]
 Description=Homeflare runtime for %i
@@ -19,8 +27,7 @@ StartLimitIntervalSec=0
 [Container]
 Image=localhost/homeflare-runtime:latest
 ContainerName=homeflare-runtime-%i
-Network=homeflare.network
-EnvironmentFile=%h/.config/homeflare/homeflare.env
+EnvironmentFile=%h/.config/homeflare/runtime.env
 Environment=CELLD_WATCH=/var/lib/celld
 # Caddy replaces X-Forwarded-Host/Proto, so request.url shows the real host and https.
 Environment=CELLD_TRUST_FORWARDED_HEADERS=1
@@ -33,7 +40,7 @@ StopTimeout=60
 Exec=--bucket ${HOMEFLARE_APP_BUCKET} --listen 0.0.0.0:8080 --internal-listen 0.0.0.0:8081 --advertise homeflare-runtime-%i:8081
 
 [Service]
-EnvironmentFile=%h/.config/homeflare/homeflare.env
+EnvironmentFile=%h/.config/homeflare/runtime.env
 Restart=always
 # Wait at least one celld lease lifetime (CELLD_TTL_MS, 30s as install.sh
 # sets it) between restarts.

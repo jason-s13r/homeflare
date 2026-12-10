@@ -68,12 +68,16 @@ export const isUp = (p: Process) => p.state === "running" || p.state === "active
 // Everything Homeflare runs, as one group: its pod, and what can't or
 // doesn't live in it (the resolver on the host network, each Worker's
 // runtime, the media worker, backups, the registry).
+// shown drops each Worker runtime's own network (homeflare-rt-<name>) from
+// a list of networks: the homeflare pod joins every one of them.
+export const shownNetworks = (ns: string[]) => ns.filter((n) => !n.startsWith("homeflare-rt-"));
+
 export function homeflareGroup(ps: Process[]): ProcessGroup {
   const members = ps.filter((p) => p.homeflare || p.worker).sort((a, b) => a.name.localeCompare(b.name));
   const attached = new Map<string, string>();
   const networks: string[] = [];
   for (const p of members) {
-    for (const n of p.networks ?? []) if (!common.has(n) && !networks.includes(n)) networks.push(n);
+    for (const n of shownNetworks(p.networks ?? [])) if (!common.has(n) && !networks.includes(n)) networks.push(n);
     if (p.pod === "homeflare") continue;
     attached.set(p.key, p.worker ? `Worker ${p.worker}` : (p.networks ?? []).includes("host") || !(p.networks ?? []).length ? "outside the pod" : "on its network");
   }
