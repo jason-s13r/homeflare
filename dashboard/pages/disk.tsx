@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
-import { Badge, Banner, Button, LayerCard, Loader, Table } from "@cloudflare/kumo";
+import { Banner, Button, LayerCard, Loader, Table } from "@cloudflare/kumo";
 import { ArrowClockwiseIcon } from "@phosphor-icons/react";
 import { api } from "../api";
 import { ago, podPath, useLoad } from "../lib";
@@ -50,6 +50,9 @@ export function DiskPage() {
 
   const unused = s ? s.images.filter((i) => i.containers === 0) : [];
   const unusedSize = unused.reduce((n, i) => n + i.unique_size, 0);
+  // Untagged images (old builds) are many and nameless: one row for all.
+  const named = s ? s.images.filter((i) => i.repository !== "<none>" && i.repository !== "") : [];
+  const untagged = s ? s.images.filter((i) => i.repository === "<none>" || i.repository === "") : [];
   const volumes = s ? s.volumes.reduce((n, v) => n + v.size, 0) : 0;
   const buckets = s ? s.buckets.reduce((n, b) => n + b.size, 0) : 0;
 
@@ -131,9 +134,9 @@ export function DiskPage() {
               <Table.Body>
                 <More items={s.volumes} render={(v) => (
                   <Table.Row key={v.name}>
-                    <Table.Cell className="font-mono text-sm">
-                      {v.name}
-                      {v.containers.length === 0 && <Badge variant="outline" className="ml-2">unused</Badge>}
+                    <Table.Cell className="max-w-0">
+                      <div className="truncate font-mono text-sm">{v.name}</div>
+                      {v.containers.length === 0 && <div className="text-xs text-kumo-subtle">unused</div>}
                     </Table.Cell>
                     <Table.Cell className="hidden text-sm sm:table-cell">
                       {v.containers.map((c, i) => (
@@ -209,16 +212,26 @@ export function DiskPage() {
                 </Table.Row>
               </Table.Header>
               <Table.Body>
-                <More items={s.images} render={(i) => (
+                <More items={named} step={TOP} render={(i) => (
                   <Table.Row key={i.id}>
-                    <Table.Cell className="max-w-0 truncate font-mono text-sm" title={`${i.repository}:${i.tag}`}>
-                      {i.repository === "<none>" ? i.id.slice(0, 12) : `${i.repository}:${i.tag}`}
-                      {i.containers === 0 && <Badge variant="outline" className="ml-2">unused</Badge>}
+                    <Table.Cell className="max-w-0" title={`${i.repository}:${i.tag}`}>
+                      <div className="truncate font-mono text-sm">{i.repository}:{i.tag}</div>
+                      {i.containers === 0 && <div className="text-xs text-kumo-subtle">unused</div>}
                     </Table.Cell>
                     <Table.Cell className="hidden text-right tabular-nums sm:table-cell">{formatBytes(i.size)}</Table.Cell>
                     <Table.Cell className="text-right tabular-nums">{formatBytes(i.unique_size)}</Table.Cell>
                   </Table.Row>
                 )} />
+                {untagged.length > 0 && (
+                  <Table.Row>
+                    <Table.Cell className="max-w-0">
+                      <div className="truncate text-sm">{untagged.length} untagged images</div>
+                      <div className="text-xs text-kumo-subtle">Old builds and replaced versions, removed by podman image prune</div>
+                    </Table.Cell>
+                    <Table.Cell className="hidden text-right tabular-nums sm:table-cell" />
+                    <Table.Cell className="text-right tabular-nums">{formatBytes(untagged.reduce((n, i) => n + i.unique_size, 0))}</Table.Cell>
+                  </Table.Row>
+                )}
               </Table.Body>
             </Table>
           </Section>
@@ -241,16 +254,17 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 }
 
 // More shows the first TOP rows and a row to show the rest.
-function More<T>({ items, render }: { items: T[]; render: (t: T) => React.ReactNode }) {
-  const [all, setAll] = useState(false);
+function More<T>({ items, render, step }: { items: T[]; render: (t: T) => React.ReactNode; step?: number }) {
+  const [n, setN] = useState(TOP);
+  const left = items.length - n;
   return (
     <>
-      {(all ? items : items.slice(0, TOP)).map(render)}
-      {!all && items.length > TOP && (
+      {items.slice(0, n).map(render)}
+      {left > 0 && (
         <Table.Row>
           <Table.Cell colSpan={4}>
-            <button type="button" className="text-sm text-kumo-link hover:underline" onClick={() => setAll(true)}>
-              Show all {items.length}
+            <button type="button" className="text-sm text-kumo-link hover:underline" onClick={() => setN(step ? n + step : items.length)}>
+              {step && left > step ? `Show ${step} more (${left} left)` : `Show all ${items.length}`}
             </button>
           </Table.Cell>
         </Table.Row>
