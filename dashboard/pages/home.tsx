@@ -11,9 +11,13 @@ import {
   GlobeIcon,
   MagnifyingGlassIcon,
   PlugsConnectedIcon,
+  WarningIcon,
 } from "@phosphor-icons/react";
-import { api, type App, type Metrics, type Overview } from "../api";
-import { ago, useLoad, workerPath } from "../lib";
+import { api, type App, type Metrics, type Overview, type Process } from "../api";
+import { ago, podPath, useLoad, workerPath } from "../lib";
+import { groupProcesses, isUp } from "../components/process-groups";
+import { GroupIcon } from "../components/group-icon";
+import { formatBytes, formatCPU } from "../components/process-views";
 import {
   change,
   formatMs,
@@ -33,7 +37,11 @@ const pages: { title: string; section: string; path: string }[] = [
   { title: "Durable Objects", section: "Compute", path: "/durable-objects" },
   { title: "Logs", section: "Observability", path: "/logs" },
   { title: "Analytics", section: "Observability", path: "/analytics" },
-  { title: "Processes", section: "Observability", path: "/processes" },
+  { title: "Pods", section: "This machine", path: "/pods" },
+  { title: "Processes", section: "This machine", path: "/processes" },
+  { title: "Homeflare system", section: "This machine", path: "/system" },
+  { title: "KV namespaces", section: "Storage", path: "/kv" },
+  { title: "Workflows", section: "Compute", path: "/workflows" },
   { title: "Domains", section: "Networking", path: "/domains" },
   { title: "DNS", section: "Networking", path: "/dns" },
   { title: "Services", section: "Networking", path: "/services" },
@@ -52,6 +60,30 @@ export function HomePage() {
   const [range, setRange] = useState("24h");
   const overview = useLoad(() => api.overview(range), [range]);
   const recents = useRecents();
+  const procs = useLoad(api.processes);
+  const machine = useMemo(() => {
+    const d = procs.data;
+    if (!d) return undefined;
+    const { groups } = groupProcesses(d.processes, d.quadlets);
+    // Trouble: a Worker's runtime or a service's process that isn't
+    // running, or anything failed or restarting. Containers that ran to
+    // completion (exited one-off jobs) aren't trouble.
+    const failing = (p: Process) => p.state === "failed" || p.state === "restarting" || p.state === "dead";
+    const trouble: { key: string; href: string; label: string; why: string }[] = [];
+    for (const p of d.processes) {
+      if (p.worker && !isUp(p)) trouble.push({ key: p.key, href: workerPath(p.worker, "runtime"), label: `Worker ${p.worker}`, why: `runtime ${p.state}` });
+      else if (p.services.length && !isUp(p)) trouble.push({ key: p.key, href: `/processes/${p.kind}/${encodeURIComponent(p.name)}`, label: p.services[0], why: `${p.name} ${p.state}` });
+      else if (failing(p)) trouble.push({ key: p.key, href: `/processes/${p.kind}/${encodeURIComponent(p.name)}`, label: p.name, why: p.state });
+    }
+    const sorted = groups
+      .filter((g) => g.members.length > 0)
+      .map((g) => ({ g, up: g.members.filter(isUp).length }))
+      .sort((a, b) => (a.up === a.g.members.length ? 1 : 0) - (b.up === b.g.members.length ? 1 : 0) || a.g.name.localeCompare(b.g.name));
+    const running = d.processes.filter((p) => p.kind === "container" && isUp(p)).length;
+    const containers = d.processes.filter((p) => p.kind === "container").length;
+    const busiest = [...d.processes].filter((p) => p.sample && p.sample.cpu >= 0).sort((a, b) => b.sample!.cpu - a.sample!.cpu)[0];
+    return { groups: sorted, trouble, running, containers, busiest, host: d.host };
+  }, [procs.data]);
 
   const workers = useMemo(
     () =>
@@ -88,7 +120,24 @@ export function HomePage() {
       </h1>
       <Search workers={workers} hostnames={hostnames} />
 
-      <div className="mt-8 grid gap-6 md:grid-cols-3">
+      {machine && machine.trouble.length > 0 && (
+        <LayerCard className="mt-8 p-0">
+          <div className="flex items-center gap-2 border-b border-kumo-line px-4 py-2 text-sm font-medium text-kumo-danger">
+            <WarningIcon /> Needs attention
+          </div>
+          <div className="divide-y divide-kumo-line">
+            {machine.trouble.slice(0, 6).map((t) => (
+              <Link key={t.key} href={t.href} className="flex items-center gap-3 px-4 py-2 text-sm hover:bg-kumo-tint">
+                <span className="size-2 shrink-0 rounded-full bg-kumo-danger" />
+                <span className="truncate font-medium">{t.label}</span>
+                <span className="ml-auto shrink-0 text-xs text-kumo-subtle">{t.why}</span>
+              </Link>
+            ))}
+          </div>
+        </LayerCard>
+      )}
+
+      <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
         <Column title="Workers" count={workers.length} href="/workers">
           {workers.slice(0, 5).map((a) => (
             <Row
@@ -119,6 +168,22 @@ export function HomePage() {
               text="Give an app on your network a hostname"
             />
           )}
+        </Column>
+        <Column title="Pods" count={machine?.groups.length} href="/pods">
+          {machine?.groups.slice(0, 5).map(({ g, up }) => (
+            <Row
+              key={`${g.kind}:${g.name}`}
+              href={g.name === "homeflare" ? "/system" : podPath(g.name)}
+              icon={<GroupIcon g={g} />}
+              label={g.name === "homeflare" ? "Homeflare" : g.name}
+              right={
+                <Badge variant={up === g.members.length ? "green" : up ? "orange" : "red"}>
+                  {up}/{g.members.length}
+                </Badge>
+              }
+            />
+          ))}
+          {machine && machine.groups.length === 0 && <Placeholder href="/processes" text="See what runs on this machine" />}
         </Column>
         <Column title="Recents">
           {recents.slice(0, 5).map((r) => (
@@ -165,6 +230,7 @@ export function HomePage() {
         <Banner variant="error">{overview.error.message}</Banner>
       )}
       {overview.data && <Analytics o={overview.data} />}
+      {machine && <Machine m={machine} />}
       {overview.data && <Activity o={overview.data} />}
     </div>
   );
@@ -628,5 +694,64 @@ function Activity({ o }: { o: Overview }) {
         </LayerCard.Primary>
       </LayerCard>
     </div>
+  );
+}
+
+// This machine: what Workers' numbers leave out.
+function Machine({
+  m,
+}: {
+  m: {
+    running: number;
+    containers: number;
+    busiest?: Process;
+    host: { info?: { cpus: number; mem_total: number; mem_free: number; uptime: string }; sample?: { cpu: number; mem: number } };
+  };
+}) {
+  const info = m.host.info;
+  const cpu = m.host.sample && m.host.sample.cpu >= 0 && info ? m.host.sample.cpu / info.cpus : undefined;
+  const used = info ? info.mem_total - info.mem_free : undefined;
+  return (
+    <>
+      <div className="mt-8 flex items-center justify-between">
+        <h2 className="text-lg font-semibold">This machine</h2>
+        <Link href="/processes" className="text-sm text-kumo-link hover:underline">
+          Processes
+        </Link>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label={info ? `CPU (${info.cpus} cores)` : "CPU"} value={cpu === undefined ? "—" : formatCPU(cpu)} />
+        <Stat
+          label="Memory"
+          value={used === undefined ? "—" : formatBytes(used)}
+          sub={info ? `of ${formatBytes(info.mem_total)}` : undefined}
+        />
+        <Stat label="Containers running" value={`${m.running}`} sub={`of ${m.containers}`} />
+        <Stat
+          label="Busiest"
+          value={m.busiest ? formatCPU(m.busiest.sample!.cpu) : "—"}
+          sub={m.busiest?.name}
+          href={m.busiest ? `/processes/${m.busiest.kind}/${encodeURIComponent(m.busiest.name)}` : undefined}
+        />
+      </div>
+    </>
+  );
+}
+
+function Stat({ label, value, sub, href }: { label: string; value: string; sub?: string; href?: string }) {
+  const body = (
+    <>
+      <div className="text-xs text-kumo-subtle">{label}</div>
+      <div className="mt-1 text-xl font-semibold tabular-nums">{value}</div>
+      {sub && <div className="truncate text-xs text-kumo-subtle">{sub}</div>}
+    </>
+  );
+  const cls = "block rounded-lg bg-kumo-base p-3 ring ring-kumo-line";
+  return href ? (
+    <Link href={href} className={`${cls} hover:bg-kumo-tint`}>
+      {body}
+    </Link>
+  ) : (
+    <div className={cls}>{body}</div>
   );
 }
