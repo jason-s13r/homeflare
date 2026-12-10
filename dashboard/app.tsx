@@ -88,6 +88,7 @@ export function App() {
             <Route path="/analytics" component={AnalyticsPage} />
             <Route path="/builds" component={AllBuildsPage} />
             <Route path="/pods" component={PodsPage} />
+            <Route path="/system/:tab?">{(p) => <PodPage key="system" name="homeflare" tab={p.tab} system />}</Route>
             <Route path="/pods/:name/:tab?">
               {(p) => <PodPage key={p.name} name={decodeURIComponent(p.name)} tab={p.tab} />}
             </Route>

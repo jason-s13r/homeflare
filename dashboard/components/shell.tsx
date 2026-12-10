@@ -195,6 +195,9 @@ function UserMenu(props: { user: User; domain: string; version: string; onLogout
         <DropdownMenu.Item icon={KeyIcon} onClick={() => navigate("/tokens")}>
           API tokens
         </DropdownMenu.Item>
+        <DropdownMenu.Item icon={CubeIcon} onClick={() => navigate("/system")}>
+          Homeflare system
+        </DropdownMenu.Item>
         <DropdownMenu.Item icon={InfoIcon} onClick={() => navigate("/about")}>
           About <span className="ml-auto pl-3 font-mono text-xs text-kumo-subtle">{props.version}</span>
         </DropdownMenu.Item>

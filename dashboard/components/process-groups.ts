@@ -8,9 +8,8 @@ export type ProcessGroup = {
   kind: GroupKind;
   name: string;
   members: Process[];
-  // Members not in the pod, by key, with why they belong: they're on its
-  // network (a Quadlet .network, say), or named after it (homeflare-dns,
-  // which needs host networking and so can't be in the pod).
+  // Members not in the pod, by key, with why they belong: on its network (a
+  // Quadlet .network, say), or, for Homeflare itself, what they are.
   attached: Map<string, string>;
   networks: string[];
 };
@@ -45,12 +44,6 @@ export function groupProcesses(ps: Process[]): { groups: ProcessGroup[]; alone: 
       pod.attached.set(p.key, "on its network");
       continue;
     }
-    const named = p.kind === "container" ? [...pods.values()].find((g) => p.name.startsWith(`${g.name}-`)) : undefined;
-    if (named) {
-      named.members.push(p);
-      named.attached.set(p.key, (p.networks ?? []).includes("host") ? "host network" : "named for it");
-      continue;
-    }
     if (ns.length) {
       let g = byNet.get(ns[0]);
       if (!g) byNet.set(ns[0], (g = { kind: "network", name: ns[0], members: [], attached: new Map(), networks: [ns[0]] }));
@@ -71,3 +64,18 @@ export function groupProcesses(ps: Process[]): { groups: ProcessGroup[]; alone: 
 }
 
 export const isUp = (p: Process) => p.state === "running" || p.state === "active";
+
+// Everything Homeflare runs, as one group: its pod, and what can't or
+// doesn't live in it (the resolver on the host network, each Worker's
+// runtime, the media worker, backups, the registry).
+export function homeflareGroup(ps: Process[]): ProcessGroup {
+  const members = ps.filter((p) => p.homeflare || p.worker).sort((a, b) => a.name.localeCompare(b.name));
+  const attached = new Map<string, string>();
+  const networks: string[] = [];
+  for (const p of members) {
+    for (const n of p.networks ?? []) if (!common.has(n) && !networks.includes(n)) networks.push(n);
+    if (p.pod === "homeflare") continue;
+    attached.set(p.key, p.worker ? `Worker ${p.worker}` : (p.networks ?? []).includes("host") || !(p.networks ?? []).length ? "outside the pod" : "on its network");
+  }
+  return { kind: "pod", name: "homeflare", members, attached, networks };
+}

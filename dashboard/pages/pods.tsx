@@ -3,10 +3,10 @@ import { Link, Redirect, useLocation } from "wouter";
 import { Badge, Banner, Breadcrumbs, Empty, LayerCard, Loader, Table, Tabs } from "@cloudflare/kumo";
 import { CubeIcon, NetworkIcon } from "@phosphor-icons/react";
 import { api, type ProcessKind } from "../api";
-import { podPath, podTabs, servicePath, useLoad, type PodTab } from "../lib";
+import { podPath as podLink, podTabs, servicePath, useLoad, type PodTab } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { GroupDiagram } from "../components/process-diagram";
-import { groupProcesses, isUp, type ProcessGroup } from "../components/process-groups";
+import { groupProcesses, homeflareGroup, isUp, type ProcessGroup } from "../components/process-groups";
 import { formatBytes, formatCPU, ResourcesPanel } from "../components/process-views";
 import { GroupRow, ProcessRow } from "./processes";
 import { ProcessOutput } from "./process-output";
@@ -21,7 +21,13 @@ function useGroups() {
     const t = setInterval(() => reload(), 15_000);
     return () => clearInterval(t);
   }, [reload]);
-  return { ...data, groups: data.data ? groupProcesses(data.data.processes).groups : undefined };
+  const ps = data.data?.processes;
+  return {
+    ...data,
+    // Homeflare's own pod is under Homeflare (the account menu), not here.
+    groups: ps ? groupProcesses(ps.filter((p) => !p.homeflare && !p.worker)).groups : undefined,
+    system: ps ? homeflareGroup(ps) : undefined,
+  };
 }
 
 // Pods, and containers grouped by a shared network: each one the parts of
@@ -69,8 +75,10 @@ export function PodsPage() {
 
 const tabLabels: Record<PodTab, string> = { overview: "Overview", metrics: "Metrics", logs: "Logs", output: "Output", resources: "Resources" };
 
-export function PodPage({ name, tab: path }: { name: string; tab?: string }) {
-  const { groups, error } = useGroups();
+export function PodPage({ name, tab: path, system }: { name: string; tab?: string; system?: boolean }) {
+  const { groups: found, system: sys, error } = useGroups();
+  const groups = system ? (sys ? [sys] : undefined) : found;
+  const podPath = (n: string, t: PodTab = "overview") => (system ? `/system${t === "overview" ? "" : `/${t}`}` : podLink(n, t));
   const [, navigate] = useLocation();
   const tab = (path ?? "overview") as PodTab;
   if (!podTabs.includes(tab)) return <Redirect replace to={podPath(name)} />;
@@ -85,13 +93,17 @@ export function PodPage({ name, tab: path }: { name: string; tab?: string }) {
       <PageHeader
         above={
           <Breadcrumbs>
-            <Breadcrumbs.Link href="/pods">Pods</Breadcrumbs.Link>
-            <Breadcrumbs.Separator />
+            {!system && (
+              <>
+                <Breadcrumbs.Link href="/pods">Pods</Breadcrumbs.Link>
+                <Breadcrumbs.Separator />
+              </>
+            )}
             {tab === "overview" ? (
-              <Breadcrumbs.Current>{name}</Breadcrumbs.Current>
+              <Breadcrumbs.Current>{system ? "Homeflare" : name}</Breadcrumbs.Current>
             ) : (
               <>
-                <Breadcrumbs.Link href={podPath(name)}>{name}</Breadcrumbs.Link>
+                <Breadcrumbs.Link href={podPath(name)}>{system ? "Homeflare" : name}</Breadcrumbs.Link>
                 <Breadcrumbs.Separator />
                 <Breadcrumbs.Current>{tabLabels[tab]}</Breadcrumbs.Current>
               </>
@@ -100,7 +112,7 @@ export function PodPage({ name, tab: path }: { name: string; tab?: string }) {
         }
         title={
           <span className="inline-flex items-center gap-3">
-            <span className="font-mono">{name}</span>
+            <span className={system ? "" : "font-mono"}>{system ? "Homeflare" : name}</span>
             {g && (
               <Badge variant={up === g.members.length ? "green" : up ? "orange" : "red"}>
                 {up} of {g.members.length} up
@@ -113,10 +125,10 @@ export function PodPage({ name, tab: path }: { name: string; tab?: string }) {
             <span className="inline-flex flex-wrap items-center gap-x-2">
               <span className="inline-flex items-center gap-1">
                 {g.kind === "pod" ? <CubeIcon /> : <NetworkIcon />}
-                {g.kind === "pod" ? "Pod" : "Network"}
+                {system ? "The homeflare pod and everything Homeflare runs beside it" : g.kind === "pod" ? "Pod" : "Network"}
               </span>
               {g.networks.length > 0 && <span>· network {g.networks.join(", ")}</span>}
-              {g.attached.size > 0 && <span>· {g.attached.size} joined from outside the pod</span>}
+              {g.attached.size > 0 && <span>· {g.attached.size} outside the pod</span>}
               <span>
                 · {formatCPU(sum((s) => s.cpu))} CPU · {formatBytes(sum((s) => s.mem))}
               </span>
