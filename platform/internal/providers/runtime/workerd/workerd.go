@@ -2,7 +2,7 @@
 // `workerd serve` from its Wrangler project, one instance per app.
 //
 // Each app's project lives under the platform's data directory
-// (<Root>/<app>/current), which the runtime container mounts read-only. The
+// (<Root>/<app>/current), which the runtime container mounts. The
 // unit is the same homeflare-runtime@<app> as celld's, on its own template
 // (homeflare-workerd@.container), so the edge, the network and the
 // container name don't change. workerd keeps the app's Durable Objects, D1,
@@ -38,6 +38,9 @@ type Runtime struct {
 	Root string
 	// RemoveState removes the app's workerd state (its volume). Optional.
 	RemoveState func(ctx context.Context, app string) error
+	// Exec runs a command in a running container (Podman's exec), for D1
+	// queries from outside the Worker. Optional.
+	Exec func(ctx context.Context, container string, cmd []string) (stdout, stderr []byte, code int, err error)
 
 	mu sync.Mutex
 	// restart are apps deployed while their runtime may be running:
@@ -48,6 +51,7 @@ type Runtime struct {
 var (
 	_ runtime.Runtime   = (*Runtime)(nil)
 	_ runtime.Lifecycle = (*Runtime)(nil)
+	_ runtime.D1Files   = (*Runtime)(nil)
 )
 
 // accepted are the top-level keys `workerd serve --experimental` takes.
@@ -167,9 +171,6 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 	if err := os.WriteFile(filepath.Join(next, "wrangler.json"), b, 0o600); err != nil {
 		return runtime.DeployResult{}, err
 	}
-	if err := os.Chmod(next, 0o755); err != nil {
-		return runtime.DeployResult{}, err
-	}
 	// Swap it in. A running runtime keeps the directory it mounted until it
 	// restarts.
 	cur := r.Dir(req.App)
@@ -234,10 +235,6 @@ func (r *Runtime) Status(ctx context.Context, app string) (runtime.AppStatus, er
 
 // ErrUnsupported is what operations workerd can't do yet return.
 var ErrUnsupported = errors.New("not supported on the workerd runtime yet")
-
-func (r *Runtime) D1Execute(ctx context.Context, req runtime.DeployRequest, database, sql string) ([]map[string]any, error) {
-	return nil, fmt.Errorf("D1 queries from outside the Worker: %w", ErrUnsupported)
-}
 
 func (r *Runtime) Stop(ctx context.Context, app string) error {
 	if r.Units == nil {

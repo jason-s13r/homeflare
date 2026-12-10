@@ -103,8 +103,12 @@ func (s *Service) Token(app string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
-// HandleOTLP serves POST /otlp/v1/logs and /otlp/v1/traces.
+// HandleOTLP serves POST /otlp/v1/logs and /otlp/v1/traces, where each
+// record's service.name is its app, and /otlp/app/{app}/v1/..., where every
+// record is the app's whatever its service.name (workerd names its own
+// internal services).
 func (s *Service) HandleOTLP(w http.ResponseWriter, r *http.Request) {
+	pathApp := r.PathValue("app")
 	var body io.Reader = http.MaxBytesReader(w, r.Body, 32<<20)
 	if r.Header.Get("Content-Encoding") == "gzip" {
 		gz, err := gzip.NewReader(body)
@@ -135,7 +139,11 @@ func (s *Service) HandleOTLP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		for _, l := range logs {
+		for i := range logs {
+			if pathApp != "" {
+				logs[i].Service = pathApp
+			}
+			l := logs[i]
 			if !authorized(l.Service) {
 				http.Error(w, "bad token for service "+l.Service, http.StatusUnauthorized)
 				return
@@ -148,7 +156,11 @@ func (s *Service) HandleOTLP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		for _, sp := range spans {
+		for i := range spans {
+			if pathApp != "" {
+				spans[i].Service = pathApp
+			}
+			sp := spans[i]
 			if !authorized(sp.Service) {
 				http.Error(w, "bad token for service "+sp.Service, http.StatusUnauthorized)
 				return

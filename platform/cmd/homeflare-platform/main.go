@@ -172,6 +172,7 @@ func run(log *slog.Logger) error {
 	// its own, homeflare-workerd-<app>.
 	wd := &workerd.Runtime{Units: units, Root: filepath.Join(cfg.DataDir, "workerd")}
 	if pm != nil {
+		wd.Exec = pm.Exec
 		wd.RemoveState = func(ctx context.Context, app string) error {
 			return pm.RemoveVolume(ctx, "homeflare-workerd-"+app)
 		}
@@ -316,6 +317,9 @@ func run(log *slog.Logger) error {
 	// celld's OpenTelemetry export; each app's runtime has its own token.
 	mux.HandleFunc("POST /otlp/v1/logs", tel.HandleOTLP)
 	mux.HandleFunc("POST /otlp/v1/traces", tel.HandleOTLP)
+	// workerd's: the app is in the path (workerdDropIn).
+	mux.HandleFunc("POST /otlp/app/{app}/v1/logs", tel.HandleOTLP)
+	mux.HandleFunc("POST /otlp/app/{app}/v1/traces", tel.HandleOTLP)
 	if reg != nil {
 		// Caddy sends registry.<domain> here.
 		mux.Handle("/v2/", reg)
@@ -566,17 +570,18 @@ func runtimeDropIn(cfg config.Config, tel *telemetry.Service, relay *email.Relay
 		"Environment=\"OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer " + tel.Token(app) + "\"\n"
 }
 
-// workerdDropIn is a workerd app's drop-in: its project, mounted read-only
-// from the platform's data volume, and where to send its telemetry.
+// workerdDropIn is a workerd app's drop-in: its project, mounted from the
+// platform's data volume (writable: workerd bundles main into its
+// .wrangler/tmp), and where to send its telemetry.
 func workerdDropIn(cfg config.Config, tel *telemetry.Service, app string) string {
 	vol := getenv("HOMEFLARE_DATA_VOLUME", "homeflare-platform")
 	out := "[Container]\n" +
-		"Mount=type=volume,source=" + vol + ",destination=/app,subpath=workerd/" + app + "/current,ro=true\n"
+		"Mount=type=volume,source=" + vol + ",destination=/app,subpath=workerd/" + app + "/current\n"
 	if cfg.TelemetryURL == "off" {
 		return out
 	}
 	return out +
-		"Environment=OTEL_EXPORTER_OTLP_ENDPOINT=" + cfg.TelemetryURL + "\n" +
+		"Environment=OTEL_EXPORTER_OTLP_ENDPOINT=" + strings.TrimSuffix(cfg.TelemetryURL, "/") + "/app/" + app + "\n" +
 		"Environment=OTEL_SERVICE_NAME=" + app + "\n" +
 		"Environment=\"OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer " + tel.Token(app) + "\"\n"
 }

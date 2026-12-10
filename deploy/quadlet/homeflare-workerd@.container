@@ -6,7 +6,7 @@
 # reaches homeflare-runtime-<app>:8080 either way.
 #
 # The project is the platform's <data>/workerd/<app>/current, mounted
-# read-only at /app by the drop-in. workerd reads it once, at start, so the
+# at /app by the drop-in (writable: workerd bundles main into .wrangler/tmp). workerd reads it once, at start, so the
 # platform restarts the unit after each deploy. Durable Objects, D1, KV and
 # R2 live in homeflare-workerd-<app>, apart from celld's fleet bucket.
 #
