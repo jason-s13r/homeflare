@@ -9,7 +9,8 @@ import {
   TimeseriesChart,
 } from "@cloudflare/kumo";
 import { ArrowDownRightIcon, ArrowUpRightIcon } from "@phosphor-icons/react";
-import { api, type App, type Metrics } from "../api";
+import { api, type App, type Metrics, type ProcessKind } from "../api";
+import { ResourcesPanel } from "../components/process-views";
 import { ago, useLoad, workerPath, servicePath } from "../lib";
 import {
   change,
@@ -159,20 +160,57 @@ export function ChartCard(props: {
   );
 }
 
-// MetricsTab charts one Worker, or every Worker without app.
-export function MetricsTab({
-  app,
-  service,
-  sources,
-  children,
-}: {
+type MetricsProps = {
   app?: App;
   service?: string;
   // Several Workers or services ("@<host>") together.
   sources?: string[];
   children?: (m: Metrics, range: string) => React.ReactNode;
-}) {
+};
+
+// What runs it, for its CPU, memory, network and disk beside its requests.
+export type ResourceSource = {
+  kind: ProcessKind;
+  name: string;
+  members?: { kind: ProcessKind; name: string }[];
+  note?: string;
+  cpus?: number;
+};
+
+// MetricsTab charts requests (one Worker or service, several, or all of
+// them without any) and what the processes behind them use, over one range.
+export function MetricsTab({
+  resources,
+  requests = true,
+  ...props
+}: MetricsProps & { resources?: ResourceSource; requests?: boolean }) {
   const [range, setRange] = useState("24h");
+  return (
+    <>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <Select aria-label="Time range" className="w-44" items={ranges} value={range} onValueChange={(v) => setRange(String(v))} />
+        <span className="text-xs text-kumo-subtle">
+          {!requests ? "Sampled every 10 seconds" : props.service ? "From Caddy's access log" : props.app ? "From the Worker's logs" : props.sources ? "From their logs" : "From every Worker's and service's logs"}
+        </span>
+      </div>
+      {requests && <RequestMetrics {...props} range={range} />}
+      {resources && (
+        <>
+          {requests && <h2 className="mb-3 mt-8 text-base font-semibold">Resources</h2>}
+          <ResourcesPanel {...resources} range={range} />
+        </>
+      )}
+    </>
+  );
+}
+
+function RequestMetrics({
+  app,
+  service,
+  sources,
+  children,
+  range,
+}: MetricsProps & { range: string }) {
   const {
     data: m,
     error,
@@ -200,22 +238,6 @@ export function MetricsTab({
 
   return (
     <>
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <Select
-          aria-label="Time range"
-          className="w-44"
-          items={ranges}
-          value={range}
-          onValueChange={(v) => setRange(String(v))}
-        />
-        <span className="text-xs text-kumo-subtle">
-          {service
-            ? "From Caddy's access log"
-            : app
-              ? "From the Worker's logs"
-              : "From every Worker's logs"}
-        </span>
-      </div>
       {error && <Banner variant="error">{error.message}</Banner>}
       {m && <Tiles m={m} service={!!service} />}
 

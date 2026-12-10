@@ -70,6 +70,7 @@ export function ResourcesPanel({
   cpus,
   note,
   members,
+  range: fixed,
 }: {
   kind: ProcessKind;
   name: string;
@@ -77,8 +78,11 @@ export function ResourcesPanel({
   note?: string;
   // Several processes summed, as for a pod: kind and name then only label it.
   members?: { kind: ProcessKind; name: string }[];
+  // Set by a page that picks the range itself (the Metrics tab).
+  range?: string;
 }) {
-  const [range, setRange] = useState("1h");
+  const [own, setRange] = useState("1h");
+  const range = fixed ?? own;
   const memberKey = members?.map((m) => `${m.kind}:${m.name}`).join(",");
   const { data, error, loading, reload } = useLoad(
     () =>
@@ -120,13 +124,15 @@ export function ResourcesPanel({
   return (
     <>
       <div className="mb-4 flex items-center justify-between gap-3">
-        <Select
-          aria-label="Time range"
-          className="w-44"
-          items={resourceRanges}
-          value={range}
-          onValueChange={(v) => setRange(String(v))}
-        />
+        {!fixed && (
+          <Select
+            aria-label="Time range"
+            className="w-44"
+            items={resourceRanges}
+            value={range}
+            onValueChange={(v) => setRange(String(v))}
+          />
+        )}
         <span className="text-xs text-kumo-subtle">
           {note ??
             (kind === "container"

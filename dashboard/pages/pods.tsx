@@ -7,7 +7,7 @@ import { podPath as podLink, podTabs, servicePath, useLoad, type PodTab } from "
 import { PageHeader } from "../components/page-header";
 import { GroupDiagram } from "../components/process-diagram";
 import { groupProcesses, homeflareGroup, isUp, type ProcessGroup } from "../components/process-groups";
-import { formatBytes, formatCPU, ResourcesPanel } from "../components/process-views";
+import { formatBytes, formatCPU } from "../components/process-views";
 import { GroupRow, ProcessRow } from "./processes";
 import { ProcessOutput } from "./process-output";
 import { LogsTab } from "./worker-logs";
@@ -73,7 +73,7 @@ export function PodsPage() {
   );
 }
 
-const tabLabels: Record<PodTab, string> = { overview: "Overview", metrics: "Metrics", logs: "Logs", output: "Output", resources: "Resources" };
+const tabLabels: Record<PodTab, string> = { overview: "Overview", metrics: "Metrics", logs: "Logs", output: "Output" };
 
 export function PodPage({ name, tab: path, system }: { name: string; tab?: string; system?: boolean }) {
   const { groups: found, system: sys, error } = useGroups();
@@ -81,11 +81,21 @@ export function PodPage({ name, tab: path, system }: { name: string; tab?: strin
   const podPath = (n: string, t: PodTab = "overview") => (system ? `/system${t === "overview" ? "" : `/${t}`}` : podLink(n, t));
   const [, navigate] = useLocation();
   const tab = (path ?? "overview") as PodTab;
+  if ((path as string) === "resources") return <Redirect replace to={podPath(name, "metrics")} />;
   if (!podTabs.includes(tab)) return <Redirect replace to={podPath(name)} />;
   // A pod by that name, else a network group.
   const g: ProcessGroup | undefined = groups?.find((x) => x.kind === "pod" && x.name === name) ?? groups?.find((x) => x.name === name);
   const up = g ? g.members.filter(isUp).length : 0;
   const services = g ? [...new Set(g.members.flatMap((m) => m.services))] : [];
+  // Requests to it: services routed to its containers, and the Workers its
+  // runtimes serve.
+  const sources = g ? [...services.map((s) => `@${s}`), ...new Set(g.members.flatMap((m) => (m.worker ? [m.worker] : [])))] : [];
+  const resources = g && {
+    kind: "container" as ProcessKind,
+    name,
+    members: g.members.map((p) => ({ kind: p.kind, name: p.name })),
+    note: `All ${g.members.length} containers added together`,
+  };
   const sum = (f: (s: NonNullable<ProcessGroup["members"][number]["sample"]>) => number) =>
     g ? g.members.reduce((n, p) => n + (p.sample && f(p.sample) > 0 ? f(p.sample) : 0), 0) : 0;
   return (
@@ -125,10 +135,10 @@ export function PodPage({ name, tab: path, system }: { name: string; tab?: strin
             <span className="inline-flex flex-wrap items-center gap-x-2">
               <span className="inline-flex items-center gap-1">
                 {g.kind === "pod" ? <CubeIcon /> : <NetworkIcon />}
-                {system ? "The homeflare pod and everything Homeflare runs beside it" : g.kind === "pod" ? "Pod" : "Network"}
+                {system ? "Pod, and what runs beside it" : g.kind === "pod" ? "Pod" : "Network"}
               </span>
               {g.networks.length > 0 && <span>· network {g.networks.join(", ")}</span>}
-              {g.attached.size > 0 && <span>· {g.attached.size} outside the pod</span>}
+              {g.attached.size > 0 && <span>· {g.attached.size} outside it</span>}
               <span>
                 · {formatCPU(sum((s) => s.cpu))} CPU · {formatBytes(sum((s) => s.mem))}
               </span>
@@ -181,31 +191,22 @@ export function PodPage({ name, tab: path, system }: { name: string; tab?: strin
                 </LayerCard>
               </>
             )}
-            {(tab === "metrics" || tab === "logs") &&
-              (services.length === 0 ? (
+            {tab === "metrics" && <MetricsTab sources={sources} requests={sources.length > 0} resources={resources} />}
+            {tab === "logs" &&
+              (sources.length === 0 ? (
                 <LayerCard>
                   <LayerCard.Primary>
                     <Empty
                       size="sm"
                       title="No requests to show"
-                      description="Requests are counted from Caddy's access log for Homeflare services. Route a service to one of this pod's containers to see its traffic here; the containers' own output is on the Output tab."
+                      description="Nothing routes to it through Homeflare: no service points at its containers and no Worker runs in it. What its containers write is on the Output tab."
                     />
                   </LayerCard.Primary>
                 </LayerCard>
-              ) : tab === "metrics" ? (
-                <MetricsTab sources={services.map((s) => `@${s}`)} />
               ) : (
-                <LogsTab apps={services.map((s) => `@${s}`)} only={services.map((s) => `@${s}`)} />
+                <LogsTab apps={sources} only={sources} />
               ))}
             {tab === "output" && <ProcessOutput only={g.members.map((p) => `${p.kind}:${p.name}`)} />}
-            {tab === "resources" && (
-              <ResourcesPanel
-                kind={"container" as ProcessKind}
-                name={name}
-                members={g.members.map((p) => ({ kind: p.kind, name: p.name }))}
-                note={`All ${g.members.length} containers added together; each one's own is on its page.`}
-              />
-            )}
           </div>
         </>
       )}

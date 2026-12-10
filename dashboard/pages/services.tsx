@@ -31,7 +31,7 @@ import { notifyError, servicePath, serviceTabs, toasts, useLoad, type ServiceTab
 import { PageHeader } from "../components/page-header";
 import { LogsTab } from "./worker-logs";
 import { MetricsTab } from "./worker-metrics";
-import { OutputPanel, ResourcesPanel } from "../components/process-views";
+import { OutputPanel } from "../components/process-views";
 
 // Services: hostnames for things that aren't Workers.
 export function ServicesPage() {
@@ -559,7 +559,8 @@ function Candidates({
 export function ServicePage({ name, tab: path }: { name: string; tab?: string }) {
   const data = useLoad(api.services);
   const [, navigate] = useLocation();
-  const tab = (path ?? "overview") as ServiceTab;
+  // Resources are on Metrics now.
+  const tab = (path === "resources" ? "metrics" : (path ?? "overview")) as ServiceTab;
   const setTab = (t: string) => navigate(servicePath(name, t as ServiceTab));
   const [editing, setEditing] = useState(false);
   const proc = useLoad(() => api.serviceProcess(name), [name]);
@@ -628,7 +629,6 @@ export function ServicePage({ name, tab: path }: { name: string; tab?: string })
           { value: "logs", label: "Logs" },
           ...(p
             ? [
-                { value: "resources", label: "Resources" },
                 { value: "output", label: "Output" },
               ]
             : []),
@@ -653,13 +653,10 @@ export function ServicePage({ name, tab: path }: { name: string; tab?: string })
             )}
           </>
         )}
-        {tab === "metrics" && <MetricsTab service={s.name} />}
+        {tab === "metrics" && <MetricsTab service={s.name} resources={p ? { kind: p.kind, name: p.name } : undefined} />}
         {tab === "logs" && <LogsTab service={s.name} />}
-        {tab === "resources" && p && (
-          <ResourcesPanel kind={p.kind} name={p.name} />
-        )}
         {tab === "output" && p && <OutputPanel kind={p.kind} name={p.name} />}
-        {(tab === "resources" || tab === "output") && !p && !proc.loading && (
+        {tab === "output" && !p && !proc.loading && (
           <Banner variant="default">
             Homeflare can't tell what runs this service. Edit it and pick its
             container or systemd service from this machine.

@@ -91,7 +91,9 @@ export function WorkerPage({ name, tab: path }: { name: string; tab?: string }) 
           </div>
           <div className="mt-4">
             {tab === "overview" && <OverviewTab app={app} />}
-            {tab === "metrics" && <MetricsTab app={app} />}
+            {tab === "metrics" && (
+              <MetricsTab app={app} resources={{ kind: "container", name: `homeflare-runtime-${app.name}`, note: "Its runtime container, sampled every 10 seconds" }} />
+            )}
             {tab === "deployments" && (
               <>
                 <DeploymentsTab app={app} onChange={reload} />

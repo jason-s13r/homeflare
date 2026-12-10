@@ -60,13 +60,14 @@ export function AllLogsPage() {
 }
 
 export function AnalyticsPage() {
+  const host = useLoad(api.processes);
   return (
     <>
       <PageHeader
         title="Analytics"
         description="Every Worker and service together, each one on its own below, and what this machine's processes use."
       />
-      <MetricsTab>
+      <MetricsTab resources={{ kind: "host", name: "host", cpus: host.data?.host.info?.cpus, note: "This machine, sampled every 10 seconds" }}>
         {(m) => {
           const rows = Object.entries(m.apps ?? {}).sort(
             (a, b) => b[1].requests - a[1].requests,
