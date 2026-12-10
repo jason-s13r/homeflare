@@ -46,16 +46,19 @@ function TopBar({ slot }: { slot: (el: HTMLElement | null) => void }) {
       {isMobile && (
         <>
           <Button variant="ghost" shape="square" icon={ListIcon} aria-label="Open navigation" onClick={toggleSidebar} />
-          <Link href="/" aria-label="Homeflare" className="shrink-0">
+          <Link href="/" className="flex shrink-0 items-center gap-2 font-semibold text-kumo-default">
             <Logo size={20} />
+            Homeflare
           </Link>
         </>
       )}
-      {/* Pages without breadcrumbs show the name here on a phone. */}
       <div
         ref={slot}
         data-crumbs
-        className={`flex min-w-0 flex-1 items-center overflow-x-auto whitespace-nowrap text-sm [scrollbar-width:none] ${isMobile ? "empty:before:font-semibold empty:before:text-kumo-default empty:before:content-['Homeflare']" : ""}`}
+        className={`flex min-w-0 flex-1 items-center overflow-x-auto whitespace-nowrap text-sm [scrollbar-width:none] ${
+          // On a phone, a divider between the name and the breadcrumbs.
+          isMobile ? "[&:not(:empty)]:before:mr-2 [&:not(:empty)]:before:h-5 [&:not(:empty)]:before:shrink-0 [&:not(:empty)]:before:border-l [&:not(:empty)]:before:border-kumo-line [&:not(:empty)]:before:content-['']" : ""
+        }`}
       />
     </div>
   );

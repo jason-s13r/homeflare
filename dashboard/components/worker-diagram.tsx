@@ -179,10 +179,10 @@ function Down({ dashed }: { dashed?: boolean }) {
   );
 }
 
-// A diagram box: a header with a count, opening to list its items. Empty
-// ones stay shut; long ones start shut.
+// A diagram box: a header with a count, opening to list its items. Each
+// starts open (the canvas has room); empty ones stay shut.
 function Node(props: { title: string; count: number; href?: string; children: ReactNode }) {
-  const [open, setOpen] = useState(props.count > 0 && props.count <= 8);
+  const [open, setOpen] = useState(props.count > 0);
   const Caret = open ? CaretUpIcon : CaretDownIcon;
   return (
     <div className="overflow-hidden rounded-lg bg-kumo-base shadow-xs ring ring-kumo-line">
