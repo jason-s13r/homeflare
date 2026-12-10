@@ -66,12 +66,16 @@ func (c *Client) Stats(ctx context.Context) ([]Stats, error) {
 
 // Host is the machine as Podman reports it.
 type Host struct {
-	Hostname     string  `json:"hostname"`
-	Distribution string  `json:"distribution"`
-	Kernel       string  `json:"kernel"`
-	CPUs         int     `json:"cpus"`
-	MemTotal     uint64  `json:"mem_total"`
-	MemFree      uint64  `json:"mem_free"`
+	Hostname     string `json:"hostname"`
+	Distribution string `json:"distribution"`
+	Kernel       string `json:"kernel"`
+	CPUs         int    `json:"cpus"`
+	MemTotal     uint64 `json:"mem_total"`
+	MemFree      uint64 `json:"mem_free"`
+	// MemAvailable is what can be had without swapping (free plus the
+	// page cache the kernel gives back): total minus it is what's in use.
+	// From /proc/meminfo; 0 when it can't be read.
+	MemAvailable uint64  `json:"mem_available,omitempty"`
 	SwapTotal    uint64  `json:"swap_total"`
 	SwapFree     uint64  `json:"swap_free"`
 	Uptime       string  `json:"uptime"`

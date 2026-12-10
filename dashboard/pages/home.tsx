@@ -707,14 +707,16 @@ function Machine({
     running: number;
     containers: number;
     busiest?: Process;
-    host: { info?: { cpus: number; mem_total: number; mem_free: number; uptime: string }; sample?: { cpu: number; mem: number } };
+    host: { info?: { cpus: number; mem_total: number; mem_free: number; mem_available?: number; uptime: string }; sample?: { cpu: number; mem: number } };
   };
 }) {
   const info = m.host.info;
   const du = useLoad(() => api.diskUsage(false));
   const disk = du.data?.snapshot?.disk;
   const cpu = m.host.sample && m.host.sample.cpu >= 0 && info ? m.host.sample.cpu / info.cpus : undefined;
-  const used = info ? info.mem_total - info.mem_free : undefined;
+  // In use: not what's free, but what can't be had back (the kernel's
+  // file cache is given up on demand).
+  const used = info ? info.mem_total - (info.mem_available || info.mem_free) : undefined;
   return (
     <>
       <div className="mt-8 flex items-center justify-between">
@@ -738,7 +740,7 @@ function Machine({
         />
         <Stat label="Containers running" value={`${m.running}`} sub={`of ${m.containers}`} />
         <Stat
-          label="Busiest"
+          label="Busiest (of one core)"
           value={m.busiest ? formatCPU(m.busiest.sample!.cpu) : "—"}
           sub={m.busiest?.name}
           href={m.busiest ? `/processes/${m.busiest.kind}/${encodeURIComponent(m.busiest.name)}` : undefined}

@@ -231,8 +231,10 @@ func statfs(path string) (Disk, error) {
 		return Disk{}, err
 	}
 	bs := int64(st.Bsize)
-	total, free := int64(st.Blocks)*bs, int64(st.Bavail)*bs
-	return Disk{Path: path, Total: total, Free: free, Used: total - int64(st.Bfree)*bs}, nil
+	// As df counts: used is what's allocated, and the total is used plus
+	// what's free to users (blocks reserved for root left out).
+	used, free := (int64(st.Blocks)-int64(st.Bfree))*bs, int64(st.Bavail)*bs
+	return Disk{Path: path, Total: used + free, Free: free, Used: used}, nil
 }
 
 // dirSizes sizes each top-level entry of dir (logs, resources, builds...).

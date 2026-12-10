@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -158,6 +160,7 @@ func (h *handlers) listProcesses(w http.ResponseWriter, r *http.Request, _ auth.
 	host := map[string]any{"sample": sample(resources.Host)}
 	if h.d.Podman != nil {
 		if info, err := h.d.Podman.Host(r.Context()); err == nil {
+			info.MemAvailable = memAvailable()
 			host["info"] = info
 		}
 	}
@@ -474,4 +477,27 @@ func (h *handlers) diskUsage(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	}
 	last, running := h.d.DiskUsage.Last()
 	api.OK(w, http.StatusOK, map[string]any{"snapshot": last, "measuring": running || r.URL.Query().Get("refresh") == "1"})
+}
+
+// memAvailable reads MemAvailable from the host's /proc/meminfo (the
+// container's /proc shows the host's memory), in bytes; 0 if it can't.
+func memAvailable() uint64 {
+	dir := os.Getenv("HOMEFLARE_HOST_PROC")
+	if dir == "" {
+		dir = "/proc"
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "meminfo"))
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(line, "MemAvailable:"); ok {
+			f := strings.Fields(rest)
+			if len(f) > 0 {
+				kb, _ := strconv.ParseUint(f[0], 10, 64)
+				return kb * 1024
+			}
+		}
+	}
+	return 0
 }

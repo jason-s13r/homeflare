@@ -596,6 +596,8 @@ export type HostInfo = {
   cpus: number;
   mem_total: number;
   mem_free: number;
+  /** Free plus reclaimable cache: total minus this is what's in use. */
+  mem_available?: number;
   uptime: string;
   podman_version: string;
 };
