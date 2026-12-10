@@ -239,3 +239,11 @@ func (r *Router) RuntimeVersion() string {
 	}
 	return ""
 }
+
+func (r *Router) InspectState(ctx context.Context, app string) (LocalState, error) {
+	s, ok := r.For(app).(StateInspector)
+	if !ok {
+		return LocalState{}, notOffered("local state")
+	}
+	return s.InspectState(ctx, app)
+}

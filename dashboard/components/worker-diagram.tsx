@@ -22,7 +22,7 @@ import {
   StackIcon,
   TagIcon,
 } from "@phosphor-icons/react";
-import { api, type App, type RuntimeInfo } from "../api";
+import { api, type App, type RuntimeInfo, type RuntimeStore } from "../api";
 import { ago, short, useLoad, workerPath } from "../lib";
 import { bytes } from "../pages/r2";
 import { Canvas } from "./canvas";
@@ -50,8 +50,8 @@ export const HEADER_Y = "top-[1.375rem]";
  * A Worker at a glance, as Cloudflare's Overview draws it: what reaches it
  * (domains, cron triggers, queues) on the left, the Worker in the middle,
  * what it reaches (its bindings) on the right, joined by lines. Below the
- * Worker, the Homeflare side: the celld fleet it runs as, and the storage
- * that fleet keeps its data in. Always the same layout, on a pannable,
+ * Worker, the Homeflare side: the celld fleet it runs as and the storage
+ * that fleet keeps its data in, or on workerd its process and data volume. Always the same layout, on a pannable,
  * zoomable canvas, so a phone shows it the way a desktop does.
  */
 export function WorkerDiagram({ app }: { app: App }) {
@@ -129,9 +129,19 @@ export function WorkerDiagram({ app }: { app: App }) {
         <div className="flex flex-col">
           <WorkerNode app={app} />
           <Down />
-          <FleetNode app={app} rt={rt.data} error={rt.error} />
-          <Down dashed />
-          <StorageNode app={app} rt={rt.data} />
+          {(rt.data?.runtime ?? app.runtime_name) === "workerd" ? (
+            <>
+              <WorkerdNode app={app} rt={rt.data} />
+              <Down dashed />
+              <VolumeNode app={app} rt={rt.data} />
+            </>
+          ) : (
+            <>
+              <FleetNode app={app} rt={rt.data} error={rt.error} />
+              <Down dashed />
+              <StorageNode app={app} rt={rt.data} />
+            </>
+          )}
         </div>
         <Arrow />
         <Node title="Bindings" count={app.bindings.length} href={workerPath(app.name, "settings")}>
@@ -356,6 +366,84 @@ function StorageNode({ app, rt }: { app: App; rt?: RuntimeInfo }) {
             <span className="text-kumo-subtle">…</span>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+// A store in a workerd app's data volume, named for people.
+export function storeLabel(s: RuntimeStore): string {
+  switch (s.kind) {
+    case "durable_object":
+      return `Durable Object ${s.class}`;
+    case "d1":
+      return "D1 databases";
+    case "r2":
+      return "R2 objects";
+    case "kv":
+      return "KV namespaces";
+    case "cache":
+      return "Cache API";
+    default:
+      return s.name;
+  }
+}
+
+// The workerd process the Worker runs as (in place of a celld fleet).
+function WorkerdNode({ app, rt }: { app: App; rt?: RuntimeInfo }) {
+  const stores = rt?.state?.stores ?? [];
+  const objects = stores.filter((s) => s.kind === "durable_object").reduce((a, s) => a + s.objects, 0);
+  const databases = stores.find((s) => s.kind === "d1")?.objects ?? 0;
+  return (
+    <div className="overflow-hidden rounded-lg bg-kumo-base shadow-xs ring ring-kumo-line">
+      <Link href={workerPath(app.name, "runtime")} className="flex h-11 items-center gap-2 border-b border-kumo-line px-3 font-medium hover:bg-kumo-tint">
+        <CpuIcon className="shrink-0" />
+        workerd
+        {rt?.state?.version && <Badge variant="neutral">{rt.state.version}</Badge>}
+      </Link>
+      <div className="px-3 py-2 text-sm">
+        {rt?.state_error && <p className="text-kumo-danger">{rt.state_error}</p>}
+        <div className="flex justify-between py-0.5">
+          <span className="text-kumo-subtle">Process</span>
+          <span>{rt?.status?.state ?? "…"}</span>
+        </div>
+        <div className="flex justify-between py-0.5">
+          <span className="text-kumo-subtle">Durable Objects</span>
+          <span className="tabular-nums">{objects.toLocaleString()}</span>
+        </div>
+        <div className="flex justify-between py-0.5">
+          <span className="text-kumo-subtle">D1 databases</span>
+          <span className="tabular-nums">{databases.toLocaleString()}</span>
+        </div>
+        <div className="flex justify-between py-0.5">
+          <span className="text-kumo-subtle">Memory</span>
+          <span className="tabular-nums">{rt?.memory_bytes ? bytes(rt.memory_bytes) : "—"}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// The volume a workerd app keeps its data in, and what's in it.
+function VolumeNode({ app, rt }: { app: App; rt?: RuntimeInfo }) {
+  const stores = (rt?.state?.stores ?? []).filter((s) => s.kind !== "cache" || s.bytes > 0);
+  const total = stores.reduce((a, s) => a + s.bytes, 0);
+  return (
+    <div className="overflow-hidden rounded-lg bg-kumo-base shadow-xs ring ring-kumo-line">
+      <Link href={workerPath(app.name, "runtime")} className="flex h-11 items-center gap-2 border-b border-kumo-line px-3 font-medium hover:bg-kumo-tint">
+        <HardDrivesIcon className="shrink-0" />
+        Data volume
+        {stores.length > 0 && <Badge variant="outline">{bytes(total)}</Badge>}
+      </Link>
+      <div className="px-3 py-2 text-sm">
+        <code className="block truncate font-mono text-xs">{rt?.state?.volume ?? `homeflare-workerd-${app.name}`}</code>
+        <span className="text-xs text-kumo-subtle">on this machine</span>
+        {stores.map((s) => (
+          <div key={s.name} className="flex justify-between gap-2 py-0.5">
+            <span className="truncate text-kumo-subtle">{storeLabel(s)}</span>
+            <span className="shrink-0 tabular-nums">{bytes(s.bytes)}</span>
+          </div>
+        ))}
       </div>
     </div>
   );

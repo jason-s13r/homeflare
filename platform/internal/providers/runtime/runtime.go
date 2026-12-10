@@ -173,3 +173,25 @@ type Node struct {
 type Diagnoser interface {
 	Diagnose(ctx context.Context, app string) ([]Check, []Node, error)
 }
+
+// Store is one kind of data a runtime keeps for an app on this machine.
+type Store struct {
+	Name    string `json:"name"`            // its directory, e.g. d1, r2, tessera-GameRoom
+	Kind    string `json:"kind"`            // durable_object, d1, r2, kv, cache, other
+	Class   string `json:"class,omitempty"` // a Durable Object class
+	Bytes   int64  `json:"bytes"`
+	Objects int    `json:"objects"` // Durable Objects, databases, or R2 objects
+}
+
+// LocalState describes a runtime that keeps an app's data on this machine
+// (workerd): its version, the volume, and what's in it.
+type LocalState struct {
+	Version string  `json:"version,omitempty"`
+	Volume  string  `json:"volume"`
+	Stores  []Store `json:"stores"`
+}
+
+// StateInspector reads an app's LocalState. Optional.
+type StateInspector interface {
+	InspectState(ctx context.Context, app string) (LocalState, error)
+}

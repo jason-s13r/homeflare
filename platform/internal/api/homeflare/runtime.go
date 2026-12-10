@@ -39,6 +39,7 @@ func (h *handlers) runtimeInfo(w http.ResponseWriter, r *http.Request, _ auth.Pr
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	out := map[string]any{
+		"runtime":      app.RuntimeName(),
 		"bucket":       h.d.Config.AppBucket(name),
 		"bucket_scope": map[bool]string{true: "own bucket", false: "shared bucket"}[h.d.Config.BucketPerApp()],
 		"unit":         "homeflare-runtime@" + name + ".service",
@@ -48,6 +49,29 @@ func (h *handlers) runtimeInfo(w http.ResponseWriter, r *http.Request, _ auth.Pr
 	}
 	if st, err := h.d.Runtime.Status(ctx, name); err == nil {
 		out["status"] = st
+	}
+	if app.RuntimeName() != "celld" {
+		// workerd: one process, its data in a volume on this machine.
+		delete(out, "bucket")
+		delete(out, "bucket_scope")
+		if si, ok := h.d.Runtime.(runtime.StateInspector); ok {
+			state, err := si.InspectState(ctx, name)
+			if err != nil {
+				out["state_error"] = err.Error()
+			}
+			out["state"] = state
+		}
+		if h.d.Podman != nil {
+			if stats, err := h.d.Podman.Stats(ctx); err == nil {
+				for _, s := range stats {
+					if s.Name == "homeflare-runtime-"+name {
+						out["memory_bytes"] = s.MemBytes
+					}
+				}
+			}
+		}
+		api.OK(w, http.StatusOK, out)
+		return
 	}
 	if dg, ok := h.d.Runtime.(runtime.Diagnoser); ok {
 		checks, nodes, err := dg.Diagnose(ctx, name)

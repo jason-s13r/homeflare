@@ -910,9 +910,22 @@ export type RuntimeNode = {
   detail?: string;
   stats?: Record<string, string>;
 };
+export type RuntimeStore = {
+  name: string;
+  kind: "durable_object" | "d1" | "r2" | "kv" | "cache" | "other";
+  class?: string;
+  bytes: number;
+  objects: number;
+};
 export type RuntimeInfo = {
-  bucket: string;
-  bucket_scope: string;
+  /** celld (a fleet, data in its bucket) or workerd (one process, data in a volume). */
+  runtime?: "celld" | "workerd";
+  bucket?: string;
+  bucket_scope?: string;
+  /** workerd: its version and what its volume holds. */
+  state?: { version?: string; volume: string; stores: RuntimeStore[] };
+  state_error?: string;
+  memory_bytes?: number;
   unit: string;
   runtime_version?: string;
   status?: { app: string; active: boolean; state: string };
