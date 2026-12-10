@@ -105,6 +105,10 @@ func (c *Client) Join(ctx context.Context, network, container, alias string) (bo
 		body["aliases"] = []string{alias}
 	}
 	if err := c.send(ctx, http.MethodPost, "/v4.0.0/libpod/networks/"+url.PathEscape(network)+"/connect", body); err != nil {
+		// Another join (the startup pass and the rejoin loop) got there first.
+		if strings.Contains(err.Error(), "already connected") {
+			return false, nil
+		}
 		return false, fmt.Errorf("connect %s to %s: %w", container, network, err)
 	}
 	return true, nil
