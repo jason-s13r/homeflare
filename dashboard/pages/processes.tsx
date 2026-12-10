@@ -215,8 +215,8 @@ export function ProcessRow({ p, nested }: { p: Process; nested?: boolean }) {
   const s = p.sample;
   return (
     <Table.Row>
-      <Table.Cell className={nested ? "pl-8" : undefined}>
-        <div className="flex items-center gap-2">
+      <Table.Cell>
+        <div className={nested ? "ml-2 flex items-center gap-2 border-l-2 border-kumo-line pl-4" : "flex items-center gap-2"}>
           {p.kind === "container" ? (
             <PackageIcon
               className="shrink-0 text-kumo-subtle"
