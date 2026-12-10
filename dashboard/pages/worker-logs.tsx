@@ -22,7 +22,9 @@ import {
   CaretDownIcon,
   CaretRightIcon,
   ListMagnifyingGlassIcon,
+  FunnelSimpleIcon,
   MagnifyingGlassIcon,
+  PlusIcon,
   XIcon,
 } from "@phosphor-icons/react";
 import {
@@ -39,13 +41,39 @@ import { initialParam, notifyError } from "../lib";
 import { EventsHistogram, formatMs } from "../components/charts";
 import { Section } from "./worker";
 
-const outcomes = { all: "All outcomes", ok: "OK", exception: "Errors" };
-const levels = {
-  all: "All levels",
+// Result: the outcome, or the response status's class.
+const results: Record<string, string> = {
+  all: "Any result",
+  ok: "Succeeded",
+  exception: "Exceptions",
+  "4xx,5xx": "4xx or 5xx",
+  "2xx": "2xx",
+  "3xx": "3xx",
+  "4xx": "4xx",
+  "5xx": "5xx",
+};
+const types: Record<string, string> = {
+  all: "Any type",
+  fetch: "Requests",
+  scheduled: "Cron runs",
+  alarm: "Alarms",
+  startup: "Startups",
+};
+const levels: Record<string, string> = {
+  all: "Any log level",
   error: "Errors",
   warn: "Warnings and up",
   log: "Logs and up",
 };
+const durations: Record<string, string> = {
+  "0": "Any duration",
+  "10": "≥ 10 ms",
+  "100": "≥ 100 ms",
+  "500": "≥ 500 ms",
+  "1000": "≥ 1 s",
+  "5000": "≥ 5 s",
+};
+const sorts: Record<string, string> = { newest: "Newest first", oldest: "Oldest first", slowest: "Slowest first" };
 const levelSets: Record<string, string[]> = {
   error: ["error"],
   warn: ["warn", "error"],
@@ -73,8 +101,14 @@ export function LogsTab({
   const name = service ? `@${service}` : (app?.name ?? "");
   const [query, setQuery] = useState(() => initialParam("q") ?? "");
   const [search, setSearch] = useState(query);
-  const [outcome, setOutcome] = useState(() => initialParam("outcome") ?? "all");
+  const [result, setResult] = useState(() => initialParam("outcome") ?? "all");
+  const [type, setType] = useState("all");
   const [level, setLevel] = useState("all");
+  const [minMs, setMinMs] = useState("0");
+  const [sort, setSort] = useState("newest");
+  // Phones show the filters on demand; wider screens always.
+  const [showFilters, setShowFilters] = useState(false);
+  const [adding, setAdding] = useState(false);
   // From an issue's "View its events": only events showing that issue.
   const [issue, setIssue] = useState(() => initialParam("issue") ?? "");
   // The time window: a range back from now, or a zoomed-in stretch.
@@ -105,7 +139,10 @@ export function LogsTab({
             ? (apps ?? []).filter((a) => a.startsWith("@")).join(",")
             : worker,
     q: search || undefined,
-    outcome: outcome === "all" ? undefined : outcome,
+    outcome: result === "ok" || result === "exception" ? result : undefined,
+    status: /xx/.test(result) ? result : undefined,
+    type: type === "all" ? undefined : type,
+    min_ms: minMs === "0" ? undefined : Number(minMs),
     level: level === "all" ? undefined : levelSets[level].join(","),
     issue: issue || undefined,
     where: where.length ? where : undefined,
@@ -114,14 +151,22 @@ export function LogsTab({
   const win = useMemo(() => zoom ?? { since: Date.now() - rangeMs[range], until: 0 }, [zoom, range, tick]);
   filter.since = win.since;
   const key = JSON.stringify(filter) + win.until;
+  const sortKey = key + sort;
 
+  // Newest first pages back in time; the other orders page by offset.
   const load = useCallback(
-    async (before?: number) => {
+    async (next?: { before?: number; offset?: number }) => {
       setLoading(true);
       setError(undefined);
       try {
-        const page = await api.logs(name, { ...filter, before: before ?? (win.until || undefined), limit: PAGE });
-        setEvents((prev) => (before ? [...prev, ...page] : page));
+        const page = await api.logs(name, {
+          ...filter,
+          before: next?.before ?? (win.until || undefined),
+          offset: next?.offset,
+          sort: sort === "newest" ? undefined : sort,
+          limit: PAGE,
+        });
+        setEvents((prev) => (next ? [...prev, ...page] : page));
         setMore(page.length === PAGE);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -130,7 +175,7 @@ export function LogsTab({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [name, key],
+    [name, sortKey],
   );
 
   useEffect(() => {
@@ -187,6 +232,28 @@ export function LogsTab({
     e.preventDefault();
     setSearch(query.trim());
   };
+  // Live adds events on top, so it reads newest first.
+  const setLiveOn = (on: boolean) => {
+    if (on) setSort("newest");
+    setLive(on);
+  };
+  const setSortBy = (v: string) => {
+    if (v !== "newest") setLive(false);
+    setSort(v);
+  };
+  const narrowed = (result !== "all" ? 1 : 0) + (type !== "all" ? 1 : 0) + (level !== "all" ? 1 : 0) + (minMs !== "0" ? 1 : 0) + where.length;
+  const clearAll = () => {
+    setQuery("");
+    setSearch("");
+    setResult("all");
+    setType("all");
+    setLevel("all");
+    setMinMs("0");
+    setWhere([]);
+    setIssue("");
+    setZoom(undefined);
+  };
+  const filtered = !!(search || issue || zoom || narrowed);
   const toggle = (id: string) =>
     setOpen((prev) => {
       const next = new Set(prev);
@@ -202,12 +269,12 @@ export function LogsTab({
         service
           ? "Requests to this service, from Caddy's access log."
           : app
-            ? "Requests, cron runs and alarms, with their console output and exceptions. The same events stream to wrangler tail."
+            ? "Requests, cron runs and alarms, with console output and exceptions."
             : "Every Worker's requests, cron runs and alarms, newest first."
       }
       actions={
         <div className="flex items-center gap-3">
-          <Switch label="Live" checked={live} onCheckedChange={setLive} />
+          <Switch label="Live" checked={live} onCheckedChange={setLiveOn} />
           <Button
             size="sm"
             icon={ArrowClockwiseIcon}
@@ -219,89 +286,105 @@ export function LogsTab({
         </div>
       }
     >
-      <form
-        onSubmit={submit}
-        className="flex flex-wrap items-center gap-2 border-b border-kumo-line px-4 py-3"
-      >
-        <div className="min-w-full flex-1 sm:min-w-64">
-          <Input
-            className="w-full"
-            aria-label="Search logs"
-            placeholder="Search messages, exceptions, URLs or trace ids"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onBlur={() => setSearch(query.trim())}
-          />
-        </div>
-        <Button
-          type="submit"
-          variant="secondary"
-          shape="square"
-          icon={MagnifyingGlassIcon}
-          aria-label="Search"
-        />
-        {!app && !service && apps && (
-          <Select
-            aria-label="Source"
-            className="w-48"
-            items={{
-              all: "Workers and services",
-              workers: "All Workers",
-              services: "All services",
-              ...Object.fromEntries(apps.map((a) => [a, a.startsWith("@") ? `Service ${a.slice(1)}` : a])),
-            }}
-            value={worker}
-            onValueChange={(v) => setWorker(String(v))}
-          />
-        )}
-        {!service && (
-          <>
-            <Select
-              aria-label="Outcome"
-              className="w-40"
-              items={outcomes}
-              value={outcome}
-              onValueChange={(v) => setOutcome(String(v))}
+      <form onSubmit={submit} className="space-y-2 border-b border-kumo-line px-4 py-3">
+        <div className="flex gap-2">
+          <div className="relative min-w-0 flex-1">
+            <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-kumo-subtle" />
+            <Input
+              className="w-full pl-8"
+              aria-label="Search logs"
+              title="Messages, exceptions, URLs, trace ids and Durable Object ids"
+              placeholder="Search logs"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onBlur={() => setSearch(query.trim())}
             />
-            <Select
-              aria-label="Level"
-              className="w-44"
-              items={levels}
-              value={level}
-              onValueChange={(v) => setLevel(String(v))}
-            />
-          </>
-        )}
-        <Select
-          aria-label="Time range"
-          className="w-40"
-          items={zoom ? { ...ranges, zoom: "Zoomed in" } : ranges}
-          value={zoom ? "zoom" : range}
-          onValueChange={(v) => {
-            if (v === "zoom") return;
-            setZoom(undefined);
-            setRange(String(v));
-          }}
-        />
-        {issue && (
-          <button
+          </div>
+          <Button
             type="button"
-            onClick={() => setIssue("")}
-            className="inline-flex items-center gap-1 rounded-full bg-kumo-tint px-2.5 py-1 text-xs text-kumo-default ring ring-kumo-line hover:ring-kumo-danger"
-            title="Show all events"
+            variant="secondary"
+            icon={FunnelSimpleIcon}
+            className="md:hidden"
+            aria-expanded={showFilters}
+            onClick={() => setShowFilters((v) => !v)}
           >
-            Issue <span className="font-mono">{issue}</span> <XIcon />
-          </button>
+            Filters{narrowed ? ` · ${narrowed}` : ""}
+          </Button>
+        </div>
+        <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap">
+          <Select
+            aria-label="Time range"
+            className="w-full md:w-40"
+            items={zoom ? { ...ranges, zoom: "Zoomed in" } : ranges}
+            value={zoom ? "zoom" : range}
+            onValueChange={(v) => {
+              if (v === "zoom") return;
+              setZoom(undefined);
+              setRange(String(v));
+            }}
+          />
+          <Select aria-label="Sort" className="w-full md:w-36" items={sorts} value={sort} onValueChange={(v) => setSortBy(String(v))} />
+          <div className={`col-span-2 grid grid-cols-2 gap-2 md:contents ${showFilters ? "" : "hidden"}`}>
+            {!app && !service && apps && (
+              <Select
+                aria-label="Source"
+                className="w-full md:w-48"
+                items={{
+                  all: "Workers and services",
+                  workers: "All Workers",
+                  services: "All services",
+                  ...Object.fromEntries(apps.map((a) => [a, a.startsWith("@") ? `Service ${a.slice(1)}` : a])),
+                }}
+                value={worker}
+                onValueChange={(v) => setWorker(String(v))}
+              />
+            )}
+            <Select aria-label="Result" className="w-full md:w-36" items={results} value={result} onValueChange={(v) => setResult(String(v))} />
+            {!service && (
+              <>
+                <Select aria-label="Type" className="w-full md:w-36" items={types} value={type} onValueChange={(v) => setType(String(v))} />
+                <Select aria-label="Log level" className="w-full md:w-44" items={levels} value={level} onValueChange={(v) => setLevel(String(v))} />
+              </>
+            )}
+            <Select aria-label="Duration" className="w-full md:w-36" items={durations} value={minMs} onValueChange={(v) => setMinMs(String(v))} />
+            <Button type="button" variant="ghost" icon={PlusIcon} className="justify-start" onClick={() => setAdding((v) => !v)}>
+              Field filter
+            </Button>
+          </div>
+        </div>
+        {adding && (
+          <WhereForm
+            fields={app || service ? Object.keys(groupFields).filter((f) => f !== "app") : Object.keys(groupFields)}
+            onAdd={(cond) => {
+              addWhere(cond);
+              setAdding(false);
+            }}
+            onCancel={() => setAdding(false)}
+          />
         )}
       </form>
-      {(zoom || where.length > 0) && (
+      {filtered && (
         <div className="flex flex-wrap items-center gap-2 border-b border-kumo-line px-4 py-2">
+          {search && (
+            <Chip onRemove={() => (setQuery(""), setSearch(""))}>
+              Search <span className="font-mono">“{search}”</span>
+            </Chip>
+          )}
+          {issue && (
+            <Chip onRemove={() => setIssue("")}>
+              Issue <span className="font-mono">{issue}</span>
+            </Chip>
+          )}
           {zoom && (
             <Chip onRemove={() => setZoom(undefined)}>
               {new Date(zoom.since).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} –{" "}
               {new Date(zoom.until).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
             </Chip>
           )}
+          {result !== "all" && <Chip onRemove={() => setResult("all")}>{results[result]}</Chip>}
+          {type !== "all" && <Chip onRemove={() => setType("all")}>{types[type]}</Chip>}
+          {level !== "all" && <Chip onRemove={() => setLevel("all")}>Logs: {levels[level].toLowerCase()}</Chip>}
+          {minMs !== "0" && <Chip onRemove={() => setMinMs("0")}>{durations[minMs]}</Chip>}
           {where.map((w) => {
             const [, f, op, v] = /^(\w+)(!?=)(.*)$/.exec(w) ?? [];
             return (
@@ -310,6 +393,9 @@ export function LogsTab({
               </Chip>
             );
           })}
+          <button type="button" onClick={clearAll} className="text-xs text-kumo-link hover:underline">
+            Clear all
+          </button>
         </div>
       )}
       {stats && (
@@ -348,7 +434,7 @@ export function LogsTab({
               />
             }
             title={
-              search || issue || where.length || outcome !== "all" || level !== "all"
+              filtered
                 ? "No matching events"
                 : "No logs yet"
             }
@@ -379,7 +465,9 @@ export function LogsTab({
           <Button
             size="sm"
             loading={loading}
-            onClick={() => load(events[events.length - 1]?.timestamp)}
+            onClick={() =>
+              load(sort === "newest" ? { before: events[events.length - 1]?.timestamp } : { offset: events.length })
+            }
           >
             Load older
           </Button>
@@ -723,6 +811,47 @@ function GroupTable(props: { field: GroupField; stats: LogStats; onWhere: (cond:
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+// WhereForm adds one field condition: field is, or isn't, a value.
+function WhereForm(props: { fields: string[]; onAdd: (cond: string) => void; onCancel: () => void }) {
+  const [field, setField] = useState(props.fields[0]);
+  const [op, setOp] = useState("=");
+  const [value, setValue] = useState("");
+  const add = () => value.trim() && props.onAdd(`${field}${op}${value.trim()}`);
+  return (
+    <div className="grid grid-cols-2 gap-2 rounded-lg bg-kumo-tint p-2 md:flex md:flex-wrap md:items-center">
+      <Select
+        aria-label="Field"
+        className="w-full md:w-44"
+        items={Object.fromEntries(props.fields.map((f) => [f, groupFields[f as GroupField]]))}
+        value={field}
+        onValueChange={(v) => setField(String(v))}
+      />
+      <Select aria-label="Operator" className="w-full md:w-28" items={{ "=": "is", "!=": "is not" }} value={op} onValueChange={(v) => setOp(String(v))} />
+      <Input
+        className="col-span-2 w-full md:w-56"
+        aria-label="Value"
+        placeholder="Value"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            add();
+          }
+        }}
+      />
+      <div className="col-span-2 flex gap-2">
+        <Button type="button" variant="primary" disabled={!value.trim()} onClick={add}>
+          Add
+        </Button>
+        <Button type="button" variant="ghost" onClick={props.onCancel}>
+          Cancel
+        </Button>
+      </div>
     </div>
   );
 }

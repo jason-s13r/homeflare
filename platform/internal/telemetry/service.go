@@ -393,11 +393,16 @@ func (s *Service) sweep() {
 // Query returns app's stored events newest first: up to limit events that
 // match f and are older than before (unix ms; 0 means now).
 func (s *Service) Query(app string, f Filter, before int64, limit int) ([]Event, error) {
-	if !validApp(app) {
-		return nil, errors.New("invalid app name")
-	}
 	if limit <= 0 || limit > 1000 {
 		limit = 100
+	}
+	return s.query(app, f, before, limit)
+}
+
+// query is Query without the cap on limit.
+func (s *Service) query(app string, f Filter, before int64, limit int) ([]Event, error) {
+	if !validApp(app) {
+		return nil, errors.New("invalid app name")
 	}
 	if before <= 0 {
 		before = s.Now().UnixMilli() + 1
@@ -456,6 +461,48 @@ func (s *Service) QueryAll(apps []string, f Filter, before int64, limit int) ([]
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+// Sorts QuerySorted offers besides newest first.
+const (
+	SortOldest  = "oldest"
+	SortSlowest = "slowest"
+)
+
+// maxSorted bounds how many events QuerySorted reads to order them.
+const maxSorted = 50000
+
+// QuerySorted is QueryAll in another order: oldest or slowest first, a page
+// of limit from offset. It reads every matching event in the window (up to
+// maxSorted, the newest of them) to order them.
+func (s *Service) QuerySorted(apps []string, f Filter, before int64, order string, offset, limit int) ([]Event, error) {
+	if order != SortOldest && order != SortSlowest {
+		return s.QueryAll(apps, f, before, limit)
+	}
+	if limit <= 0 || limit > 1000 {
+		limit = 100
+	}
+	all := []Event{}
+	for _, app := range apps {
+		evs, err := s.query(app, f, before, maxSorted)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, evs...)
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		if order == SortSlowest && all[i].DurationMs != all[j].DurationMs {
+			return all[i].DurationMs > all[j].DurationMs
+		}
+		if order == SortSlowest {
+			return all[i].Timestamp > all[j].Timestamp
+		}
+		return all[i].Timestamp < all[j].Timestamp
+	})
+	if offset < 0 || offset >= len(all) {
+		return []Event{}, nil
+	}
+	return all[offset:min(offset+limit, len(all))], nil
 }
 
 func readDay(path string) ([]Event, error) {

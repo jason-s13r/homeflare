@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -22,6 +23,9 @@ type Filter struct {
 	Types        []string `json:"type,omitempty"`
 	Issue        string   `json:"issue,omitempty"` // only events showing this issue (an Issue's ID)
 	Since        int64    `json:"since,omitempty"` // unix ms: only events from then on
+	// Statuses are response statuses: exact ("404") or a class ("4xx").
+	Statuses []string `json:"status,omitempty"`
+	MinMs    float64  `json:"min_ms,omitempty"` // only events that took at least this long
 	// Where are field=value conditions on GroupFields, all of which must hold.
 	Where []Where `json:"where,omitempty"`
 }
@@ -135,6 +139,12 @@ func (f Filter) Match(ev Event) bool {
 	if f.Since > 0 && ev.Timestamp < f.Since {
 		return false
 	}
+	if len(f.Statuses) > 0 && !slices.ContainsFunc(f.Statuses, func(s string) bool { return matchStatus(ev, s) }) {
+		return false
+	}
+	if f.MinMs > 0 && ev.DurationMs < f.MinMs {
+		return false
+	}
 	for _, w := range f.Where {
 		if slices.Contains(groupKeys(ev, w.Field), w.Value) == w.Not {
 			return false
@@ -166,4 +176,17 @@ func matchText(ev Event, q string) bool {
 		}
 	}
 	return has(ev.TraceID) || has(ev.Cell)
+}
+
+// matchStatus: the event's response status is s ("404") or in its class
+// ("4xx").
+func matchStatus(ev Event, s string) bool {
+	if ev.Response == nil || ev.Response.Status == 0 {
+		return false
+	}
+	code := strconv.Itoa(ev.Response.Status)
+	if len(s) == 3 && strings.HasSuffix(strings.ToLower(s), "xx") {
+		return code[0] == s[0]
+	}
+	return code == s
 }

@@ -79,7 +79,7 @@ func (h *handlers) logsApps(w http.ResponseWriter, r *http.Request) ([]string, b
 	return out, true
 }
 
-// logFilter reads ?q=&outcome=a,b&level=a,b&type=a,b&method=GET.
+// logFilter reads ?q=&outcome=a,b&level=a,b&type=a,b&method=GET&status=4xx,500&min_ms=100.
 func logFilter(r *http.Request) telemetry.Filter {
 	q := r.URL.Query()
 	list := func(k string) []string {
@@ -96,6 +96,8 @@ func logFilter(r *http.Request) telemetry.Filter {
 		Issue: q.Get("issue"),
 	}
 	f.Since, _ = strconv.ParseInt(q.Get("since"), 10, 64)
+	f.Statuses = list("status")
+	f.MinMs, _ = strconv.ParseFloat(q.Get("min_ms"), 64)
 	// where=field=value, or where=field!=value; repeated.
 	for _, w := range q["where"] {
 		field, value, ok := strings.Cut(w, "=")
@@ -162,7 +164,8 @@ func (h *handlers) queryLogs(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	}
 	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	events, err := h.d.Telemetry.QueryAll(apps, logFilter(r), before, limit)
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	events, err := h.d.Telemetry.QuerySorted(apps, logFilter(r), before, r.URL.Query().Get("sort"), offset, limit)
 	if err != nil {
 		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
 		return

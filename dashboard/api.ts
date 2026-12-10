@@ -775,7 +775,13 @@ export type LogFilter = {
   since?: number;
   // field=value or field!=value conditions (see LogStats' group fields).
   where?: string[];
+  // Response statuses: "404" or a class, "4xx"; comma-separated.
+  status?: string;
+  min_ms?: number;
   before?: number;
+  // oldest | slowest (newest first when unset), paged by offset.
+  sort?: string;
+  offset?: number;
   limit?: number;
 };
 

@@ -411,3 +411,38 @@ func TestStatsHistogramAndGroups(t *testing.T) {
 		t.Errorf("where status!=502: %d events, want 2", st.Total.Events)
 	}
 }
+
+func TestQuerySortedAndStatusFilter(t *testing.T) {
+	s, c := newTestService(t)
+	now := c.t.UnixMilli()
+	ev := func(id string, ago time.Duration, status int, ms float64) Event {
+		return Event{ID: id, App: "a", Type: "fetch", Outcome: "ok", Timestamp: now - ago.Milliseconds(),
+			Request: &Request{Method: "GET"}, Response: &Response{Status: status}, DurationMs: ms}
+	}
+	s.store([]Event{ev("old", 30*time.Minute, 200, 5), ev("slow", 20*time.Minute, 404, 900), ev("new", 10*time.Minute, 503, 1)})
+	ids := func(evs []Event) string {
+		var out []string
+		for _, e := range evs {
+			out = append(out, e.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	for _, tc := range []struct {
+		order  string
+		f      Filter
+		offset int
+		want   string
+	}{
+		{"", Filter{}, 0, "new,slow,old"},
+		{SortOldest, Filter{}, 0, "old,slow,new"},
+		{SortSlowest, Filter{}, 0, "slow,old,new"},
+		{SortSlowest, Filter{}, 1, "old,new"},
+		{SortOldest, Filter{Statuses: []string{"4xx", "503"}}, 0, "slow,new"},
+		{"", Filter{MinMs: 5}, 0, "slow,old"},
+	} {
+		evs, err := s.QuerySorted([]string{"a"}, tc.f, 0, tc.order, tc.offset, 10)
+		if got := ids(evs); err != nil || got != tc.want {
+			t.Errorf("%q %+v offset %d = %s, %v; want %s", tc.order, tc.f, tc.offset, got, err, tc.want)
+		}
+	}
+}
