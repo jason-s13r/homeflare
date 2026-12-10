@@ -3,7 +3,6 @@ package homeflare
 import (
 	"context"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -75,7 +74,7 @@ func (h *handlers) processInspect(w http.ResponseWriter, r *http.Request, _ auth
 				u.ExecStart[i] = redactArgs(e)
 			}
 			out.Unit = &u
-			if q := readQuadlet(u.Source); q != nil {
+			if q := readQuadlet(ctx, h.d.Podman, u.Source); q != nil {
 				out.Quadlet = q
 			}
 		}
@@ -97,27 +96,24 @@ func redactArgs(s string) string {
 	return reEnvArg.ReplaceAllString(s, "${1}${2}=…")
 }
 
-// readQuadlet names the Quadlet file a unit was generated from and, when
-// it's in the part of the Quadlet directory mounted into the platform
-// (~/.config/containers/systemd/homeflare), reads it, with Environment=
-// values hidden.
-func readQuadlet(source string) *quadletFile {
-	const marker = "/.config/containers/systemd/"
-	i := strings.Index(source, marker)
-	if i < 0 {
+// readQuadlet names the Quadlet file a unit was generated from and reads it
+// through Podman's quadlet API (any of the user's, not only Homeflare's),
+// with Environment= values hidden.
+func readQuadlet(ctx context.Context, pm *podman.Client, source string) *quadletFile {
+	const marker = "/containers/systemd/"
+	if !strings.Contains(source, marker) {
 		return nil
 	}
 	q := &quadletFile{Path: source}
-	dir := os.Getenv("HOMEFLARE_QUADLET_DIR")
-	rel, ok := strings.CutPrefix(filepath.Clean(source[i+len(marker):]), "homeflare/")
-	if dir == "" || !ok || strings.HasPrefix(rel, "..") {
+	if pm == nil {
 		return q
 	}
-	b, err := os.ReadFile(filepath.Join(dir, rel))
-	if err != nil || len(b) > 256<<10 {
+	// Podman serves any of this user's Quadlet files by name.
+	text, err := pm.QuadletFile(ctx, filepath.Base(source))
+	if err != nil {
 		return q
 	}
-	q.Text = reEnvLine.ReplaceAllStringFunc(string(b), func(line string) string {
+	q.Text = reEnvLine.ReplaceAllStringFunc(text, func(line string) string {
 		m := reEnvLine.FindStringSubmatch(line)
 		return m[1] + reEnvPair.ReplaceAllString(m[2], "${1}=…")
 	})

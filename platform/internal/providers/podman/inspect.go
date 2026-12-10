@@ -2,6 +2,9 @@ package podman
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"sort"
 	"strings"
@@ -150,4 +153,29 @@ func (c *Client) Inspect(ctx context.Context, name string) (ContainerInfo, error
 		}
 	}
 	return out, nil
+}
+
+// QuadletFile returns the text of a Quadlet file (its name, like
+// media.pod), from Podman's quadlet API (Podman 5.6 and later).
+func (c *Client) QuadletFile(ctx context.Context, name string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://podman/v5.0.0/libpod/quadlets/"+url.PathEscape(name)+"/file", nil)
+	if err != nil {
+		return "", err
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("podman socket %s: %w", c.Socket, err)
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(res.Body, 256<<10+1))
+	if err != nil {
+		return "", err
+	}
+	if res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("podman: %s %s", res.Status, strings.TrimSpace(string(b[:min(len(b), 300)])))
+	}
+	if len(b) > 256<<10 {
+		return "", fmt.Errorf("quadlet file %s is too big to show", name)
+	}
+	return string(b), nil
 }
