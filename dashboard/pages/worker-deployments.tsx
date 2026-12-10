@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Badge, Button, Dialog, Empty, Table } from "@cloudflare/kumo";
+import { Badge, Button, Dialog, Empty, LayerCard, Table } from "@cloudflare/kumo";
 import { ArrowCounterClockwiseIcon, GitCommitIcon, WarningIcon } from "@phosphor-icons/react";
 import { api, type App, type Deployment } from "../api";
-import { ago, fullDate, notifyError, short, toasts } from "../lib";
+import { ago, fullDate, notifyError, short, toasts, useLoad } from "../lib";
+import { formatMs, seriesColors, Sparkline } from "../components/charts";
 import { Section } from "./worker";
 
 const sourceLabel: Record<string, string> = {
@@ -18,6 +19,8 @@ const sourceLabel: Record<string, string> = {
 export function DeploymentsTab({ app, onChange }: { app: App; onChange: () => void }) {
   const list = [...app.deployments].reverse();
   return (
+    <>
+    {list[0] && <ActiveDeployment app={app} dep={list[0]} />}
     <Section title="Deployments" description="Every deployment keeps its build, so you can roll back to any of them.">
       {list.length === 0 ? (
         <Empty size="sm" title="Not deployed yet" description="Secrets are saved and apply on the first deploy." />
@@ -40,6 +43,48 @@ export function DeploymentsTab({ app, onChange }: { app: App; onChange: () => vo
         </Table>
       )}
     </Section>
+    </>
+  );
+}
+
+// The active deployment at a glance, as on Cloudflare: its version, and how
+// it's doing over the last 24 hours.
+function ActiveDeployment({ app, dep }: { app: App; dep: Deployment }) {
+  const { data: m } = useLoad(() => api.metrics(app.name, "24h"), [app.name]);
+  const t = m?.totals;
+  const runs = t ? t.requests + t.scheduled : 0;
+  const hour = m?.buckets.slice(-2) ?? [];
+  const perSec = hour.reduce((n, b) => n + b.requests, 0) / 3600;
+  const fields: [string, React.ReactNode][] = [
+    ["Version", <code className="font-mono">{short(dep.id)}</code>],
+    ["Deployed", <span title={fullDate(dep.created_on)}>{ago(dep.created_on)}</span>],
+    ["Requests/sec", t ? `${perSec < 10 ? perSec.toFixed(2) : Math.round(perSec)} req/s` : "—"],
+    ["Error rate", t ? `${runs ? ((t.errors / runs) * 100).toFixed(1) : "0"}%` : "—"],
+    ["Median duration", t ? formatMs(t.p50_ms) : "—"],
+  ];
+  return (
+    <LayerCard className="mb-4">
+      <LayerCard.Secondary className="text-sm font-medium">Active deployment</LayerCard.Secondary>
+      <LayerCard.Primary className="flex flex-wrap items-end gap-x-8 gap-y-3 p-4">
+        {fields.map(([k, v]) => (
+          <div key={k} className="min-w-24">
+            <div className="text-xs text-kumo-subtle">{k}</div>
+            <div className="mt-1 text-sm tabular-nums text-kumo-default">{v}</div>
+          </div>
+        ))}
+        {m && (
+          <div className="min-w-48 flex-1">
+            <div className="text-xs text-kumo-subtle">Requests, last 24 hours</div>
+            <Sparkline
+              data={m.buckets.map((b) => [b.t, b.requests])}
+              color={seriesColors.p50}
+              height={36}
+              label="Requests over the last 24 hours"
+            />
+          </div>
+        )}
+      </LayerCard.Primary>
+    </LayerCard>
   );
 }
 
