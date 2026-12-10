@@ -14,6 +14,7 @@ import { GroupRow, ProcessRow } from "./processes";
 import { ProcessOutput } from "./process-output";
 import { LogsTab } from "./worker-logs";
 import { MetricsTab } from "./worker-metrics";
+import { IssuesTab } from "./worker-issues";
 
 function useGroups() {
   const data = useLoad(api.processes);
@@ -77,7 +78,7 @@ export function PodsPage() {
   );
 }
 
-const tabLabels: Record<PodTab, string> = { overview: "Overview", metrics: "Metrics", logs: "Logs", output: "Output" };
+const tabLabels: Record<PodTab, string> = { overview: "Overview", metrics: "Metrics", logs: "Logs", issues: "Issues", output: "Output" };
 
 export function PodPage({ name, tab: path, system }: { name: string; tab?: string; system?: boolean }) {
   const { groups: found, system: sys, error } = useGroups();
@@ -210,6 +211,16 @@ export function PodPage({ name, tab: path, system }: { name: string; tab?: strin
                 </LayerCard>
               ) : (
                 <LogsTab apps={sources} only={sources} />
+              ))}
+            {tab === "issues" &&
+              (sources.length === 0 ? (
+                <LayerCard>
+                  <LayerCard.Primary>
+                    <Empty size="sm" title="No issues to show" description="Issues come from requests: no service points at its containers and no Worker runs in it." />
+                  </LayerCard.Primary>
+                </LayerCard>
+              ) : (
+                <IssuesTab sources={sources} />
               ))}
             {tab === "output" && <ProcessOutput only={g.members.map((p) => `${p.kind}:${p.name}`)} />}
           </div>

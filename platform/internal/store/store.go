@@ -166,13 +166,15 @@ type User struct {
 
 // Hostname is a custom domain routed to an app.
 type Hostname struct {
-	ID         string    `json:"id"`
-	Name       string    `json:"name"` // e.g. worker-0001.example.com
-	App        string    `json:"app"`
-	Exposure   string    `json:"exposure"` // internal | public
-	Source     string    `json:"source"`   // route (from a Wrangler config) | manual
-	CreatedOn  time.Time `json:"created_on"`
-	ModifiedOn time.Time `json:"modified_on"`
+	// Issues are the statuses set on a service's issues, as on an App's.
+	Issues     map[string]IssueState `json:"issues,omitempty"`
+	ID         string                `json:"id"`
+	Name       string                `json:"name"` // e.g. worker-0001.example.com
+	App        string                `json:"app"`
+	Exposure   string                `json:"exposure"` // internal | public
+	Source     string                `json:"source"`   // route (from a Wrangler config) | manual
+	CreatedOn  time.Time             `json:"created_on"`
+	ModifiedOn time.Time             `json:"modified_on"`
 	// DNS record Homeflare created for this hostname, if any.
 	ZoneID      string `json:"zone_id,omitempty"`
 	ZoneName    string `json:"zone_name,omitempty"`

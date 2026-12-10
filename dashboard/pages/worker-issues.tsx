@@ -15,7 +15,7 @@ import {
 } from "@phosphor-icons/react";
 import { Link } from "wouter";
 import { api, type App, type Issue, type IssueKind, type IssueStatus, type Issues } from "../api";
-import { notifyError, useLoad, workerPath } from "../lib";
+import { notifyError, servicePath, useLoad, workerPath } from "../lib";
 import { Section } from "./worker";
 
 const kinds: Record<IssueKind, { icon: Icon; label: string; color: string }> = {
@@ -38,9 +38,24 @@ function since(ms: number) {
 
 // Issues: the app's exceptions, error responses and scanner probes, grouped
 // from its stored logs, each one active, resolved or ignored.
-export function IssuesTab({ app }: { app: App }) {
+// Several sources (a pod's Workers and services) are merged into one list.
+export function IssuesTab({ app, sources }: { app?: App; sources?: string[] }) {
   const [range, setRange] = useState("7d");
-  const { data, loading, error, reload, setData } = useLoad(() => api.issues(app.name, range), [app.name, range]);
+  const srcs = sources ?? (app ? [app.name] : []);
+  const key = srcs.join(",");
+  const { data, loading, error, reload, setData } = useLoad(
+    () =>
+      Promise.all(srcs.map((s) => api.issues(s, range).then((d) => ({ ...d, issues: d.issues.map((i) => ({ ...i, source: s })) })))).then(
+        (all): Issues => ({
+          since: Math.min(...all.map((d) => d.since)),
+          until: Math.max(...all.map((d) => d.until)),
+          bucket_ms: all[0]?.bucket_ms ?? 0,
+          issues: all.flatMap((d) => d.issues).sort((a, b) => b.last_seen - a.last_seen),
+        }),
+      ),
+    [key, range],
+  );
+  const many = srcs.length > 1;
   const [status, setStatus] = useState("active");
   const [kind, setKind] = useState("all");
   const [query, setQuery] = useState("");
@@ -62,9 +77,12 @@ export function IssuesTab({ app }: { app: App }) {
 
   const set = async (i: Issue, s: IssueStatus) => {
     try {
-      await api.setIssue(app.name, i.id, s);
+      await api.setIssue(i.source!, i.id, s);
       setData((d) =>
-        d && { ...d, issues: d.issues.map((x) => (x.id === i.id ? { ...x, status: s, regressed: false, status_at: Date.now() } : x)) },
+        d && {
+          ...d,
+          issues: d.issues.map((x) => (x.id === i.id && x.source === i.source ? { ...x, status: s, regressed: false, status_at: Date.now() } : x)),
+        },
       );
     } catch (e) {
       notifyError(e, "Couldn't update the issue");
@@ -123,8 +141,8 @@ export function IssuesTab({ app }: { app: App }) {
             <tbody>
               {shown.map((i) => (
                 <Fragment key={i.id}>
-                  <Row app={app} issue={i} open={open === i.id} onToggle={() => setOpen(open === i.id ? undefined : i.id)} onSet={(s) => set(i, s)} />
-                  {open === i.id && data && <Detail app={app} issue={i} data={data} />}
+                  <Row many={many} issue={i} open={open === `${i.source}:${i.id}`} onToggle={() => setOpen(open === `${i.source}:${i.id}` ? undefined : `${i.source}:${i.id}`)} onSet={(s) => set(i, s)} />
+                  {open === `${i.source}:${i.id}` && data && <Detail issue={i} data={data} />}
                 </Fragment>
               ))}
             </tbody>
@@ -144,7 +162,7 @@ function Stat(props: { label: string; value: string | number; tone?: "danger" })
   );
 }
 
-function Row(props: { app: App; issue: Issue; open: boolean; onToggle: () => void; onSet: (s: IssueStatus) => void }) {
+function Row(props: { many: boolean; issue: Issue; open: boolean; onToggle: () => void; onSet: (s: IssueStatus) => void }) {
   const i = props.issue;
   const k = kinds[i.kind];
   const Caret = props.open ? CaretDownIcon : CaretRightIcon;
@@ -158,6 +176,7 @@ function Row(props: { app: App; issue: Issue; open: boolean; onToggle: () => voi
           <Caret size={14} className="mt-0.5 shrink-0 text-kumo-subtle" />
           <div className="min-w-0">
             <div className="break-words font-medium text-kumo-default">{i.title}</div>
+            {props.many && i.source && <div className="text-xs text-kumo-subtle">{sourceLabel(i.source)}</div>}
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-kumo-subtle">
               {i.frame && <span className="font-mono">at {i.frame}</span>}
               {i.paths[0] && <span className="truncate font-mono">{i.paths[0].path}</span>}
@@ -200,7 +219,10 @@ function Row(props: { app: App; issue: Issue; open: boolean; onToggle: () => voi
   );
 }
 
-function Detail({ app, issue: i, data }: { app: App; issue: Issue; data: Issues }) {
+// sourceLabel names a Worker or a service ("@<hostname>").
+const sourceLabel = (s: string) => (s.startsWith("@") ? s.slice(1) : `Worker ${s}`);
+
+function Detail({ issue: i, data }: { issue: Issue; data: Issues }) {
   return (
     <tr className="border-b border-kumo-line bg-kumo-tint/30">
       <td />
@@ -241,7 +263,11 @@ function Detail({ app, issue: i, data }: { app: App; issue: Issue; data: Issues 
         </dl>
         <div className="mt-3">
           <Link
-            href={workerPath(app.name, "logs", `issue=${i.id}`)}
+            href={
+              i.source?.startsWith("@")
+                ? `${servicePath(i.source.slice(1), "logs")}?issue=${i.id}`
+                : workerPath(i.source ?? "", "logs", `issue=${i.id}`)
+            }
             className="inline-flex items-center gap-1 text-sm text-kumo-link hover:underline"
           >
             <ListMagnifyingGlassIcon /> View its events in Logs

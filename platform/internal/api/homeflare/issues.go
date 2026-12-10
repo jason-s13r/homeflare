@@ -2,6 +2,7 @@ package homeflare
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/api"
@@ -13,6 +14,25 @@ import (
 func registerIssues(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/issues", d.Require(auth.WorkersScriptsRead, h.issues))
 	mux.HandleFunc("PUT "+prefix+"/apps/{app}/issues/{id}", d.Require(auth.WorkersScriptsEdit, h.setIssue))
+	mux.HandleFunc("GET "+prefix+"/services/{name}/issues", d.Require(auth.WorkersScriptsRead, h.issues))
+	mux.HandleFunc("PUT "+prefix+"/services/{name}/issues/{id}", d.Require(auth.WorkersScriptsEdit, h.setIssue))
+}
+
+// issueStates finds where a Worker's or a service's issue statuses are
+// kept: the App, or the service's Hostname. ok is false if neither exists.
+func issueStates(st *store.State, r *http.Request) (states *map[string]store.IssueState, ok bool) {
+	if name := strings.ToLower(r.PathValue("name")); name != "" {
+		for i := range st.Hostnames {
+			if h := &st.Hostnames[i]; h.Name == name && h.IsService() {
+				return &h.Issues, true
+			}
+		}
+		return nil, false
+	}
+	if a := st.FindApp(r.PathValue("app")); a != nil {
+		return &a.Issues, true
+	}
+	return nil, false
 }
 
 // issueView is an issue with what was decided about it.
@@ -34,10 +54,11 @@ var issueRanges = map[string]time.Duration{"24h": 24 * time.Hour, "7d": 7 * 24 *
 
 // issues: GET /apps/{app}/issues?range=24h|7d|30d (stored logs only).
 func (h *handlers) issues(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	app, ok := h.logsApp(w, r)
+	apps, ok := h.logsApps(w, r)
 	if !ok {
 		return
 	}
+	app := apps[0]
 	span, ok := issueRanges[r.URL.Query().Get("range")]
 	if !ok {
 		span = issueRanges["7d"]
@@ -49,8 +70,8 @@ func (h *handlers) issues(w http.ResponseWriter, r *http.Request, _ auth.Princip
 	}
 	var states map[string]store.IssueState
 	h.d.Store.View(func(st store.State) {
-		if a := st.FindApp(app); a != nil {
-			states = a.Issues
+		if s, ok := issueStates(&st, r); ok {
+			states = *s
 		}
 	})
 	out := issuesView{Since: is.Since, Until: is.Until, BucketMs: is.BucketMs, Issues: make([]issueView, 0, len(is.Issues))}
@@ -81,22 +102,22 @@ func (h *handlers) setIssue(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "status must be active, resolved or ignored")
 		return
 	}
-	app, id := r.PathValue("app"), r.PathValue("id")
+	id := r.PathValue("id")
 	found := false
 	err := h.d.Store.Update(func(st *store.State) error {
-		a := st.FindApp(app)
-		if a == nil {
+		states, ok := issueStates(st, r)
+		if !ok {
 			return nil
 		}
 		found = true
 		if req.Status == "active" {
-			delete(a.Issues, id)
+			delete(*states, id)
 			return nil
 		}
-		if a.Issues == nil {
-			a.Issues = map[string]store.IssueState{}
+		if *states == nil {
+			*states = map[string]store.IssueState{}
 		}
-		a.Issues[id] = store.IssueState{Status: req.Status, At: time.Now()}
+		(*states)[id] = store.IssueState{Status: req.Status, At: time.Now()}
 		return nil
 	})
 	if err != nil {
@@ -104,7 +125,7 @@ func (h *handlers) setIssue(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		return
 	}
 	if !found {
-		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "no such app")
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "no such Worker or service")
 		return
 	}
 	api.OK(w, http.StatusOK, map[string]string{"id": id, "status": req.Status})

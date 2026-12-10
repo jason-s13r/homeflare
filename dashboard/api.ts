@@ -805,6 +805,7 @@ export type Issue = {
   status: IssueStatus;
   regressed?: boolean;
   status_at?: number;
+  source?: string; // the Worker or service ("@<hostname>") it's from, set by the dashboard
 };
 export type Issues = { since: number; until: number; bucket_ms: number; issues: Issue[] };
 
@@ -1098,10 +1099,10 @@ export const api = {
     get<Metrics>(`/homeflare/v1/metrics?range=${range}&apps=${encodeURIComponent(sources.join(","))}`),
   metrics: (app: string, range: string) =>
     get<Metrics>(`${scope(app)}/metrics?range=${range}`),
-  issues: (app: string, range: string) =>
-    get<Issues>(`/homeflare/v1/apps/${encodeURIComponent(app)}/issues?range=${range}`),
+  // A Worker's issues, or a service's ("@<hostname>").
+  issues: (app: string, range: string) => get<Issues>(`${scope(app)}/issues?range=${range}`),
   setIssue: (app: string, id: string, status: IssueStatus) =>
-    request<null>("PUT", `/homeflare/v1/apps/${encodeURIComponent(app)}/issues/${id}`, { status }),
+    request<null>("PUT", `${scope(app)}/issues/${id}`, { status }),
   logs: (app: string, f: LogFilter) =>
     get<LogEvent[]>(`${scope(app)}/logs${logQuery(f)}`),
   overview: (range: string) =>

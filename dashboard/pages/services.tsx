@@ -31,6 +31,7 @@ import { notifyError, servicePath, serviceTabs, toasts, useLoad, type ServiceTab
 import { PageHeader } from "../components/page-header";
 import { LogsTab } from "./worker-logs";
 import { MetricsTab } from "./worker-metrics";
+import { IssuesTab } from "./worker-issues";
 import { OutputPanel } from "../components/process-views";
 
 // Services: hostnames for things that aren't Workers.
@@ -627,6 +628,7 @@ export function ServicePage({ name, tab: path }: { name: string; tab?: string })
           { value: "overview", label: "Overview" },
           { value: "metrics", label: "Metrics" },
           { value: "logs", label: "Logs" },
+          { value: "issues", label: "Issues" },
           ...(p
             ? [
                 { value: "output", label: "Output" },
@@ -655,6 +657,7 @@ export function ServicePage({ name, tab: path }: { name: string; tab?: string })
         )}
         {tab === "metrics" && <MetricsTab service={s.name} resources={p ? { kind: p.kind, name: p.name } : undefined} />}
         {tab === "logs" && <LogsTab service={s.name} />}
+        {tab === "issues" && <IssuesTab sources={[`@${s.name}`]} />}
         {tab === "output" && p && <OutputPanel kind={p.kind} name={p.name} />}
         {tab === "output" && !p && !proc.loading && (
           <Banner variant="default">
