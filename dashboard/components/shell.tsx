@@ -1,4 +1,5 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { CrumbsSlot } from "./crumbs";
 import { Link, useLocation } from "wouter";
 import { Button, Sidebar, useSidebar } from "@cloudflare/kumo";
 import {
@@ -30,24 +31,32 @@ import { api, type User } from "../api";
 import { notifyError } from "../lib";
 import { Logo } from "./logo";
 
-// On small screens the sidebar is a drawer; this bar opens it.
-function MobileBar() {
+// The top bar: the page's breadcrumbs (PageHeader puts them in slot) and,
+// on small screens where the sidebar is a drawer, the button that opens it.
+// On a wide screen without breadcrumbs it takes no room.
+function TopBar({ slot }: { slot: (el: HTMLElement | null) => void }) {
   const { isMobile, toggleSidebar, setOpenMobile } = useSidebar();
   const [location] = useLocation();
   // Close the drawer after navigating.
   useEffect(() => setOpenMobile(false), [location, setOpenMobile]);
-  if (!isMobile) return null;
   return (
-    <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-kumo-line bg-kumo-base px-2 py-2">
-      <Button
-        variant="ghost"
-        shape="square"
-        icon={ListIcon}
-        aria-label="Open navigation"
-        onClick={toggleSidebar}
+    <div
+      className={`sticky top-0 z-10 flex min-h-12 items-center gap-2 border-b border-kumo-line bg-kumo-base px-2 py-1.5 md:px-6 ${isMobile ? "" : "has-[[data-crumbs]:empty]:hidden"}`}
+    >
+      {isMobile && (
+        <>
+          <Button variant="ghost" shape="square" icon={ListIcon} aria-label="Open navigation" onClick={toggleSidebar} />
+          <Link href="/" aria-label="Homeflare" className="shrink-0">
+            <Logo size={20} />
+          </Link>
+        </>
+      )}
+      {/* Pages without breadcrumbs show the name here on a phone. */}
+      <div
+        ref={slot}
+        data-crumbs
+        className={`flex min-w-0 flex-1 items-center overflow-x-auto whitespace-nowrap text-sm [scrollbar-width:none] ${isMobile ? "empty:before:font-semibold empty:before:text-kumo-default empty:before:content-['Homeflare']" : ""}`}
       />
-      <Logo size={20} />
-      <span className="font-semibold text-kumo-default">Homeflare</span>
     </div>
   );
 }
@@ -60,6 +69,7 @@ export function Shell(props: {
   children: ReactNode;
 }) {
   const [location, navigate] = useLocation();
+  const [crumbs, setCrumbs] = useState<HTMLElement | null>(null);
   const is = (prefix: string) =>
     location === prefix || location.startsWith(prefix + "/");
   useRecordVisits(location);
@@ -283,9 +293,9 @@ export function Shell(props: {
         </Sidebar.Footer>
       </Sidebar>
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-kumo-canvas">
-        <MobileBar />
-        <div className="mx-auto max-w-6xl px-4 py-6 md:px-6 md:py-8">
-          {props.children}
+        <TopBar slot={setCrumbs} />
+        <div className="mx-auto max-w-6xl px-4 pb-6 pt-4 md:px-6 md:pb-8 md:pt-6">
+          <CrumbsSlot.Provider value={crumbs}>{props.children}</CrumbsSlot.Provider>
         </div>
       </main>
     </Sidebar.Provider>

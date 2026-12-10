@@ -87,7 +87,7 @@ export function WorkerPage({ name, tab: path }: { name: string; tab?: string }) 
             ]}
           />
           </div>
-          <div className="mt-6">
+          <div className="mt-4">
             {tab === "overview" && <OverviewTab app={app} />}
             {tab === "metrics" && <MetricsTab app={app} />}
             {tab === "deployments" && (

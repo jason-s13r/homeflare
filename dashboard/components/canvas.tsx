@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@cloudflare/kumo";
-import { CornersOutIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CaretUpIcon, CornersOutIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon } from "@phosphor-icons/react";
 
 const MIN = 0.25;
 const MAX = 2;
@@ -25,14 +25,16 @@ export function Canvas({ children, label }: { children: ReactNode; label: string
   const content = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ x: PAD, y: PAD, s: 1 });
   const [size, setSize] = useState({ w: 0, h: 0, cw: 0, ch: 0 });
+  // 4:3 to start (within limits), or most of the screen when expanded.
+  const [expanded, setExpanded] = useState(false);
   const touched = useRef(false); // has the user moved the view?
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ view: View; x: number; y: number; dist?: number } | null>(null);
 
-  // The pane keeps one height (CSS: min(70vh, 36rem)), whatever the content
-  // does; size.h is it. The view starts showing everything if that's
-  // readable, else at READABLE centred on the [data-focus] element, its top
-  // at the padding when it's taller than the pane.
+  // The pane's height follows its width (4:3) or the screen (expanded), never
+  // the content; size.h is it. The view starts showing everything if that's
+  // readable, else at READABLE centred across on the [data-focus] element.
+  // Either way the content's top sits at the padding: no empty band above.
   const byWidth = size.cw ? Math.min(1, (size.w - 2 * PAD) / size.cw) : 1;
 
   // all: the whole content, however small; else the starting view.
@@ -42,8 +44,7 @@ export function Canvas({ children, label }: { children: ReactNode; label: string
       const whole = Math.max(MIN, Math.min(byWidth, (size.h - 2 * PAD) / size.ch));
       const s = all ? whole : Math.min(1, Math.max(whole, READABLE));
       const x = s * size.cw <= size.w - 2 * PAD ? (size.w - size.cw * s) / 2 : size.w / 2 - focusX() * s;
-      const y = s * size.ch <= size.h - 2 * PAD ? (size.h - size.ch * s) / 2 : PAD;
-      setView({ s, x, y });
+      setView({ s, x, y: PAD });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [size, byWidth],
@@ -147,14 +148,14 @@ export function Canvas({ children, label }: { children: ReactNode; label: string
   };
 
   return (
-    <div className="relative overflow-hidden rounded-lg bg-kumo-tint/40 ring ring-kumo-line">
+    <div className="@container relative overflow-hidden rounded-lg bg-kumo-tint/40 ring ring-kumo-line">
       <div
         ref={pane}
         role="group"
         aria-label={label}
         className="relative w-full cursor-grab touch-none select-none overflow-hidden active:cursor-grabbing"
         style={{
-          height: "min(70vh, 36rem)",
+          height: expanded ? "calc(100dvh - 10rem)" : "clamp(17rem, 75cqw, 34rem)",
           backgroundImage: "radial-gradient(var(--color-kumo-line) 1px, transparent 1px)",
           backgroundSize: `${20 * view.s}px ${20 * view.s}px`,
           backgroundPosition: `${view.x}px ${view.y}px`,
@@ -172,6 +173,17 @@ export function Canvas({ children, label }: { children: ReactNode; label: string
           {children}
         </div>
       </div>
+      <button
+        type="button"
+        data-no-pan
+        onClick={() => setExpanded(!expanded)}
+        aria-label={expanded ? "Make the diagram smaller" : "Make the diagram bigger"}
+        aria-expanded={expanded}
+        className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-kumo-base px-3 py-1 text-xs text-kumo-subtle shadow-sm ring ring-kumo-line hover:text-kumo-default"
+      >
+        {expanded ? <CaretUpIcon /> : <CaretDownIcon />}
+        {expanded ? "Less" : "More"}
+      </button>
       <div data-no-pan className="absolute bottom-2 right-2 flex items-center gap-1 rounded-lg bg-kumo-base p-1 shadow-sm ring ring-kumo-line">
         <Button size="sm" variant="ghost" shape="square" icon={MagnifyingGlassMinusIcon} aria-label="Zoom out" onClick={() => zoomBy(1 / 1.25)} />
         <span className="w-10 text-center text-xs tabular-nums text-kumo-subtle">{Math.round(view.s * 100)}%</span>
