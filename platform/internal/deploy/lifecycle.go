@@ -210,3 +210,73 @@ func (s *Service) Delete(ctx context.Context, app string, withData bool) (Delete
 	s.Log.Info("deleted worker", "app", app, "with_data", withData, "objects", res.Objects)
 	return res, nil
 }
+
+// Runtimes are the runtimes an app can run on.
+var Runtimes = []string{"celld", "workerd"}
+
+// SetRuntime moves the app to another runtime and deploys its current build
+// there. Each runtime keeps its own data: the app starts with empty storage
+// on the new one, and what it stored on the old one stays (moving back finds
+// it again). If the deploy fails, the app goes back to the old runtime.
+func (s *Service) SetRuntime(ctx context.Context, app, name string) error {
+	if !slices.Contains(Runtimes, name) {
+		return UserError{fmt.Errorf("unknown runtime %q: use celld or workerd", name)}
+	}
+	var old string
+	var deployed, stopped bool
+	found := false
+	s.Store.View(func(st store.State) {
+		if a := st.FindApp(app); a != nil {
+			found, old = true, a.RuntimeName()
+			deployed = len(a.Deployments) > 0
+			stopped = a.Stopped || a.Archived
+		}
+	})
+	if !found {
+		return fmt.Errorf("app %w", ErrNotFound)
+	}
+	if old == name {
+		return nil
+	}
+	set := func(name string) error {
+		return s.Store.Update(func(st *store.State) error {
+			a := st.FindApp(app)
+			if a == nil {
+				return fmt.Errorf("app %w", ErrNotFound)
+			}
+			a.Runtime = name
+			if name == "celld" {
+				a.Runtime = ""
+			}
+			return nil
+		})
+	}
+	// Stop the old runtime: its unit link goes, so the new one's Ensure
+	// links the unit to its own template.
+	if l, ok := s.Runtime.(runtime.Lifecycle); ok {
+		unlock := s.lock(app)
+		err := l.Stop(ctx, app)
+		unlock()
+		if err != nil {
+			return fmt.Errorf("stop the %s runtime: %w", old, err)
+		}
+	}
+	if err := set(name); err != nil {
+		return err
+	}
+	if !deployed {
+		return nil
+	}
+	if _, err := s.Redeploy(ctx, app, "", "runtime"); err != nil {
+		if rerr := set(old); rerr != nil {
+			return errors.Join(err, rerr)
+		}
+		if !stopped {
+			if eerr := s.Runtime.Ensure(ctx, app); eerr != nil {
+				return errors.Join(err, fmt.Errorf("start the %s runtime again: %w", old, eerr))
+			}
+		}
+		return UserError{fmt.Errorf("deploy on %s: %w (the app stays on %s)", name, err, old)}
+	}
+	return nil
+}

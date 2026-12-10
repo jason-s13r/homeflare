@@ -146,7 +146,7 @@ func (r *Runtime) prepare(req runtime.DeployRequest) (string, Converted, error) 
 	if err != nil {
 		return "", Converted{}, err
 	}
-	if err := copyProject(req.ProjectDir, work); err != nil {
+	if err := CopyProject(req.ProjectDir, work); err != nil {
 		os.RemoveAll(work)
 		return "", Converted{}, fmt.Errorf("copy project: %w", err)
 	}
@@ -286,9 +286,9 @@ func (r *Runtime) Status(ctx context.Context, app string) (runtime.AppStatus, er
 	return st, nil
 }
 
-// copyProject copies src to dst, skipping wrangler configs (replaced by the
+// CopyProject copies src to dst, skipping wrangler configs (replaced by the
 // converted one) and local state/dependency directories that celld rebuilds.
-func copyProject(src, dst string) error {
+func CopyProject(src, dst string) error {
 	skipDirs := map[string]bool{".celld": true, ".git": true, ".wrangler": true}
 	skipFiles := map[string]bool{}
 	for _, f := range wrangler.ConfigFiles {

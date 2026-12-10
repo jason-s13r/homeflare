@@ -1,7 +1,9 @@
 package homeflare
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -25,6 +27,16 @@ func (h *handlers) lifecycle(w http.ResponseWriter, r *http.Request, _ auth.Prin
 		err = h.d.Deploy.Stop(r.Context(), app)
 	case "restart":
 		err = h.d.Deploy.Restart(r.Context(), app)
+	case "runtime":
+		// {"runtime": "celld" | "workerd"}: move the app and deploy it there.
+		var body struct {
+			Runtime string `json:"runtime"`
+		}
+		if derr := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body); derr != nil {
+			api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "body must be {\"runtime\": \"celld\" | \"workerd\"}")
+			return
+		}
+		err = h.d.Deploy.SetRuntime(r.Context(), app, body.Runtime)
 	default:
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "No route for that URI")
 		return

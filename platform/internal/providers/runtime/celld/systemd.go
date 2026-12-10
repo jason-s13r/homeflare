@@ -27,6 +27,22 @@ type SystemdUnits struct {
 	// it starts. Leave undoes it when the runtime is removed.
 	Join  func(ctx context.Context, app string) error
 	Leave func(ctx context.Context, app string) error
+	// Template names the Quadlet template the app's unit links to
+	// (homeflare-workerd@.container for a workerd app). Nil or "" means
+	// homeflare-runtime@.container, celld's.
+	Template func(app string) string
+}
+
+// DefaultTemplate is celld's Quadlet template.
+const DefaultTemplate = "homeflare-runtime@.container"
+
+func (u SystemdUnits) template(app string) string {
+	if u.Template != nil {
+		if t := u.Template(app); t != "" {
+			return t
+		}
+	}
+	return DefaultTemplate
 }
 
 // Network is the network an app's runtime runs on, its own: runtimes
@@ -97,15 +113,25 @@ func (u SystemdUnits) Ensure(ctx context.Context, app string) error {
 	}
 	defer conn.Close()
 
-	reload := false
+	reload, relinked := false, false
 	link := filepath.Join(u.QuadletDir, "homeflare-runtime@"+app+".container")
-	if _, err := os.Lstat(link); errors.Is(err, os.ErrNotExist) {
-		if err := os.Symlink("homeflare-runtime@.container", link); err != nil {
+	tmpl := u.template(app)
+	if target, err := os.Readlink(link); errors.Is(err, os.ErrNotExist) {
+		if err := os.Symlink(tmpl, link); err != nil {
 			return fmt.Errorf("create %s: %w", link, err)
 		}
 		reload = true
 	} else if err != nil {
 		return err
+	} else if target != tmpl {
+		// The app moved to another runtime: same unit, another template.
+		if err := os.Remove(link); err != nil {
+			return err
+		}
+		if err := os.Symlink(tmpl, link); err != nil {
+			return fmt.Errorf("create %s: %w", link, err)
+		}
+		reload, relinked = true, true
 	}
 	netChanged, err := u.writeNetwork(app)
 	if err != nil {
@@ -116,6 +142,7 @@ func (u SystemdUnits) Ensure(ctx context.Context, app string) error {
 	if err != nil {
 		return fmt.Errorf("write %s drop-in: %w", unitName(app), err)
 	}
+	changed = changed || relinked
 	if reload || changed {
 		if err := conn.ReloadContext(ctx); err != nil {
 			return fmt.Errorf("systemd reload: %w", err)

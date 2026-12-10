@@ -36,7 +36,7 @@ export function PowerSection({ app, onChange }: { app: App; onChange: () => void
   return (
     <Section
       title="Process"
-      description={app.stopped ? "Stopped: stays stopped across restarts and deploys." : "The Worker's celld runtime on this node."}
+      description={app.stopped ? "Stopped: stays stopped across restarts and deploys." : `The Worker's ${app.runtime_name ?? "celld"} runtime on this node.`}
       actions={
         <div className="flex flex-wrap gap-2">
           {app.stopped ? (
@@ -104,12 +104,70 @@ export function SettingsTab({ app, onChange }: { app: App; onChange: () => void 
           }
         />
       )}
+      {!app.archived && <RuntimeSection app={app} onChange={onChange} />}
       <Section title="Delete" description="Removes the Worker from Homeflare.">
         <div className="p-4">
           <DeleteWorker app={app} />
         </div>
       </Section>
     </>
+  );
+}
+
+const runtimes = {
+  celld: "celld: Homeflare's default. Its data lives in the app's fleet bucket.",
+  workerd: "workerd: Cloudflare's open-source runtime. Its data lives in a volume on this machine. No containers, Email Sending, service bindings, or Dashboard data browsers yet.",
+} as const;
+
+// Moves the Worker between celld and workerd, deploying its current build on
+// the new one.
+function RuntimeSection({ app, onChange }: { app: App; onChange: () => void }) {
+  const current = app.runtime_name ?? "celld";
+  const other = current === "celld" ? "workerd" : "celld";
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const move = async () => {
+    setBusy(true);
+    try {
+      await api.setRuntime(app.name, other);
+      toasts.add({ title: `${app.name} runs on ${other}`, variant: "success" });
+      setOpen(false);
+      onChange();
+    } catch (e) {
+      notifyError(e, `Couldn't move ${app.name} to ${other}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section title="Runtime" description={runtimes[current]}>
+      <div className="p-4">
+        <Dialog.Root open={open} onOpenChange={setOpen}>
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <span className="text-sm text-kumo-subtle">Runs on <b className="text-kumo-default">{current}</b>.</span>
+            <Button disabled={!app.current} onClick={() => setOpen(true)}>
+              Move to {other}
+            </Button>
+          </div>
+          <Dialog size="base" className="p-6">
+            <Dialog.Title className="mb-2 text-lg font-semibold">Move {app.name} to {other}?</Dialog.Title>
+            <div className="flex flex-col gap-3 text-sm">
+              <p>{runtimes[other]}</p>
+              <Banner variant="alert">
+                Each runtime keeps its own data. On {other} the Worker starts with empty Durable Objects, D1, KV and R2. Its {current} data stays, and moving back finds it again.
+              </Banner>
+              <p className="text-kumo-subtle">The current deployment is deployed on {other}. If that fails, the Worker stays on {current}.</p>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button onClick={() => setOpen(false)}>Cancel</Button>
+              <Button variant="primary" loading={busy} onClick={move}>
+                Move to {other}
+              </Button>
+            </div>
+          </Dialog>
+        </Dialog.Root>
+      </div>
+    </Section>
   );
 }
 

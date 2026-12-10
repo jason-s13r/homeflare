@@ -90,6 +90,10 @@ type Options struct {
 	// Features are what the celld deploying this supports beyond upstream
 	// (`celld --version`'s homeflare: line).
 	Features Features
+	// JSONVars keeps vars that aren't strings as JSON values, and passes
+	// version_metadata as a var holding {id, tag, timestamp}: for runtimes
+	// whose vars take any JSON (workerd).
+	JSONVars bool
 }
 
 // Converted is a celld-ready config plus what Homeflare must handle itself.
@@ -249,7 +253,13 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 		if _, clash := vars[binding]; clash {
 			return Converted{}, fmt.Errorf("version_metadata binding %q clashes with a var or secret", binding)
 		}
-		if opt.Features["version-metadata"] {
+		if opt.JSONVars {
+			metadata := map[string]any{"id": opt.VersionID, "tag": opt.VersionTag}
+			if !opt.VersionTime.IsZero() {
+				metadata["timestamp"] = opt.VersionTime.UTC().Format("2006-01-02T15:04:05.000Z")
+			}
+			vars[binding] = metadata
+		} else if opt.Features["version-metadata"] {
 			metadata := map[string]any{"binding": binding, "id": opt.VersionID, "tag": opt.VersionTag}
 			if !opt.VersionTime.IsZero() {
 				metadata["timestamp"] = opt.VersionTime.UTC().Format("2006-01-02T15:04:05.000Z")
@@ -264,7 +274,7 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 
 	// celld only accepts string vars; other JSON values are passed as JSON text.
 	for _, k := range sortedKeys(vars) {
-		if _, ok := vars[k].(string); ok {
+		if _, ok := vars[k].(string); ok || opt.JSONVars {
 			continue
 		}
 		b, err := json.Marshal(vars[k])

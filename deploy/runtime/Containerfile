@@ -8,6 +8,9 @@
 # from HOMEFLARE_CELLD_SOURCE. Upstream's is ghcr.io/denoland/celld:v0.6.3.
 ARG CELLD_IMAGE=ghcr.io/jason-s13r/homeflare-celld:7edf3d00c5e8
 ARG ESBUILD_VERSION=0.28.2
+# workerd, for apps whose runtime setting is workerd (homeflare-workerd@.container):
+# Cloudflare's release build, from its npm platform package.
+ARG WORKERD_VERSION=1.20261208.1
 
 FROM docker.io/library/node:26-trixie-slim AS esbuild
 ARG ESBUILD_VERSION
@@ -19,5 +22,17 @@ RUN npm install --prefix /opt/esbuild --ignore-scripts "esbuild@${ESBUILD_VERSIO
  && head -c 4 /opt/esbuild/esbuild | grep -q ELF \
  && /opt/esbuild/esbuild --version
 
+FROM docker.io/library/node:26-trixie-slim AS workerd
+ARG WORKERD_VERSION
+# The platform package (@cloudflare/workerd-linux-64 or linux-arm64) holds the
+# binary; the workerd package's install script isn't needed for it.
+RUN npm install --prefix /opt/workerd --ignore-scripts "workerd@${WORKERD_VERSION}" \
+ && cp /opt/workerd/node_modules/@cloudflare/workerd-linux-*/bin/workerd /opt/workerd/workerd \
+ && head -c 4 /opt/workerd/workerd | grep -q ELF
+
 FROM ${CELLD_IMAGE}
+ARG WORKERD_VERSION
 COPY --from=esbuild /opt/esbuild/esbuild /usr/local/bin/esbuild
+COPY --from=workerd /opt/workerd/workerd /usr/local/bin/workerd
+LABEL homeflare.workerd.version="${WORKERD_VERSION}"
+RUN /usr/local/bin/workerd --version

@@ -35,7 +35,9 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/providers/ingress/cloudflared"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/podman"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/proxy/caddy"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/celld"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/workerd"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/s3"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/systemdbus"
 	"github.com/jason-s13r/homeflare/platform/internal/registry"
@@ -99,10 +101,28 @@ func run(log *slog.Logger) error {
 		}
 	}
 
+	// runtimeOf names the app's runtime ("celld" or "workerd").
+	runtimeOf := func(app string) string {
+		name := "celld"
+		st.View(func(s store.State) {
+			if a := s.FindApp(app); a != nil {
+				name = a.RuntimeName()
+			}
+		})
+		return name
+	}
 	var units celld.Units
 	if dir := os.Getenv("HOMEFLARE_QUADLET_DIR"); dir != "" {
 		su := celld.SystemdUnits{QuadletDir: dir, DropIn: func(app string) string {
+			if runtimeOf(app) == "workerd" {
+				return workerdDropIn(cfg, tel, app)
+			}
 			return runtimeDropIn(cfg, tel, relay, app)
+		}, Template: func(app string) string {
+			if runtimeOf(app) == "workerd" {
+				return workerd.Template
+			}
+			return ""
 		}}
 		if pm != nil {
 			su.Join = func(ctx context.Context, app string) error {
@@ -147,15 +167,29 @@ func run(log *slog.Logger) error {
 		rt.Buckets = s3.FromEnv()
 		log.Info("each app has its own fleet bucket", "pattern", cfg.Bucket)
 	}
+	// workerd serves an app's project from the platform's data volume
+	// (<data>/workerd/<app>/current) and keeps its storage in a volume of
+	// its own, homeflare-workerd-<app>.
+	wd := &workerd.Runtime{Units: units, Root: filepath.Join(cfg.DataDir, "workerd")}
+	if pm != nil {
+		wd.RemoveState = func(ctx context.Context, app string) error {
+			return pm.RemoveVolume(ctx, "homeflare-workerd-"+app)
+		}
+	}
+	router := &runtime.Router{
+		DefaultName: "celld", Default: rt,
+		Others: map[string]runtime.Runtime{"workerd": wd},
+		Of:     runtimeOf,
+	}
 	deps := &api.Deps{
 		Config:    cfg,
 		Store:     st,
 		Log:       log,
 		Now:       time.Now,
-		Runtime:   rt,
+		Runtime:   router,
 		Telemetry: tel,
 		Deploy: &deploy.Service{
-			Store: st, Runtime: rt, Cipher: cipher, Log: log, Now: time.Now,
+			Store: st, Runtime: router, Cipher: cipher, Log: log, Now: time.Now,
 			BuildDir: filepath.Join(cfg.DataDir, "builds"),
 		},
 	}
@@ -528,6 +562,21 @@ func runtimeDropIn(cfg config.Config, tel *telemetry.Service, relay *email.Relay
 	return out + "\n[Container]\n" + container +
 		"Environment=CELLD_OTEL=" + cfg.TelemetryURL + "\n" +
 		"Environment=CELLD_OTEL_FLUSH_MS=1000\n" +
+		"Environment=OTEL_SERVICE_NAME=" + app + "\n" +
+		"Environment=\"OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer " + tel.Token(app) + "\"\n"
+}
+
+// workerdDropIn is a workerd app's drop-in: its project, mounted read-only
+// from the platform's data volume, and where to send its telemetry.
+func workerdDropIn(cfg config.Config, tel *telemetry.Service, app string) string {
+	vol := getenv("HOMEFLARE_DATA_VOLUME", "homeflare-platform")
+	out := "[Container]\n" +
+		"Mount=type=volume,source=" + vol + ",destination=/app,subpath=workerd/" + app + "/current,ro=true\n"
+	if cfg.TelemetryURL == "off" {
+		return out
+	}
+	return out +
+		"Environment=OTEL_EXPORTER_OTLP_ENDPOINT=" + cfg.TelemetryURL + "\n" +
 		"Environment=OTEL_SERVICE_NAME=" + app + "\n" +
 		"Environment=\"OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer " + tel.Token(app) + "\"\n"
 }

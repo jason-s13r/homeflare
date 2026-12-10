@@ -414,6 +414,8 @@ export type App = {
   git?: { repo: string; branch: string };
   stopped: boolean;
   archived: boolean;
+  /** What runs it: celld (the default) or workerd. */
+  runtime_name?: "celld" | "workerd";
 };
 
 export type MetricBucket = {
@@ -1186,6 +1188,12 @@ export const api = {
     request<App>(
       "POST",
       `/homeflare/v1/apps/${encodeURIComponent(app)}/${action}`,
+    ).then((r) => r.result),
+  setRuntime: (app: string, runtime: "celld" | "workerd") =>
+    request<App>(
+      "POST",
+      `/homeflare/v1/apps/${encodeURIComponent(app)}/runtime`,
+      { runtime },
     ).then((r) => r.result),
   deleteApp: (app: string, withData: boolean) =>
     request<{ objects: number; warnings: string[] }>(

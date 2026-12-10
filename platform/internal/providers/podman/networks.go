@@ -128,3 +128,12 @@ func (c *Client) Leave(ctx context.Context, network, container string) error {
 func (c *Client) RemoveNetwork(ctx context.Context, network string) error {
 	return c.send(ctx, http.MethodDelete, "/v4.0.0/libpod/networks/"+url.PathEscape(network), nil)
 }
+
+// RemoveVolume removes a volume no container uses. A missing volume is fine.
+func (c *Client) RemoveVolume(ctx context.Context, name string) error {
+	err := c.send(ctx, http.MethodDelete, "/v4.0.0/libpod/volumes/"+url.PathEscape(name), nil)
+	if err != nil && strings.Contains(err.Error(), "404") {
+		return nil
+	}
+	return err
+}

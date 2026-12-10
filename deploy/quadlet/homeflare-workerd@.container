@@ -1,0 +1,36 @@
+# A Worker app on workerd instead of celld (the app's runtime setting).
+#
+# The platform links homeflare-runtime@<app>.container here instead of to
+# homeflare-runtime@.container, so the unit, the container's name and its
+# network (homeflare-rt-<app>, from the drop-in) stay the same, and the edge
+# reaches homeflare-runtime-<app>:8080 either way.
+#
+# The project is the platform's <data>/workerd/<app>/current, mounted
+# read-only at /app by the drop-in. workerd reads it once, at start, so the
+# platform restarts the unit after each deploy. Durable Objects, D1, KV and
+# R2 live in homeflare-workerd-<app>, apart from celld's fleet bucket.
+#
+# No runtime.env: workerd needs no S3 keys here.
+
+[Unit]
+Description=Homeflare runtime for %i (workerd)
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Container]
+Image=localhost/homeflare-runtime:latest
+ContainerName=homeflare-runtime-%i
+Entrypoint=/usr/local/bin/workerd
+Exec=serve --experimental /app/wrangler.json -s http=*:8080 --data-dir /var/lib/workerd
+Volume=homeflare-workerd-%i:/var/lib/workerd
+# workerd drains open requests on SIGTERM.
+StopTimeout=30
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target

@@ -252,6 +252,8 @@ type appView struct {
 	Git      *appGit  `json:"git,omitempty"`
 	Stopped  bool     `json:"stopped"`
 	Archived bool     `json:"archived"`
+	// RuntimeName is what runs it: celld or workerd.
+	RuntimeName string `json:"runtime_name"`
 }
 
 // appGit is the connected repository, in brief.
@@ -334,7 +336,7 @@ func (h *handlers) appView(r *http.Request, a store.App) appView {
 		Name: a.Name, CreatedOn: a.CreatedOn, ModifiedOn: a.ModifiedOn,
 		URL: "https://" + a.Name + "." + h.d.Config.Domain, DefaultDomain: !a.NoDefaultDomain,
 		Deployments: a.Deployments, Secrets: []string{}, Domains: h.domains(a.Name),
-		Vars: deploy.ListVars(a),
+		Vars: deploy.ListVars(a), RuntimeName: a.RuntimeName(),
 	}
 	v.Crons, v.Consumes = []string{}, []string{}
 	if a.Crons != nil {

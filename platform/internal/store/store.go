@@ -305,6 +305,17 @@ type App struct {
 	// Archived Workers have no runtime unit and their domains are offline;
 	// their fleet data, deployments and settings stay for Unarchive.
 	Archived bool `json:"archived,omitempty"`
+	// Runtime runs the Worker: "" or "celld" (the default), or "workerd".
+	// Each keeps its own data, so switching starts with empty storage.
+	Runtime string `json:"runtime,omitempty"`
+}
+
+// RuntimeName is the app's runtime, "celld" when unset.
+func (a App) RuntimeName() string {
+	if a.Runtime == "" {
+		return "celld"
+	}
+	return a.Runtime
 }
 
 // MigrationTag is the tag of the last applied Durable Object migration.
