@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { Link, Redirect, useLocation } from "wouter";
 import { Badge, Banner, Breadcrumbs, Empty, LayerCard, Loader, Table, Tabs } from "@cloudflare/kumo";
-import { CubeIcon, NetworkIcon } from "@phosphor-icons/react";
+import { CubeIcon } from "@phosphor-icons/react";
+import { GroupIcon, groupKind } from "../components/group-icon";
 import { api, type ProcessKind } from "../api";
 import { podPath as podLink, podTabs, servicePath, useLoad, type PodTab } from "../lib";
 import { PageHeader } from "../components/page-header";
@@ -26,8 +27,10 @@ function useGroups() {
   return {
     ...data,
     // Homeflare's own pod is under Homeflare (the account menu), not here.
-    groups: ps ? groupProcesses(ps.filter((p) => !p.homeflare && !p.worker)).groups : undefined,
-    system: ps ? homeflareGroup(ps) : undefined,
+    groups: ps
+      ? groupProcesses(ps, data.data?.quadlets).groups.filter((g) => g.name !== "homeflare" && !g.members.some((m) => m.worker))
+      : undefined,
+    system: ps ? homeflareGroup(ps, data.data?.quadlets) : undefined,
   };
 }
 
@@ -85,7 +88,7 @@ export function PodPage({ name, tab: path, system }: { name: string; tab?: strin
   if ((path as string) === "resources") return <Redirect replace to={podPath(name, "metrics")} />;
   if (!podTabs.includes(tab)) return <Redirect replace to={podPath(name)} />;
   // A pod by that name, else a network group.
-  const g: ProcessGroup | undefined = groups?.find((x) => x.kind === "pod" && x.name === name) ?? groups?.find((x) => x.name === name);
+  const g: ProcessGroup | undefined = groups?.find((x) => x.kind === "app" && x.name === name) ?? groups?.find((x) => x.name === name);
   const up = g ? g.members.filter(isUp).length : 0;
   const services = g ? [...new Set(g.members.flatMap((m) => m.services))] : [];
   // Requests to it: services routed to its containers, and the Workers its
@@ -124,7 +127,8 @@ export function PodPage({ name, tab: path, system }: { name: string; tab?: strin
         title={
           <span className="inline-flex items-center gap-3">
             <span className={system ? "" : "font-mono"}>{system ? "Homeflare" : name}</span>
-            {g && (
+            {g && g.members.length === 0 && <Badge variant="outline">not loaded</Badge>}
+            {g && g.members.length > 0 && (
               <Badge variant={up === g.members.length ? "green" : up ? "orange" : "red"}>
                 {up} of {g.members.length} up
               </Badge>
@@ -135,8 +139,8 @@ export function PodPage({ name, tab: path, system }: { name: string; tab?: strin
           g ? (
             <span className="inline-flex flex-wrap items-center gap-x-2">
               <span className="inline-flex items-center gap-1">
-                {g.kind === "pod" ? <CubeIcon /> : <NetworkIcon />}
-                {system ? "Pod, and what runs beside it" : g.kind === "pod" ? "Pod" : "Network"}
+                <GroupIcon g={g} />
+                {groupKind(g)}
               </span>
               {shownNetworks(g.networks).length > 0 && <span>· network {shownNetworks(g.networks).join(", ")}</span>}
               {g.attached.size > 0 && <span>· {g.attached.size} outside it</span>}

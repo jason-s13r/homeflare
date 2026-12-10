@@ -74,6 +74,8 @@ type processInfo struct {
 	Worker      string            `json:"worker,omitempty"`    // a Worker's runtime
 	Services    []string          `json:"services"`            // service hostnames it runs
 	Networks    []string          `json:"networks,omitempty"`  // a container's (its pod's, in a pod)
+	App         string            `json:"app,omitempty"`       // its Quadlet application (the folder its file is in)
+	Quadlet     string            `json:"quadlet,omitempty"`   // its Quadlet file, e.g. money-app.container
 	Sample      *resources.Sample `json:"sample,omitempty"`
 }
 
@@ -105,6 +107,23 @@ func (h *handlers) listProcesses(w http.ResponseWriter, r *http.Request, _ auth.
 		containers = list
 	}
 	services := h.serviceProcesses(containers)
+	// Quadlet files by the unit they make: what application each process
+	// belongs to, and the volumes, networks and stopped units that belong
+	// with it.
+	quadlets := map[string]podman.Quadlet{}
+	if h.d.Podman != nil {
+		if list, err := h.d.Podman.Quadlets(r.Context()); err == nil {
+			for _, q := range list {
+				quadlets[q.Unit] = q
+			}
+			out["quadlets"] = list
+		}
+	}
+	fromQuadlet := func(p *processInfo, unit string) {
+		if q, ok := quadlets[unit]; ok {
+			p.App, p.Quadlet = q.App, q.Name
+		}
+	}
 
 	procs := []processInfo{}
 	for _, c := range containers {
@@ -116,6 +135,7 @@ func (h *handlers) listProcesses(w http.ResponseWriter, r *http.Request, _ auth.
 		}
 		p.Services = append(p.Services, services[p.Key]...)
 		p.Sample = sample(p.Key)
+		fromQuadlet(&p, c.Unit)
 		procs = append(procs, p)
 	}
 	if units, err := systemdbus.UserServices(r.Context()); err != nil {
@@ -126,6 +146,7 @@ func (h *handlers) listProcesses(w http.ResponseWriter, r *http.Request, _ auth.
 				Description: u.Description, State: u.ActiveState, Services: []string{}}
 			p.Services = append(p.Services, services[p.Key]...)
 			p.Sample = sample(p.Key)
+			fromQuadlet(&p, u.Unit)
 			procs = append(procs, p)
 		}
 	}

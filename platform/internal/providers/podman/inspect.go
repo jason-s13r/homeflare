@@ -179,3 +179,30 @@ func (c *Client) QuadletFile(ctx context.Context, name string) (string, error) {
 	}
 	return string(b), nil
 }
+
+// Quadlet is one of the user's Quadlet files, as Podman reports it: App is
+// the folder it's in under the Quadlet directory (an application's files
+// kept together), Pod the .pod file a container joins.
+type Quadlet struct {
+	Name   string `json:"name"`   // e.g. money-app.container
+	Unit   string `json:"unit"`   // money-app.service
+	Path   string `json:"path"`   // where it is on disk
+	Status string `json:"status"` // active/running, inactive/dead, Not loaded, ...
+	App    string `json:"app,omitempty"`
+	Pod    string `json:"pod,omitempty"`
+}
+
+// Quadlets lists the user's Quadlet files (Podman 5.6 and later).
+func (c *Client) Quadlets(ctx context.Context) ([]Quadlet, error) {
+	var raw []struct {
+		Name, UnitName, Path, Status, App, Pod string
+	}
+	if err := c.getJSON(ctx, "/v5.0.0/libpod/quadlets/json", &raw); err != nil {
+		return nil, err
+	}
+	out := make([]Quadlet, 0, len(raw))
+	for _, q := range raw {
+		out = append(out, Quadlet{Name: q.Name, Unit: q.UnitName, Path: q.Path, Status: q.Status, App: q.App, Pod: q.Pod})
+	}
+	return out, nil
+}

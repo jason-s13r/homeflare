@@ -1,4 +1,5 @@
 import { ProcessDiagram } from "../components/process-diagram";
+import { GroupIcon } from "../components/group-icon";
 import { groupProcesses, isUp, type ProcessGroup } from "../components/process-groups";
 import { shownNetworks } from "../components/process-groups";
 import { Fragment, useEffect, useMemo, useState } from "react";
@@ -18,8 +19,6 @@ import {
 import {
   ArrowSquareOutIcon,
   CpuIcon,
-  CubeIcon,
-  NetworkIcon,
   GearSixIcon,
   PackageIcon,
 } from "@phosphor-icons/react";
@@ -85,7 +84,7 @@ export function ProcessesPage() {
     );
   }, [data, filter, sort, q]);
   // Pods (and containers sharing a network) together, like a Worker's parts.
-  const grouped = useMemo(() => groupProcesses(list), [list]);
+  const grouped = useMemo(() => groupProcesses(list, data?.quadlets), [list, data]);
 
   return (
     <>
@@ -195,13 +194,17 @@ export function GroupRow({ g }: { g: ProcessGroup }) {
     <Table.Row className="bg-kumo-tint/40">
       <Table.Cell>
         <div className="flex items-center gap-2">
-          {g.kind === "pod" ? <CubeIcon className="shrink-0" aria-label="Pod" /> : <NetworkIcon className="shrink-0" aria-label="Network" />}
+          <GroupIcon g={g} className="shrink-0" />
           <Link href={podPath(g.name)} className="font-medium text-kumo-link hover:underline">
             {g.name}
           </Link>
-          <Badge variant={up === g.members.length ? "green" : up ? "orange" : "red"}>
-            {up}/{g.members.length} up
-          </Badge>
+          {g.members.length === 0 ? (
+            <Badge variant="outline">not loaded</Badge>
+          ) : (
+            <Badge variant={up === g.members.length ? "green" : up ? "orange" : "red"}>
+              {up}/{g.members.length} up
+            </Badge>
+          )}
         </div>
       </Table.Cell>
       <Table.Cell className="hidden text-xs text-kumo-subtle sm:table-cell">{shownNetworks(g.networks).join(", ")}</Table.Cell>

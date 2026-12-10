@@ -573,6 +573,8 @@ export type ResourceSample = {
   mem_max?: number;
 };
 export type Process = {
+  app?: string; // its Quadlet application (folder)
+  quadlet?: string; // its Quadlet file
   key: string;
   kind: "container" | "unit";
   name: string;
@@ -597,8 +599,11 @@ export type HostInfo = {
   uptime: string;
   podman_version: string;
 };
+// One of the user's Quadlet files; app is the folder it's in.
+export type Quadlet = { name: string; unit: string; path: string; status: string; app?: string; pod?: string };
 export type ProcessList = {
   processes: Process[];
+  quadlets?: Quadlet[];
   host: { info?: HostInfo; sample?: ResourceSample };
   errors: Record<string, string>;
   sampling: boolean;

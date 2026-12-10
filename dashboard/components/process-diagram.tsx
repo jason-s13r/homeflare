@@ -19,6 +19,7 @@ import {
 import { api, type ProcessKind } from "../api";
 import { ago, useLoad } from "../lib";
 import { Canvas } from "./canvas";
+import { GroupIcon } from "./group-icon";
 import { Arrow, Down, HEADER_Y, Item, Node } from "./worker-diagram";
 import { isUp, shownNetworks, type ProcessGroup } from "./process-groups";
 
@@ -378,10 +379,8 @@ export function GroupDiagram({ group }: { group: ProcessGroup }) {
         <div className="flex flex-col">
           <div data-focus className="overflow-hidden rounded-lg bg-kumo-base shadow-sm ring ring-kumo-line">
             <div className="flex h-11 items-center gap-2 border-b border-kumo-line px-3 font-medium">
-              {group.kind === "pod" ? <CubeIcon className="shrink-0" /> : <NetworkIcon className="shrink-0" />}
-              <span className="truncate">
-                {group.kind} {group.name}
-              </span>
+              <GroupIcon g={group} className="shrink-0" />
+              <span className="truncate">{group.name}</span>
               <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs font-normal text-kumo-subtle">
                 <span className={`size-2 rounded-full ${up === group.members.length ? "bg-kumo-success" : up ? "bg-kumo-warning" : "bg-kumo-danger"}`} />
                 {up} of {group.members.length} up
@@ -448,8 +447,29 @@ export function GroupDiagram({ group }: { group: ProcessGroup }) {
               </Item>
             ))}
           </Node>
+          {group.quadlets.length > 0 && (
+            <Node title="Quadlet files" count={group.quadlets.length}>
+              {[...group.quadlets]
+                .filter((q) => !q.name.includes("@.") && !q.name.startsWith("homeflare-rt-"))
+                .sort((a, b) => a.name.localeCompare(b.name))
+                .map((q) => (
+                  <Item key={q.name} icon={FileCodeIcon} label={quadletStatus(q.status)}>
+                    <span className="truncate font-mono text-xs" title={q.path}>
+                      {q.name}
+                    </span>
+                  </Item>
+                ))}
+            </Node>
+          )}
         </div>
       </div>
     </Canvas>
   );
+}
+
+// quadletStatus shortens Podman's unit status: "active/running" → running.
+function quadletStatus(s: string) {
+  if (s === "Not loaded") return "not loaded";
+  const [active, sub] = s.split("/");
+  return sub && sub !== "dead" ? sub : active;
 }
