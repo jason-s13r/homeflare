@@ -101,7 +101,7 @@ export function Shell(props: {
             <Item icon={ListMagnifyingGlassIcon} to="/logs">Logs</Item>
             <Item icon={ChartLineIcon} to="/analytics">Analytics</Item>
           </Group>
-          <Group label="Workers" hint="celld">
+          <Group label="Workers">
             <Item icon={CodeIcon} to="/workers">Workers</Item>
             <Item icon={HammerIcon} to="/builds">Builds</Item>
             <Item icon={StackIcon} to="/queues">Queues</Item>
@@ -109,7 +109,7 @@ export function Shell(props: {
             <Item icon={CubeIcon} to="/durable-objects">Durable Objects</Item>
             <Item icon={PlugIcon} to="/bindings">Bindings</Item>
           </Group>
-          <Group label="Worker data" hint="in each fleet">
+          <Group label="Worker data">
             <Item icon={DatabaseIcon} to="/d1">D1 databases</Item>
             <Item icon={PackageIcon} to="/r2">R2 buckets</Item>
             <Item icon={KeyIcon} to="/kv">KV namespaces</Item>
@@ -122,7 +122,7 @@ export function Shell(props: {
             <Item icon={ArrowsSplitIcon} to="/routes">Routes</Item>
             <Item icon={PlugsConnectedIcon} to="/services">Services</Item>
           </Group>
-          <Group label="This machine" hint="Podman · systemd">
+          <Group label="This machine">
             <Item icon={CubeIcon} to="/pods">Pods</Item>
             <Item icon={CpuIcon} to="/processes">Processes</Item>
             <Item icon={HardDrivesIcon} to="/disk">Disk usage</Item>
@@ -141,14 +141,11 @@ export function Shell(props: {
   );
 }
 
-// A sidebar group: a label, with a hint of what runs it.
-function Group(props: { label: string; hint?: string; children: ReactNode }) {
+// A sidebar group under a label.
+function Group(props: { label: string; children: ReactNode }) {
   return (
     <Sidebar.Group>
-      <Sidebar.GroupLabel>
-        {props.label}
-        {props.hint && <span className="ml-1.5 font-normal text-kumo-inactive">{props.hint}</span>}
-      </Sidebar.GroupLabel>
+      <Sidebar.GroupLabel>{props.label}</Sidebar.GroupLabel>
       <Sidebar.Menu>{props.children}</Sidebar.Menu>
     </Sidebar.Group>
   );
