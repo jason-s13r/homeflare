@@ -1,3 +1,4 @@
+import { ProcessDiagram } from "../components/process-diagram";
 import { useEffect, useState } from "react";
 import { Link, Redirect, useLocation, useSearch } from "wouter";
 import {
@@ -558,7 +559,7 @@ function Candidates({
 export function ServicePage({ name, tab: path }: { name: string; tab?: string }) {
   const data = useLoad(api.services);
   const [, navigate] = useLocation();
-  const tab = (path ?? "metrics") as ServiceTab;
+  const tab = (path ?? "overview") as ServiceTab;
   const setTab = (t: string) => navigate(servicePath(name, t as ServiceTab));
   const [editing, setEditing] = useState(false);
   const proc = useLoad(() => api.serviceProcess(name), [name]);
@@ -567,7 +568,7 @@ export function ServicePage({ name, tab: path }: { name: string; tab?: string })
   const old = query.get("tab");
   if (old !== null) {
     query.delete("tab");
-    return <Redirect replace to={servicePath(name, serviceTabs.includes(old as ServiceTab) ? (old as ServiceTab) : "metrics", query.toString())} />;
+    return <Redirect replace to={servicePath(name, serviceTabs.includes(old as ServiceTab) ? (old as ServiceTab) : "overview", query.toString())} />;
   }
   if (!serviceTabs.includes(tab)) return <Redirect replace to={servicePath(name)} />;
   const p = proc.data;
@@ -622,6 +623,7 @@ export function ServicePage({ name, tab: path }: { name: string; tab?: string })
         value={tab}
         onValueChange={(v) => setTab(String(v))}
         tabs={[
+          { value: "overview", label: "Overview" },
           { value: "metrics", label: "Metrics" },
           { value: "logs", label: "Logs" },
           ...(p
@@ -633,6 +635,24 @@ export function ServicePage({ name, tab: path }: { name: string; tab?: string })
         ]}
       />
       <div className="mt-4">
+        {tab === "overview" && (
+          <>
+            <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+              <span className="rounded-md bg-kumo-base px-2 py-1 font-mono ring ring-kumo-line">{s.name}</span>
+              <span className="text-kumo-subtle">→ Caddy{s.exposure === "public" ? " (through the tunnel)" : ""} →</span>
+              <span className="rounded-md bg-kumo-base px-2 py-1 font-mono ring ring-kumo-line">{(s.upstream_tls ? "https://" : "") + s.upstream}</span>
+            </div>
+            {p ? (
+              <ProcessDiagram kind={p.kind} name={p.name} />
+            ) : (
+              !proc.loading && (
+                <Banner variant="default">
+                  Homeflare can't tell what runs this service. Edit it and pick its container or systemd service from this machine to see it here.
+                </Banner>
+              )
+            )}
+          </>
+        )}
         {tab === "metrics" && <MetricsTab service={s.name} />}
         {tab === "logs" && <LogsTab service={s.name} />}
         {tab === "resources" && p && (

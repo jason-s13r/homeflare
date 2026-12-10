@@ -43,7 +43,7 @@ export const bindingKinds: Record<string, { label: string; icon: React.ElementTy
 };
 
 // Where the connector lines meet a node: the middle of its header row.
-const HEADER_Y = "top-[1.375rem]";
+export const HEADER_Y = "top-[1.375rem]";
 
 /**
  * A Worker at a glance, as Cloudflare's Overview draws it: what reaches it
@@ -166,7 +166,7 @@ export function WorkerDiagram({ app }: { app: App }) {
 }
 
 // A line across to the next column, with an arrowhead.
-function Arrow() {
+export function Arrow() {
   return (
     <div aria-hidden className="relative self-stretch">
       <span className={`absolute inset-x-0 border-t border-kumo-line ${HEADER_Y}`} />
@@ -176,7 +176,7 @@ function Arrow() {
 }
 
 // A line down to the box below, with an arrowhead.
-function Down({ dashed }: { dashed?: boolean }) {
+export function Down({ dashed }: { dashed?: boolean }) {
   return (
     <div aria-hidden className="relative h-8">
       <span className={`absolute left-1/2 top-0 h-full border-l border-kumo-line ${dashed ? "border-dashed" : ""}`} />
@@ -187,7 +187,7 @@ function Down({ dashed }: { dashed?: boolean }) {
 
 // A diagram box: a header with a count, opening to list its items. Each
 // starts open (the canvas has room); empty ones stay shut.
-function Node(props: { title: string; count: number; href?: string; children: ReactNode }) {
+export function Node(props: { title: string; count: number; href?: string; children: ReactNode }) {
   const [open, setOpen] = useState(props.count > 0);
   const Caret = open ? CaretUpIcon : CaretDownIcon;
   return (
@@ -215,7 +215,7 @@ function Node(props: { title: string; count: number; href?: string; children: Re
   );
 }
 
-function Item(props: { icon: React.ElementType; label?: string; children: ReactNode }) {
+export function Item(props: { icon: React.ElementType; label?: string; children: ReactNode }) {
   const Icon = props.icon;
   return (
     <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">

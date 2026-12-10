@@ -1,0 +1,153 @@
+package podman
+
+import (
+	"context"
+	"net/url"
+	"sort"
+	"strings"
+)
+
+// ContainerInfo is what a container is made of: its image and command, the
+// storage mounted in it, its ports and networks, and its pod. Environment
+// values are left out (they hold secrets); only the names are kept.
+type ContainerInfo struct {
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	Image     string            `json:"image"`
+	Command   []string          `json:"command,omitempty"`
+	State     string            `json:"state"`
+	Health    string            `json:"health,omitempty"`
+	StartedAt string            `json:"started_at,omitempty"`
+	Restarts  int               `json:"restarts"`
+	Restart   string            `json:"restart_policy,omitempty"`
+	Env       []string          `json:"env"` // names only
+	Mounts    []Mount           `json:"mounts"`
+	Ports     []ContainerPort   `json:"ports"`
+	Networks  []Network         `json:"networks"`
+	Pod       *Pod              `json:"pod,omitempty"`
+	Unit      string            `json:"unit,omitempty"` // the systemd unit running it (Quadlet)
+	Labels    map[string]string `json:"labels,omitempty"`
+}
+
+type Mount struct {
+	Type        string `json:"type"` // bind | volume | tmpfs
+	Name        string `json:"name,omitempty"`
+	Source      string `json:"source"`
+	Destination string `json:"destination"`
+	ReadWrite   bool   `json:"rw"`
+}
+
+type ContainerPort struct {
+	ContainerPort string `json:"container_port"` // "8080/tcp"
+	HostIP        string `json:"host_ip,omitempty"`
+	HostPort      string `json:"host_port"`
+}
+
+type Network struct {
+	Name    string   `json:"name"`
+	IP      string   `json:"ip,omitempty"`
+	Aliases []string `json:"aliases,omitempty"`
+}
+
+type Pod struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Containers []string `json:"containers"`
+}
+
+// Inspect describes one container, by name or id.
+func (c *Client) Inspect(ctx context.Context, name string) (ContainerInfo, error) {
+	var raw struct {
+		ID           string `json:"Id"`
+		Name         string
+		ImageName    string
+		Pod          string
+		RestartCount int
+		State        struct {
+			Status    string
+			StartedAt string
+			Health    *struct{ Status string }
+		}
+		Config struct {
+			Env        []string
+			Cmd        []string
+			Entrypoint any
+			Labels     map[string]string
+		}
+		HostConfig struct {
+			RestartPolicy struct{ Name string }
+		}
+		Mounts []struct {
+			Type, Name, Source, Destination string
+			RW                              bool
+		}
+		NetworkSettings struct {
+			Ports    map[string][]struct{ HostIP, HostPort string }
+			Networks map[string]struct {
+				IPAddress string
+				Aliases   []string
+			}
+		}
+	}
+	if err := c.getJSON(ctx, "/v4.0.0/libpod/containers/"+url.PathEscape(name)+"/json", &raw); err != nil {
+		return ContainerInfo{}, err
+	}
+	out := ContainerInfo{
+		ID: raw.ID, Name: raw.Name, Image: raw.ImageName, Command: raw.Config.Cmd, State: raw.State.Status,
+		StartedAt: raw.State.StartedAt, Restarts: raw.RestartCount, Restart: raw.HostConfig.RestartPolicy.Name,
+		Env: []string{}, Mounts: []Mount{}, Ports: []ContainerPort{}, Networks: []Network{},
+		Unit: raw.Config.Labels["PODMAN_SYSTEMD_UNIT"],
+	}
+	if raw.State.Health != nil {
+		out.Health = raw.State.Health.Status
+	}
+	for _, e := range raw.Config.Env {
+		k, _, _ := strings.Cut(e, "=")
+		switch k {
+		case "PATH", "HOME", "HOSTNAME", "TERM", "container":
+			continue // set by Podman or the image, not by whoever runs it
+		}
+		out.Env = append(out.Env, k)
+	}
+	sort.Strings(out.Env)
+	for _, m := range raw.Mounts {
+		out.Mounts = append(out.Mounts, Mount{Type: m.Type, Name: m.Name, Source: m.Source, Destination: m.Destination, ReadWrite: m.RW})
+	}
+	sort.Slice(out.Mounts, func(i, j int) bool { return out.Mounts[i].Destination < out.Mounts[j].Destination })
+	for p, binds := range raw.NetworkSettings.Ports {
+		for _, b := range binds {
+			out.Ports = append(out.Ports, ContainerPort{ContainerPort: p, HostIP: b.HostIP, HostPort: b.HostPort})
+		}
+	}
+	sort.Slice(out.Ports, func(i, j int) bool { return out.Ports[i].ContainerPort < out.Ports[j].ContainerPort })
+	for n, v := range raw.NetworkSettings.Networks {
+		out.Networks = append(out.Networks, Network{Name: n, IP: v.IPAddress, Aliases: v.Aliases})
+	}
+	sort.Slice(out.Networks, func(i, j int) bool { return out.Networks[i].Name < out.Networks[j].Name })
+	// Labels worth showing: the image's and Homeflare's, not Podman's bookkeeping.
+	for k, v := range raw.Config.Labels {
+		if strings.HasPrefix(k, "PODMAN_") || strings.HasPrefix(k, "io.podman.") || strings.HasPrefix(k, "io.containers.") {
+			continue
+		}
+		if out.Labels == nil {
+			out.Labels = map[string]string{}
+		}
+		out.Labels[k] = v
+	}
+	if raw.Pod != "" {
+		var pod struct {
+			ID         string `json:"Id"`
+			Name       string
+			Containers []struct{ Name string }
+		}
+		if err := c.getJSON(ctx, "/v4.0.0/libpod/pods/"+url.PathEscape(raw.Pod)+"/json", &pod); err == nil {
+			p := &Pod{ID: pod.ID, Name: pod.Name}
+			for _, x := range pod.Containers {
+				p.Containers = append(p.Containers, x.Name)
+			}
+			sort.Strings(p.Containers)
+			out.Pod = p
+		}
+	}
+	return out, nil
+}

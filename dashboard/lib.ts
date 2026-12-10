@@ -60,10 +60,10 @@ export type WorkerTab = (typeof workerTabs)[number];
 export const workerPath = (name: string, tab: WorkerTab = "overview", query = "") =>
   `/workers/${encodeURIComponent(name)}${tab === "overview" ? "" : `/${tab}`}${query ? `?${query}` : ""}`;
 
-export const serviceTabs = ["metrics", "logs", "resources", "output"] as const;
+export const serviceTabs = ["overview", "metrics", "logs", "resources", "output"] as const;
 export type ServiceTab = (typeof serviceTabs)[number];
-export const servicePath = (name: string, tab: ServiceTab = "metrics", query = "") =>
-  `/services/${encodeURIComponent(name)}${tab === "metrics" ? "" : `/${tab}`}${query ? `?${query}` : ""}`;
+export const servicePath = (name: string, tab: ServiceTab = "overview", query = "") =>
+  `/services/${encodeURIComponent(name)}${tab === "overview" ? "" : `/${tab}`}${query ? `?${query}` : ""}`;
 
 // Tabs that were merged into others (Builds into Deployments, Variables and
 // Secrets into Settings, the Editor into its own page), so old links and

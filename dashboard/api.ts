@@ -603,6 +603,44 @@ export type ProcessList = {
   sampling: boolean;
 };
 export type LogLine = { t: number; stream: string; text: string };
+export type ProcessInspect = {
+  container?: {
+    id: string;
+    name: string;
+    image: string;
+    command?: string[];
+    state: string;
+    health?: string;
+    started_at?: string;
+    restarts: number;
+    restart_policy?: string;
+    env: string[];
+    mounts: { type: string; name?: string; source: string; destination: string; rw: boolean }[];
+    ports: { container_port: string; host_ip?: string; host_port: string }[];
+    networks: { name: string; ip?: string; aliases?: string[] }[];
+    pod?: { id: string; name: string; containers: string[] };
+    unit?: string;
+    labels?: Record<string, string>;
+  };
+  unit?: {
+    unit: string;
+    description?: string;
+    active_state: string;
+    sub_state: string;
+    since?: number;
+    main_pid?: number;
+    restarts: number;
+    restart?: string;
+    fragment?: string;
+    source?: string;
+    exec_start?: string[];
+    requires?: string[];
+    after?: string[];
+    wanted_by?: string[];
+  };
+  quadlet?: { path: string; text?: string };
+  errors?: Record<string, string>;
+};
 export type ResourceSeries = {
   since: number;
   until: number;
@@ -1292,6 +1330,7 @@ export const api = {
     ),
   processLiveURL: (kind: ProcessKind, name: string) =>
     `${proc(kind, name)}/logs/live`,
+  processInspect: (kind: ProcessKind, name: string) => get<ProcessInspect>(`${proc(kind, name)}/inspect`),
   processResources: (kind: ProcessKind, name: string, range: string) =>
     get<ResourceSeries>(`${proc(kind, name)}/resources?range=${range}`),
   serviceProcess: (name: string) =>

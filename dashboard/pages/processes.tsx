@@ -1,5 +1,6 @@
+import { ProcessDiagram } from "../components/process-diagram";
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import {
   Badge,
   Banner,
@@ -345,9 +346,12 @@ export function ProcessPage({
   const { data } = useLoad(api.processes);
   const host = kind === "host";
   const p = data?.processes.find((x) => x.kind === kind && x.name === name);
-  const [tab, setTab] = useState(
-    () => new URLSearchParams(location.search).get("tab") ?? "resources",
-  );
+  // The tab is in the URL (?tab=), so links to a tab work from anywhere.
+  const search = useSearch();
+  const [, navigate] = useLocation();
+  const tab = new URLSearchParams(search).get("tab") ?? "overview";
+  const setTab = (t: string) =>
+    navigate(`/processes/${kind}/${encodeURIComponent(name)}${t === "overview" ? "" : `?tab=${t}`}`);
   const title = host ? (data?.host.info?.hostname ?? "This machine") : name;
   return (
     <>
@@ -399,11 +403,13 @@ export function ProcessPage({
             value={tab}
             onValueChange={(v) => setTab(String(v))}
             tabs={[
+              { value: "overview", label: "Overview" },
               { value: "resources", label: "Resources" },
               { value: "output", label: "Output" },
             ]}
           />
           <div className="mt-4">
+            {tab === "overview" && <ProcessDiagram kind={kind} name={name} />}
             {tab === "resources" && <ResourcesPanel kind={kind} name={name} />}
             {tab === "output" && (
               <OutputPanel kind={kind as "container" | "unit"} name={name} />
