@@ -4,6 +4,7 @@ package api
 
 import (
 	"encoding/json"
+	"github.com/jason-s13r/homeflare/platform/internal/appmetrics"
 	"github.com/jason-s13r/homeflare/platform/internal/builds"
 	"github.com/jason-s13r/homeflare/platform/internal/email"
 	"github.com/jason-s13r/homeflare/platform/internal/localdns"
@@ -39,9 +40,11 @@ type Deps struct {
 	Email     *email.Relay       // send_email relay; nil unless HOMEFLARE_EMAIL=cloudflare
 	Registry  *registry.Service  // container image registry; nil unless HOMEFLARE_CONTAINERS=on
 	Resources *resources.Sampler // CPU, memory and IO of containers, units and the machine; nil when off
-	LocalDNS  *localdns.Service  // Homeflare's resolver (CoreDNS) for the LAN and tailnet; nil when off
-	Log       *slog.Logger
-	Now       func() time.Time
+	// AppMetrics scrapes the Prometheus endpoints processes are given.
+	AppMetrics *appmetrics.Scraper
+	LocalDNS   *localdns.Service // Homeflare's resolver (CoreDNS) for the LAN and tailnet; nil when off
+	Log        *slog.Logger
+	Now        func() time.Time
 }
 
 // Cloudflare error codes used by Homeflare.

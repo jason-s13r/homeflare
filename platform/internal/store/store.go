@@ -43,6 +43,9 @@ type State struct {
 	Webhooks *WebhookEndpoint `json:"webhooks,omitempty"`
 	// DNS is the local resolver's settings and extra records.
 	DNS *DNSSettings `json:"dns,omitempty"`
+	// AppMetrics are the Prometheus endpoints scraped for processes, by
+	// process key (container:<name>, unit:<name>).
+	AppMetrics map[string]string `json:"app_metrics,omitempty"`
 }
 
 // DNSSettings configure the CoreDNS resolver Homeflare runs for the LAN and

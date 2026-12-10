@@ -1,4 +1,5 @@
 import { ProcessDiagram } from "../components/process-diagram";
+import { AppMetricsPanel } from "../components/app-metrics";
 import { GroupIcon } from "../components/group-icon";
 import { groupProcesses, isUp, type ProcessGroup } from "../components/process-groups";
 import { shownNetworks } from "../components/process-groups";
@@ -454,10 +455,12 @@ function ProcessDetail({
             tabs={[
               { value: "overview", label: "Overview" },
               { value: "resources", label: "Resources" },
+              ...(host ? [] : [{ value: "app-metrics", label: "App metrics" }]),
               { value: "output", label: "Output" },
             ]}
           />
           <div className="mt-4">
+            {tab === "app-metrics" && !host && <AppMetricsPanel kind={kind} name={name} />}
             {tab === "overview" && <ProcessDiagram kind={kind} name={name} />}
             {tab === "resources" && <ResourcesPanel kind={kind} name={name} />}
             {tab === "output" && (

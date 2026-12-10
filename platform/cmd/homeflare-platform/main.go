@@ -22,6 +22,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/api"
 	"github.com/jason-s13r/homeflare/platform/internal/api/cloudflare"
 	"github.com/jason-s13r/homeflare/platform/internal/api/homeflare"
+	"github.com/jason-s13r/homeflare/platform/internal/appmetrics"
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
 	"github.com/jason-s13r/homeflare/platform/internal/builds"
 	"github.com/jason-s13r/homeflare/platform/internal/config"
@@ -220,6 +221,17 @@ func run(log *slog.Logger) error {
 		ProcDir: getenv("HOMEFLARE_HOST_PROC", "/proc"), Log: log,
 	}
 	go deps.Resources.Run(ctx)
+	// Prometheus endpoints the user gave processes, scraped every 30s.
+	deps.AppMetrics = &appmetrics.Scraper{Log: log, Targets: func() map[string]string {
+		out := map[string]string{}
+		st.View(func(s store.State) {
+			for k, u := range s.AppMetrics {
+				out[k] = u
+			}
+		})
+		return out
+	}}
+	go deps.AppMetrics.Run(ctx)
 	// Unit journals: journalctl runs on the host and writes to a FIFO in a
 	// directory shared with this container.
 	if dir := getenv("HOMEFLARE_RUNTIME_SHARE", "/run/homeflare-host"); dir != "" {

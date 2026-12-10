@@ -599,6 +599,16 @@ export type HostInfo = {
   uptime: string;
   podman_version: string;
 };
+// A process's Prometheus series (counters as rates per second).
+export type AppMetricSeries = { name: string; labels?: string; kind: "counter" | "gauge" | "untyped"; family: string; points: [number, number][] };
+export type AppMetrics = {
+  url: string;
+  last_at?: number;
+  error?: string;
+  dropped?: number;
+  help?: Record<string, string>;
+  series: AppMetricSeries[];
+};
 // One of the user's Quadlet files; app is the folder it's in.
 export type Quadlet = { name: string; unit: string; path: string; status: string; app?: string; pod?: string };
 export type ProcessList = {
@@ -1100,6 +1110,10 @@ export const api = {
   metrics: (app: string, range: string) =>
     get<Metrics>(`${scope(app)}/metrics?range=${range}`),
   // A Worker's issues, or a service's ("@<hostname>").
+  appMetrics: (kind: ProcessKind, name: string) =>
+    get<AppMetrics>(`/homeflare/v1/processes/${kind}/${encodeURIComponent(name)}/app-metrics`),
+  setAppMetrics: (kind: ProcessKind, name: string, url: string) =>
+    request<{ url: string }>("PUT", `/homeflare/v1/processes/${kind}/${encodeURIComponent(name)}/app-metrics`, { url }),
   issues: (app: string, range: string) => get<Issues>(`${scope(app)}/issues?range=${range}`),
   setIssue: (app: string, id: string, status: IssueStatus) =>
     request<null>("PUT", `${scope(app)}/issues/${id}`, { status }),

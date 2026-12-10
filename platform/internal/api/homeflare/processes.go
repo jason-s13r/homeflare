@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/api"
+	"github.com/jason-s13r/homeflare/platform/internal/appmetrics"
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/podman"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/systemdbus"
@@ -30,6 +31,8 @@ func registerProcesses(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/logs/live", d.Require(auth.HomeflareAdmin, h.processLiveLogs))
 	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/resources", d.Require(auth.HomeflareAdmin, h.processResources))
 	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/inspect", d.Require(auth.HomeflareAdmin, h.processInspect))
+	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/app-metrics", d.Require(auth.HomeflareAdmin, h.processAppMetrics))
+	mux.HandleFunc("PUT "+prefix+"/processes/{kind}/{name}/app-metrics", d.Require(auth.HomeflareAdmin, h.setProcessAppMetrics))
 	mux.HandleFunc("GET "+prefix+"/services/{name}/process", d.Require(auth.HomeflareAdmin, h.serviceProcessGet))
 }
 
@@ -389,4 +392,70 @@ func (h *handlers) processResources(w http.ResponseWriter, r *http.Request, _ au
 	}
 	sort.Slice(samples, func(i, j int) bool { return samples[i].T < samples[j].T })
 	api.OK(w, http.StatusOK, map[string]any{"since": since, "until": until, "step_ms": rg[1].Milliseconds(), "samples": samples})
+}
+
+// processAppMetrics: GET /processes/{kind}/{name}/app-metrics: the
+// process's Prometheus endpoint and its last hour of series.
+func (h *handlers) processAppMetrics(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	kind, name, ok := h.process(w, r)
+	if !ok {
+		return
+	}
+	key := resources.Key(kind, name)
+	var url string
+	h.d.Store.View(func(st store.State) { url = st.AppMetrics[key] })
+	out := map[string]any{"url": url, "series": []any{}}
+	if h.d.AppMetrics != nil && url != "" {
+		if v, ok := h.d.AppMetrics.Get(key); ok {
+			out["last_at"], out["error"], out["dropped"], out["help"] = v.LastAt, v.Error, v.Dropped, v.Help
+			if v.Series != nil {
+				out["series"] = v.Series
+			}
+		}
+	}
+	api.OK(w, http.StatusOK, out)
+}
+
+// setProcessAppMetrics: PUT /processes/{kind}/{name}/app-metrics {"url"}
+// sets the endpoint to scrape; an empty url stops scraping.
+func (h *handlers) setProcessAppMetrics(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	kind, name, ok := h.process(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		URL string `json:"url"`
+	}
+	if !api.DecodeJSON(w, r, &req) {
+		return
+	}
+	req.URL = strings.TrimSpace(req.URL)
+	if req.URL != "" {
+		if err := appmetrics.ValidURL(req.URL); err != nil {
+			api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+			return
+		}
+	}
+	key := resources.Key(kind, name)
+	if err := h.d.Store.Update(func(st *store.State) error {
+		if req.URL == "" {
+			delete(st.AppMetrics, key)
+			return nil
+		}
+		if st.AppMetrics == nil {
+			st.AppMetrics = map[string]string{}
+		}
+		st.AppMetrics[key] = req.URL
+		return nil
+	}); err != nil {
+		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
+		return
+	}
+	if h.d.AppMetrics != nil && req.URL != "" {
+		// A first scrape now, so the page can say at once whether it works.
+		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		defer cancel()
+		h.d.AppMetrics.Now(ctx, key)
+	}
+	api.OK(w, http.StatusOK, map[string]string{"url": req.URL})
 }
