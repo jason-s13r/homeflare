@@ -72,6 +72,8 @@ type Runtime struct {
 	// Email is each app's place on Homeflare's email relay
 	// (CELLD_EMAIL_URL, CELLD_EMAIL_TOKEN); nil: no relay.
 	Email func(app string) map[string]string
+	// Media is Homeflare's media service (CELLD_MEDIA_URL); empty: none.
+	Media string
 	Token func(app string) string
 	Hosts func() []string
 	HTTP  *http.Client
@@ -211,7 +213,6 @@ func (r *Runtime) pool(app string) (Info, error) {
 // unsupported are config keys a pool can't run yet, and why.
 var unsupported = map[string]string{
 	"containers":            "Containers",
-	"media":                 "Media Transformations",
 	"secrets_store_secrets": "Secrets Store",
 }
 
@@ -236,7 +237,7 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		Vars: req.Vars, QueueConsumers: req.QueueConsumers, JSONVars: true,
 		// The pool runs workerd's own rate limit Worker, and its own
 		// send_email binding to the relay.
-		Features: map[string]bool{"ratelimits": true, "send-email": true}, Email: r.Email != nil,
+		Features: map[string]bool{"ratelimits": true, "send-email": true, "media": true}, Email: r.Email != nil, Media: r.Media != "",
 	})
 	if err != nil {
 		return runtime.DeployResult{}, err
@@ -538,6 +539,11 @@ func appFromConfig(name string, c map[string]any) (App, error) {
 			}
 		}
 	}
+	if m, ok := c["media"].(map[string]any); ok {
+		if b := str0(m["binding"]); b != "" {
+			a.Media = append(a.Media, b)
+		}
+	}
 	for _, x := range list(c["send_email"]) {
 		m, _ := x.(map[string]any)
 		e := EmailBinding{Name: str0(m["name"]), Config: map[string]any{}}
@@ -771,6 +777,7 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 	if r.Hosts != nil {
 		base.Hosts = r.Hosts()
 	}
+	base.Media = r.Media
 	if r.Email != nil {
 		base.EmailRelay = r.Email("")["CELLD_EMAIL_URL"]
 	}

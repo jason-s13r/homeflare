@@ -89,6 +89,9 @@ type Base struct {
 	// EmailRelay is Homeflare's email relay (http://host:port), for
 	// send_email bindings; empty: none.
 	EmailRelay string
+	// Media is Homeflare's media service (http://host:port), for media
+	// bindings; empty: none.
+	Media string
 	// Consumers are the pool's queues' consumers, by queue.
 	Consumers map[string]PoolConsumer
 	// Crons are each app's cron expressions. workerd arms the cron Workers
@@ -175,6 +178,9 @@ func BaseConfig(b Base) string {
 	}
 	if b.Telemetry != "" {
 		w("    (name = \"platform\", external = (address = %s, http = ())),\n", str(hostPort(b.Telemetry)))
+	}
+	if b.Media != "" {
+		w("    (name = \"media\", external = (address = %s, http = ())),\n", str(hostPort(b.Media)))
 	}
 	if b.EmailRelay != "" {
 		w("    (name = \"email-relay\", external = (address = %s, http = ())),\n", str(hostPort(b.EmailRelay)))
@@ -284,8 +290,9 @@ func BaseConfig(b Base) string {
 	w("    (name = \"admin\", address = \"*:%d\", http = (), service = \"admin\"),\n", AdminPort)
 	w("  ],\n")
 	w("  cluster = (bucket = %s, address = \"0.0.0.0:%d\"),\n", str(b.Bucket), ClusterPort)
-	// Bindings that wrap these modules: Email Sending.
-	w("  extensions = [(modules = [(name = %s, internal = true, esModule = %s)])],\n", str(sendEmailModule), str(sendEmailJS))
+	// Bindings that wrap these modules: Email Sending and Media.
+	w("  extensions = [(modules = [(name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s)])],\n",
+		str(sendEmailModule), str(sendEmailJS), str(mediaModule), str(mediaJS))
 	s.WriteString(");\n")
 	return s.String()
 }
@@ -347,6 +354,8 @@ type App struct {
 	// Emails are send_email bindings (Config: the binding's address
 	// settings), through EmailURL with EmailToken, the app's place on
 	// Homeflare's email relay.
+	// Media are media bindings, done by the pool's media service.
+	Media                []string
 	Emails               []EmailBinding
 	EmailURL, EmailToken string
 	// Door, when set, puts doorJS in front of the app's main module: the
@@ -488,6 +497,10 @@ func AppConfig(a App) (string, error) {
 		}
 		add(`(name = %s, wrapped = (moduleName = %s, innerBindings = [(name = "binding", text = %s), (name = "config", json = %s), (name = "relay", service = "email-relay"), (name = "url", text = %s), (name = "token", text = %s)]))`,
 			str(e.Name), str(sendEmailModule), str(e.Name), str(jsonText(cfg)), str(a.EmailURL), str(a.EmailToken))
+	}
+	for _, m := range a.Media {
+		add(`(name = %s, wrapped = (moduleName = %s, innerBindings = [(name = "binding", text = %s), (name = "service", service = "media")]))`,
+			str(m), str(mediaModule), str(m))
 	}
 	for _, l := range a.Loaders {
 		add("(name = %s, workerLoader = ())", str(l))
