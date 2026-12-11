@@ -35,12 +35,52 @@ const requireBridge = `var require = (id) => {
 };`
 
 // Bundle writes the app's modules to out and lists them, main first.
-func Bundle(esbuild, project, main string, noBundle bool, out string) ([]Module, error) {
+// BundleOptions are Wrangler's build settings: define (an identifier and
+// the JS expression it becomes) and module rules.
+type BundleOptions struct {
+	Define map[string]string
+	Rules  []Rule
+}
+
+// Rule is a module rule for files ending in Ext ("**/*.md" in Wrangler):
+// Type is Text, Data, CompiledWasm, ESModule or CommonJS.
+type Rule struct{ Type, Ext string }
+
+// ruleLoaders are esbuild's loaders and workerd's module kinds for each rule
+// type.
+var ruleLoaders = map[string][2]string{
+	"Text": {"text", "text"}, "Data": {"binary", "data"}, "CompiledWasm": {"copy", "wasm"},
+	"ESModule": {"js", "esModule"}, "CommonJS": {"js", "commonJsModule"},
+}
+
+// ParseRules reads Wrangler's rules: each glob must name an extension
+// ("**/*.md" or "*.md"), the form esbuild's loaders take.
+func ParseRules(v any) ([]Rule, error) {
+	var out []Rule
+	for _, x := range list(v) {
+		m, _ := x.(map[string]any)
+		typ := str0(m["type"])
+		if _, ok := ruleLoaders[typ]; !ok {
+			return nil, fmt.Errorf("rules: unknown type %q", typ)
+		}
+		for _, g := range list(m["globs"]) {
+			glob := str0(g)
+			ext := strings.TrimPrefix(strings.TrimPrefix(glob, "**/"), "*")
+			if !strings.HasPrefix(ext, ".") || strings.ContainsAny(ext, "*?[{/") {
+				return nil, fmt.Errorf("rules: %q: in a pool a glob names an extension, as **/*.md", glob)
+			}
+			out = append(out, Rule{Type: typ, Ext: ext})
+		}
+	}
+	return out, nil
+}
+
+func Bundle(esbuild, project, main string, noBundle bool, out string, opts BundleOptions) ([]Module, error) {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return nil, err
 	}
 	if noBundle {
-		return copyModules(project, main, out)
+		return copyModules(project, main, out, opts.Rules)
 	}
 	args := []string{main,
 		"--bundle", "--format=esm", "--platform=browser", "--target=es2024",
@@ -51,6 +91,12 @@ func Bundle(esbuild, project, main string, noBundle bool, out string) ([]Module,
 	}
 	for _, m := range nodeBuiltins {
 		args = append(args, "--external:"+m, "--external:"+m+"/*")
+	}
+	for _, r := range opts.Rules {
+		args = append(args, "--loader:"+r.Ext+"="+ruleLoaders[r.Type][0])
+	}
+	for _, k := range sortedKeys(opts.Define) {
+		args = append(args, "--define:"+k+"="+opts.Define[k])
 	}
 	args = append(args, "--banner:js="+requireBridge, "--outdir="+out)
 	cmd := exec.Command(esbuild, args...)
@@ -85,7 +131,14 @@ var kinds = map[string]string{
 }
 
 // copyModules copies main and the modules beside it (by extension) to out.
-func copyModules(project, main, out string) ([]Module, error) {
+func copyModules(project, main, out string, rules []Rule) ([]Module, error) {
+	byExt := map[string]string{}
+	for k, v := range kinds {
+		byExt[k] = v
+	}
+	for _, r := range rules {
+		byExt[r.Ext] = ruleLoaders[r.Type][1]
+	}
 	main = filepath.Clean(main)
 	root := filepath.Dir(filepath.Join(project, main))
 	var mods []Module
@@ -99,7 +152,7 @@ func copyModules(project, main, out string) ([]Module, error) {
 			}
 			return nil
 		}
-		kind, ok := kinds[filepath.Ext(p)]
+		kind, ok := byExt[filepath.Ext(p)]
 		if !ok {
 			return nil
 		}

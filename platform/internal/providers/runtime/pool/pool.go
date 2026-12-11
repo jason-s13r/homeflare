@@ -212,8 +212,6 @@ var unsupported = map[string]string{
 	"send_email":            "Email Sending",
 	"media":                 "Media Transformations",
 	"secrets_store_secrets": "Secrets Store",
-	"define":                "define",
-	"rules":                 "module rules",
 }
 
 // Deploy bundles the app, writes its deployment and publishes it to the
@@ -267,7 +265,16 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 	if main == "" {
 		return runtime.DeployResult{}, fmt.Errorf("%w: a Worker without main (assets only)", ErrUnsupported)
 	}
-	mods, err := Bundle(r.Esbuild, req.ProjectDir, main, noBundle, dir)
+	bopts := BundleOptions{Define: map[string]string{}}
+	if d, ok := conv.Config["define"].(map[string]any); ok {
+		for k, v := range d {
+			bopts.Define[k] = fmt.Sprint(v)
+		}
+	}
+	if bopts.Rules, err = ParseRules(conv.Config["rules"]); err != nil {
+		return runtime.DeployResult{}, err
+	}
+	mods, err := Bundle(r.Esbuild, req.ProjectDir, main, noBundle, dir, bopts)
 	if err != nil {
 		return runtime.DeployResult{}, err
 	}
