@@ -46,13 +46,18 @@ type Pools interface {
 
 // Deps are the platform services route handlers use.
 type Deps struct {
-	Config    config.Config
-	Store     *store.Store
-	Runtime   runtime.Runtime
-	Deploy    *deploy.Service
-	Edge      *edge.Service
-	Workers   *workers.Builder   // script uploads (wrangler deploy)
-	Pools     Pools              // workerd pools; nil when they can't run
+	Config  config.Config
+	Store   *store.Store
+	Runtime runtime.Runtime
+	Deploy  *deploy.Service
+	Edge    *edge.Service
+	Workers *workers.Builder // script uploads (wrangler deploy)
+	Pools   Pools            // workerd pools; nil when they can't run
+	// CelldDoor reaches celld apps' Durable Objects (package door); nil
+	// when it can't.
+	CelldDoor interface {
+		Door(ctx context.Context, app, class, op, name, id string, body io.Reader, extra map[string]string) (int, []byte, error)
+	}
 	Usage     *usage.Store       // usage per day, for reports against Cloudflare's tiers
 	Telemetry *telemetry.Service // logs and tail; nil when off
 	Builds    *builds.Service    // git builds; nil when off

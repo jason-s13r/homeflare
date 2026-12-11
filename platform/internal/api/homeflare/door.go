@@ -30,10 +30,6 @@ func registerDoor(mux *http.ServeMux, d *api.Deps, h *handlers) {
 // or ?id=) of an app in a pool: its SQL tables, its key-value storage and
 // its alarm, as JSON. An import replaces everything the object held.
 func (h *handlers) door(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	if h.d.Pools == nil {
-		api.Fail(w, http.StatusNotImplemented, api.CodeInvalidRequest, "This Homeflare has no workerd pools")
-		return
-	}
 	app, class := r.PathValue("app"), r.PathValue("class")
 	name, id := r.URL.Query().Get("name"), r.URL.Query().Get("id")
 	if (name == "") == (id == "") {
@@ -54,10 +50,6 @@ func (h *handlers) door(w http.ResponseWriter, r *http.Request, _ auth.Principal
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "No Worker "+app)
 		return
 	}
-	if pool == "" {
-		api.Fail(w, http.StatusConflict, api.CodeInvalidRequest, "Durable Object data is reachable only in a workerd pool: move "+app+" to one first")
-		return
-	}
 	op := path.Base(r.URL.Path)
 	extra := map[string]string{}
 	for _, k := range []string{"prefix", "start", "limit"} {
@@ -65,14 +57,28 @@ func (h *handlers) door(w http.ResponseWriter, r *http.Request, _ auth.Principal
 			extra[k] = v
 		}
 	}
-	status, body, err := h.d.Pools.Door(r.Context(), pool, app, class, op, name, id, http.MaxBytesReader(w, r.Body, maxDoorImport), extra)
+	body := http.MaxBytesReader(w, r.Body, maxDoorImport)
+	var (
+		status int
+		out    []byte
+		err    error
+	)
+	switch {
+	case pool != "" && h.d.Pools != nil:
+		status, out, err = h.d.Pools.Door(r.Context(), pool, app, class, op, name, id, body, extra)
+	case pool == "" && h.d.CelldDoor != nil:
+		status, out, err = h.d.CelldDoor.Door(r.Context(), app, class, op, name, id, body, extra)
+	default:
+		api.Fail(w, http.StatusNotImplemented, api.CodeInvalidRequest, "This Homeflare can't reach "+app+"'s Durable Objects")
+		return
+	}
 	if err != nil {
 		api.Fail(w, http.StatusBadGateway, api.CodeInternal, err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_, _ = w.Write(body)
+	_, _ = w.Write(out)
 }
 
 // cellStats is each of a class's objects' invocations in the last ?hours=

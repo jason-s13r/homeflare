@@ -60,6 +60,13 @@ type Runtime struct {
 	// CONTAINER_HOST).
 	Containers bool
 	DeployEnv  []string
+	// DoorKey is the key to an app's door (package door), through which
+	// the platform reads and writes its Durable Objects' storage; nil
+	// deploys apps without one.
+	DoorKey func(app string) string
+	// DoorURL is where the platform reaches an app's runtime
+	// (http://homeflare-runtime-<app>:8080 by default).
+	DoorURL func(app string) string
 }
 
 var _ runtime.Lifecycle = (*Runtime)(nil)
@@ -149,6 +156,12 @@ func (r *Runtime) prepare(req runtime.DeployRequest) (string, Converted, error) 
 	if err := CopyProject(req.ProjectDir, work); err != nil {
 		os.RemoveAll(work)
 		return "", Converted{}, fmt.Errorf("copy project: %w", err)
+	}
+	if r.DoorKey != nil {
+		if err := addDoor(work, conv.Config, r.DoorKey(req.App)); err != nil {
+			os.RemoveAll(work)
+			return "", Converted{}, fmt.Errorf("door: %w", err)
+		}
 	}
 	b, err := json.MarshalIndent(conv.Config, "", "  ")
 	if err == nil {

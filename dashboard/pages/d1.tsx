@@ -115,7 +115,7 @@ export function D1DatabasePage({ id }: { id: string }) {
       {db.data && !db.data.homeflare_worker && !db.data.homeflare_pool && (
         <Banner variant="default">No Worker binds this database yet, so it has no data. Bind it in a Wrangler config and deploy.</Banner>
       )}
-      {acct && db.data?.homeflare_worker && (
+      {acct && (db.data?.homeflare_worker || db.data?.homeflare_pool) && (
         <>
           <Tabs
             variant="underline"

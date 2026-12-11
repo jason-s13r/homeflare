@@ -10,8 +10,8 @@ import { PageHeader } from "../components/page-header";
 import { PoolTag } from "../components/pool-tag";
 import { ResultTable, useAccountId, WorkerLink } from "./d1";
 
-// One Durable Object class: its objects, what they've been asked, and (in a
-// workerd pool) what each one stores.
+// One Durable Object class: its objects, what they've been asked, and what
+// each one stores (through the door, in a workerd pool or on celld).
 
 const PAGE = 50;
 const ranges: Record<string, string> = { "1": "Last hour", "24": "Last 24 hours", "168": "Last 7 days", "720": "Last 30 days" };
@@ -67,14 +67,7 @@ export function DurableObjectPage({ id }: { id: string }) {
       />
       <div className="mt-6">
         {tab === "overview" && acct && <Overview acct={acct} nsId={id} app={ns.script} cls={ns.class} pool={pool} onBrowse={(o) => go("data", o)} />}
-        {tab === "data" &&
-          (pool ? (
-            <DataView acct={acct} nsId={id} app={ns.script} cls={ns.class} object={object} onPick={(o) => go("data", o)} />
-          ) : (
-            <Banner variant="default">
-              A Durable Object's storage can be browsed in a workerd pool. {ns.script} runs on celld: move it to a pool in its Settings to browse it here.
-            </Banner>
-          ))}
+        {tab === "data" && <DataView acct={acct} nsId={id} app={ns.script} cls={ns.class} object={object} onPick={(o) => go("data", o)} />}
       </div>
     </>
   );
@@ -153,9 +146,7 @@ function Overview({ acct, nsId, app, cls, pool, onBrowse }: { acct: string; nsId
                         {r.last ? ago(new Date(r.last).toISOString()) : "—"}
                       </Table.Cell>
                       <Table.Cell className="text-right">
-                        {pool && (
-                          <Button size="sm" variant="ghost" shape="square" icon={DatabaseIcon} aria-label="Browse its data" title="Browse its data" onClick={() => onBrowse(r.id)} />
-                        )}
+                        <Button size="sm" variant="ghost" shape="square" icon={DatabaseIcon} aria-label="Browse its data" title="Browse its data" onClick={() => onBrowse(r.id)} />
                       </Table.Cell>
                     </Table.Row>
                   );
@@ -234,14 +225,16 @@ function DataView({ acct, nsId, app, cls, object, onPick }: { acct?: string; nsI
           if (/^[0-9a-f]{64}$/.test(typed)) onPick(typed);
         }}
       >
-        <Input
-          label={`Object (${ids.length.toLocaleString()} store${ids.length === 1 ? "s" : ""} data)`}
-          placeholder="An object ID: 64 hex characters"
-          className="w-[36rem] max-w-full font-mono"
-          list="do-objects"
-          value={typed}
-          onChange={(e) => setTyped(e.target.value.trim())}
-        />
+        <div className="w-full min-w-0 max-w-[36rem]">
+          <Input
+            label={`Object (${ids.length.toLocaleString()} with data)`}
+            placeholder="An object ID: 64 hex characters"
+            className="w-full min-w-0 font-mono"
+            list="do-objects"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value.trim())}
+          />
+        </div>
         <datalist id="do-objects">
           {ids.map((i) => (
             <option key={i} value={i} />
@@ -263,7 +256,7 @@ function ObjectData({ app, cls, id }: { app: string; cls: string; id: string }) 
   const tables = useLoad(
     () =>
       api
-        .doQuery(app, cls, id, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY name")
+        .doQuery(app, cls, id, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE '\\_litestream\\_%' ESCAPE '\\' ORDER BY name")
         .then((r) => ({ names: r.rows.map((x) => String(x[0])), size: r.database_size }))
         .catch((e) => (String(e?.message ?? e).includes("no SQL storage") ? { names: [] as string[], size: 0, kvOnly: true } : Promise.reject(e))),
     [app, cls, id],

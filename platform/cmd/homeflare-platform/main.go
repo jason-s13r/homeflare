@@ -4,9 +4,11 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -137,7 +139,15 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("HOMEFLARE_SECRET_KEY: %w", err)
 	}
-	rt := &celld.Runtime{Bin: cfg.CelldBin, BucketFor: cfg.AppBucket, Units: units, Store: s3.FromEnv(), PerAppBucket: cfg.BucketPerApp(), Email: relay != nil}
+	rt := &celld.Runtime{Bin: cfg.CelldBin, BucketFor: cfg.AppBucket, Units: units, Store: s3.FromEnv(), PerAppBucket: cfg.BucketPerApp(), Email: relay != nil,
+		// Each app's door key: from the platform's secret, so it survives
+		// restarts without being stored.
+		DoorKey: func(app string) string {
+			m := hmac.New(sha256.New, []byte(cfg.SecretKey))
+			m.Write([]byte("homeflare-door:" + app))
+			return hex.EncodeToString(m.Sum(nil))
+		},
+	}
 	if cfg.Containers {
 		// celld deploy builds container images with a Podman CLI on the
 		// user's socket and saves them to the fleet bucket; each runtime
@@ -176,6 +186,7 @@ func run(log *slog.Logger) error {
 	}
 	deps := &api.Deps{
 		Pools:     pools,
+		CelldDoor: rt,
 		Usage:     &usage.Store{Dir: filepath.Join(cfg.DataDir, "usage"), Now: time.Now},
 		Config:    cfg,
 		Store:     st,
