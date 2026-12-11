@@ -317,3 +317,14 @@ func TestWorkflows(t *testing.T) {
 		t.Error("another Worker's Workflow on this engine")
 	}
 }
+
+func TestLoaders(t *testing.T) {
+	a, err := appFromConfig("x", map[string]any{"worker_loaders": []any{map[string]any{"binding": "LOADER"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Modules = []Module{{Name: "index.js", File: "index.js"}}
+	if text, _ := AppConfig(a); !strings.Contains(text, `(name = "LOADER", workerLoader = ())`) {
+		t.Errorf("no loader in\n%s", text)
+	}
+}

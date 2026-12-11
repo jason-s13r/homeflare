@@ -207,7 +207,6 @@ func (r *Runtime) pool(app string) (Info, error) {
 
 // unsupported are config keys a pool can't run yet, and why.
 var unsupported = map[string]string{
-	"worker_loaders":        "Worker Loaders",
 	"containers":            "Containers",
 	"send_email":            "Email Sending",
 	"media":                 "Media Transformations",
@@ -530,6 +529,12 @@ func appFromConfig(name string, c map[string]any) (App, error) {
 			if qc.Queue != "" {
 				a.Consumers = append(a.Consumers, qc)
 			}
+		}
+	}
+	for _, x := range list(c["worker_loaders"]) {
+		m, _ := x.(map[string]any)
+		if b := str0(m["binding"]); b != "" {
+			a.Loaders = append(a.Loaders, b)
 		}
 	}
 	for _, x := range list(c["workflows"]) {

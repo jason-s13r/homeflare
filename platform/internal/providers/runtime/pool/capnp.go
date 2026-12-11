@@ -334,6 +334,8 @@ type App struct {
 	// Workflows are the app's Workflow bindings: its own Workflows (Script
 	// empty or the app), which its engine runs, or another pool Worker's.
 	Workflows []Workflow
+	// Loaders are Worker Loader bindings.
+	Loaders []string
 	// Door, when set, puts doorJS in front of the app's main module: the
 	// admin Worker's way to import and export the app's Durable Objects.
 	Door string
@@ -456,6 +458,9 @@ func AppConfig(a App) (string, error) {
 		}
 		add(`(name = %s, wrapped = (moduleName = "cloudflare-internal:workflows-api", innerBindings = [(name = "fetcher", service = (name = %s, entrypoint = "WorkflowBinding", props = (json = %s)))]))`,
 			str(wf.Binding), str(script+"-workflows"), str(jsonText(map[string]string{"workflow": wf.Name})))
+	}
+	for _, l := range a.Loaders {
+		add("(name = %s, workerLoader = ())", str(l))
 	}
 	for _, q := range a.Producers {
 		add("(name = %s, queue = (name = \"queues\", props = (json = %s)))", str(q.Name), str(jsonText(map[string]string{"queue": q.ID})))

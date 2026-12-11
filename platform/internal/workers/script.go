@@ -382,7 +382,7 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 
 	var (
 		dos, d1s, r2s, kvs, workflows, producers []map[string]any
-		ratelimits, emails, services             []map[string]any
+		ratelimits, emails, services, loaders    []map[string]any
 		unsupported                              []string
 	)
 	for _, raw := range meta.Bindings {
@@ -478,6 +478,9 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 			// Rate Limiting: counted on each node by jason-s13r/celld; the
 			// conversion refuses it for a celld without the binding.
 			ratelimits = append(ratelimits, map[string]any{"name": name, "namespace_id": bd["namespace_id"], "simple": bd["simple"]})
+		case "worker_loader":
+			// Worker Loaders: Workers loaded from code at run time.
+			loaders = append(loaders, map[string]any{"binding": name})
 		case "service":
 			// Service bindings: Workers of the same pool bind each other;
 			// the runtime's conversion refuses them elsewhere.
@@ -529,6 +532,7 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 	set("workflows", workflows)
 	set("ratelimits", ratelimits)
 	set("services", services)
+	set("worker_loaders", loaders)
 	set("send_email", emails)
 	if len(producers) > 0 {
 		c.config["queues"] = map[string]any{"producers": producers}
