@@ -55,8 +55,15 @@
 # Platform API (Cloudflare-compatible /client/v4 and /homeflare/v1).
 # Wrangler: CLOUDFLARE_API_BASE_URL=https://api.<HOMEFLARE_DOMAIN>/client/v4
 # More specific than the wildcard below, so it wins for this hostname.
+# Only the API: anything else (the Dashboard) redirects to dash.
 api.{$HOMEFLARE_DOMAIN} {
-	reverse_proxy localhost:8787
+	@api path /client/v4 /client/v4/* /homeflare/v1/* /healthz
+	handle @api {
+		reverse_proxy localhost:8787
+	}
+	handle {
+		redir https://dash.{$HOMEFLARE_DOMAIN}{uri} 308
+	}
 }
 
 # Container image registry (HOMEFLARE_CONTAINERS=on): the platform checks
