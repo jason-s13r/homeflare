@@ -974,6 +974,8 @@ export type RuntimeInfo = {
   state_error?: string;
   memory_bytes?: number;
   unit: string;
+  /** pool: the instances' units. */
+  units?: string[];
   runtime_version?: string;
   status?: { app: string; active: boolean; state: string };
   checks?: { check: string; verdict: string; detail?: string }[];

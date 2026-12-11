@@ -129,7 +129,13 @@ export function WorkerDiagram({ app }: { app: App }) {
         <div className="flex flex-col">
           <WorkerNode app={app} />
           <Down />
-          {(rt.data?.runtime ?? app.runtime_name) === "workerd" ? (
+          {(rt.data?.runtime ?? app.runtime_name) === "pool" ? (
+            <>
+              <PoolNode app={app} rt={rt.data} />
+              <Down dashed />
+              <StorageNode app={app} rt={rt.data} />
+            </>
+          ) : (rt.data?.runtime ?? app.runtime_name) === "workerd" ? (
             <>
               <WorkerdNode app={app} rt={rt.data} />
               <Down dashed />
@@ -395,6 +401,35 @@ export function storeLabel(s: RuntimeStore): string {
     default:
       return s.name;
   }
+}
+
+// The workerd pool the Worker runs in (in place of a fleet of its own).
+function PoolNode({ app, rt }: { app: App; rt?: RuntimeInfo }) {
+  const pool = rt?.pool ?? app.pool ?? "default";
+  const units = rt?.units ?? [];
+  return (
+    <div className="overflow-hidden rounded-lg bg-kumo-base shadow-xs ring ring-kumo-line">
+      <Link href="/pools" className="flex h-11 items-center gap-2 border-b border-kumo-line px-3 font-medium hover:bg-kumo-tint">
+        <CpuIcon className="shrink-0" />
+        workerd pool
+        <Badge variant="neutral">{pool}</Badge>
+      </Link>
+      <div className="px-3 py-2 text-sm">
+        <div className="flex justify-between py-0.5">
+          <span className="text-kumo-subtle">Instances</span>
+          <span className="tabular-nums">{units.length || "…"}</span>
+        </div>
+        <div className="flex justify-between py-0.5">
+          <span className="text-kumo-subtle">State</span>
+          <span>{rt?.status?.state ?? "…"}</span>
+        </div>
+        <div className="flex justify-between gap-2 py-0.5">
+          <span className="text-kumo-subtle">Serves</span>
+          <span className="truncate">every Worker of the pool</span>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 // The workerd process the Worker runs as (in place of a celld fleet).
