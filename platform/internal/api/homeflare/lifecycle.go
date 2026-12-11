@@ -28,12 +28,13 @@ func (h *handlers) lifecycle(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	case "restart":
 		err = h.d.Deploy.Restart(r.Context(), app)
 	case "runtime":
-		// {"runtime": "celld" | "workerd"}: move the app and deploy it there.
+		// {"runtime": "celld" | "workerd" | "pool" | "pool:<name>"}: move the
+		// app and deploy it there.
 		var body struct {
 			Runtime string `json:"runtime"`
 		}
 		if derr := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body); derr != nil {
-			api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "body must be {\"runtime\": \"celld\" | \"workerd\"}")
+			api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "body must be {\"runtime\": \"celld\" | \"workerd\" | \"pool\" | \"pool:<name>\"}")
 			return
 		}
 		err = h.d.Deploy.SetRuntime(r.Context(), app, body.Runtime)

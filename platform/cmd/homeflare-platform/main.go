@@ -37,6 +37,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/providers/proxy/caddy"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/celld"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/pool"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/workerd"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/s3"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/systemdbus"
@@ -177,9 +178,12 @@ func run(log *slog.Logger) error {
 			return pm.RemoveVolume(ctx, "homeflare-workerd-"+app)
 		}
 	}
+	// workerd pools: Workers grouped into clusters, each with its own
+	// bucket, network and instances (homeflare-pool-<pool>-<n>).
+	pools := newPools(cfg, st, tel, pm)
 	router := &runtime.Router{
 		DefaultName: "celld", Default: rt,
-		Others: map[string]runtime.Runtime{"workerd": wd},
+		Others: map[string]runtime.Runtime{"workerd": wd, store.PoolRuntime: pools},
 		Of:     runtimeOf,
 	}
 	deps := &api.Deps{
@@ -191,7 +195,7 @@ func run(log *slog.Logger) error {
 		Telemetry: tel,
 		Deploy: &deploy.Service{
 			Store: st, Runtime: router, Cipher: cipher, Log: log, Now: time.Now,
-			BuildDir: filepath.Join(cfg.DataDir, "builds"),
+			BuildDir: filepath.Join(cfg.DataDir, "builds"), Pools: pools,
 		},
 	}
 
@@ -320,6 +324,8 @@ func run(log *slog.Logger) error {
 	// workerd's: the app is in the path (workerdDropIn).
 	mux.HandleFunc("POST /otlp/app/{app}/v1/logs", tel.HandleOTLP)
 	mux.HandleFunc("POST /otlp/app/{app}/v1/traces", tel.HandleOTLP)
+	// Workers in workerd pools report through their pool's tail Worker.
+	mux.HandleFunc("POST /otlp/tail/{app}", tel.HandleTail)
 	if reg != nil {
 		// Caddy sends registry.<domain> here.
 		mux.Handle("/v2/", reg)
@@ -568,6 +574,71 @@ func runtimeDropIn(cfg config.Config, tel *telemetry.Service, relay *email.Relay
 		"Environment=CELLD_OTEL_FLUSH_MS=1000\n" +
 		"Environment=OTEL_SERVICE_NAME=" + app + "\n" +
 		"Environment=\"OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer " + tel.Token(app) + "\"\n"
+}
+
+// newPools is the workerd pool runtime.
+func newPools(cfg config.Config, st *store.Store, tel *telemetry.Service, pm *podman.Client) *pool.Runtime {
+	pr := &pool.Runtime{
+		Root:    filepath.Join(cfg.DataDir, "pools"),
+		Volume:  getenv("HOMEFLARE_DATA_VOLUME", "homeflare-platform"),
+		Subdir:  "pools",
+		Image:   getenv("HOMEFLARE_RUNTIME_IMAGE", "localhost/homeflare-runtime:latest"),
+		Workerd: getenv("HOMEFLARE_WORKERD", "/usr/local/bin/workerd"),
+		Esbuild: getenv("HOMEFLARE_ESBUILD", "/usr/local/bin/esbuild"),
+		S3:      s3.FromEnv(),
+		// Instances reach rustfs as the homeflare pod, which joins their network.
+		Endpoint: getenv("HOMEFLARE_POOL_S3_ENDPOINT", "http://homeflare:9000"),
+		PoolOf: func(app string) string {
+			name := ""
+			st.View(func(s store.State) {
+				if a := s.FindApp(app); a != nil && a.Runtime == store.PoolRuntime {
+					name = a.Pool
+				}
+			})
+			return name
+		},
+		Lookup: func(name string) (pool.Info, bool) {
+			var info pool.Info
+			found := false
+			st.View(func(s store.State) {
+				p := s.FindPool(name)
+				if p == nil {
+					return
+				}
+				found, info.Pool = true, *p
+				for _, a := range s.PoolApps(p.Name) {
+					if a.Runtime == store.PoolRuntime && !a.Stopped {
+						info.Apps = append(info.Apps, a.Name)
+					}
+				}
+			})
+			return info, found
+		},
+		Hosts: func() []string {
+			var out []string
+			st.View(func(s store.State) {
+				for _, h := range s.Hostnames {
+					out = append(out, h.Name)
+				}
+			})
+			return out
+		},
+	}
+	if cfg.TelemetryURL != "off" {
+		pr.Telemetry = strings.TrimSuffix(cfg.TelemetryURL, "/") + "/tail"
+		pr.Token = tel.Token
+	}
+	if dir := os.Getenv("HOMEFLARE_QUADLET_DIR"); dir != "" {
+		units := pool.SystemdUnits{QuadletDir: dir}
+		if pm != nil {
+			units.JoinNetwork = func(ctx context.Context, network string) error {
+				_, err := joinRuntimeNetwork(ctx, pm, network)
+				return err
+			}
+		}
+		pr.Units = units
+	}
+	return pr
 }
 
 // workerdDropIn is a workerd app's drop-in: its project, mounted from the

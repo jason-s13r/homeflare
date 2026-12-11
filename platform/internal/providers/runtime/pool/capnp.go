@@ -1,0 +1,332 @@
+package pool
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// The workerd configs of a pool, as Cap'n Proto text:
+//
+//   - base.capnp, each instance's own config: the pool's storage (workerd's
+//     bundled D1, KV and R2 Workers), Homeflare's router, tail and admin
+//     Workers, the disk for Durable Objects, and the cluster.
+//   - <app>.capnp, an app's deployment: only services (its Worker and its
+//     assets), published to the pool's bucket with `workerd deploy`. Its
+//     bindings name the base config's services, so every app of the pool
+//     reaches the same databases, namespaces and buckets.
+
+// Ports inside an instance.
+const (
+	HTTPPort    = 8080 // apps, through the router (Caddy sends X-Homeflare-App)
+	AdminPort   = 8081 // the platform's D1/KV/R2 console (pool network only)
+	ClusterPort = 7000 // peers, and GET /ready
+)
+
+// AppHeader names the app a request is for; Caddy sets it, the router reads it.
+const AppHeader = "X-Homeflare-App"
+
+// str is s as a Cap'n Proto text literal. Bytes outside printable ASCII
+// other than UTF-8 pass as they are (Cap'n Proto text is UTF-8).
+func str(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '"' || c == '\\':
+			b.WriteByte('\\')
+			b.WriteByte(c)
+		case c == '\n':
+			b.WriteString(`\n`)
+		case c == '\t':
+			b.WriteString(`\t`)
+		case c < 0x20 || c == 0x7f:
+			fmt.Fprintf(&b, `\x%02x`, c)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+func jsonText(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// Route is one app the router serves.
+type Route struct {
+	App string
+	// Assets: requests go to the app's assets service, which sends what isn't
+	// a file to the Worker, as Cloudflare does.
+	Assets bool
+}
+
+// Base is what base.capnp needs.
+type Base struct {
+	Bucket string // s3://<bucket>
+	Routes []Route
+	// Telemetry is where the tail Worker posts the apps' events
+	// (<url>/<app>), and Tokens each app's token for it. Empty: no telemetry.
+	Telemetry string
+	Tokens    map[string]string
+	// Edge is Caddy, for requests the apps make to Homeflare's own hostnames
+	// (Hosts); everything else goes to the public Internet only.
+	Edge  string
+	Hosts []string
+}
+
+// BaseConfig is base.capnp: identical on every instance of the pool.
+func BaseConfig(b Base) string {
+	routes := append([]Route(nil), b.Routes...)
+	sort.Slice(routes, func(i, j int) bool { return routes[i].App < routes[j].App })
+	table := map[string]string{}
+	var routerBindings []string
+	for i, r := range routes {
+		binding := fmt.Sprintf("APP_%d", i)
+		table[r.App] = binding
+		target := r.App
+		if r.Assets {
+			target = r.App + "-assets"
+		}
+		routerBindings = append(routerBindings, fmt.Sprintf("(name = %s, service = %s)", str(binding), str(target)))
+	}
+	routerBindings = append(routerBindings, fmt.Sprintf("(name = \"ROUTES\", json = %s)", str(jsonText(table))))
+
+	tailBindings := []string{fmt.Sprintf("(name = \"URL\", text = %s)", str(b.Telemetry))}
+	tokens := b.Tokens
+	if tokens == nil {
+		tokens = map[string]string{}
+	}
+	tailBindings = append(tailBindings, fmt.Sprintf("(name = \"TOKENS\", json = %s)", str(jsonText(tokens))))
+	if b.Telemetry != "" {
+		tailBindings = append(tailBindings, `(name = "PLATFORM", service = "platform")`)
+	}
+
+	hosts := append([]string(nil), b.Hosts...)
+	sort.Strings(hosts)
+	egressBindings := []string{
+		fmt.Sprintf("(name = \"HOSTS\", json = %s)", str(jsonText(hosts))),
+		`(name = "PUBLIC", service = "public-internet")`,
+	}
+	if b.Edge != "" {
+		egressBindings = append(egressBindings, `(name = "EDGE", service = "edge")`)
+	}
+
+	var s strings.Builder
+	s.WriteString("# Written by the Homeflare platform; changes are overwritten.\n")
+	s.WriteString("using Workerd = import \"/workerd/workerd.capnp\";\n\n")
+	s.WriteString("const config :Workerd.Config = (\n  services = [\n")
+	w := func(f string, a ...any) { fmt.Fprintf(&s, f, a...) }
+	w("    (name = \"router\", worker = (\n")
+	w("      modules = [(name = \"router.js\", esModule = embed \"router.js\")],\n")
+	w("      compatibilityDate = \"2026-01-01\",\n")
+	w("      bindings = [%s])),\n", strings.Join(routerBindings, ", "))
+	w("    (name = \"tail\", worker = (\n")
+	w("      modules = [(name = \"tail.js\", esModule = embed \"tail.js\")],\n")
+	w("      compatibilityDate = \"2026-01-01\",\n")
+	w("      bindings = [%s])),\n", strings.Join(tailBindings, ", "))
+	w("    (name = \"egress\", worker = (\n")
+	w("      modules = [(name = \"egress.js\", esModule = embed \"egress.js\")],\n")
+	w("      compatibilityDate = \"2026-01-01\",\n")
+	w("      globalOutbound = \"public-internet\",\n")
+	w("      bindings = [%s])),\n", strings.Join(egressBindings, ", "))
+	w("    (name = \"public-internet\", network = (allow = [\"public\"], tlsOptions = (trustBrowserCas = true))),\n")
+	if b.Edge != "" {
+		w("    (name = \"edge\", external = (address = %s, http = ())),\n", str(b.Edge))
+	}
+	if b.Telemetry != "" {
+		w("    (name = \"platform\", external = (address = %s, http = ())),\n", str(hostPort(b.Telemetry)))
+	}
+	w("    (name = \"admin\", worker = (\n")
+	w("      modules = [(name = \"admin.js\", esModule = embed \"admin.js\")],\n")
+	w("      compatibilityDate = \"2026-01-01\",\n")
+	w("      bindings = [\n")
+	w("        (name = \"D1\", durableObjectNamespace = (serviceName = \"d1\", className = \"D1Database\")),\n")
+	w("        (name = \"R2\", service = \"r2-blobs\")])),\n")
+	w("    (name = \"d1\", worker = (\n")
+	w("      modules = [(name = \"d1.js\", bundled = \"/workerd/d1.js\")],\n")
+	w("      compatibilityDate = \"2026-01-01\",\n")
+	w("      durableObjectNamespaces = [(className = \"D1Database\", uniqueKey = \"hf-d1\", enableSql = true)],\n")
+	w("      durableObjectStorage = (localDisk = \"do-storage\"),\n")
+	w("      bindings = [(name = \"DATABASE\", durableObjectNamespace = \"D1Database\")])),\n")
+	w("    (name = \"kv\", worker = (\n")
+	w("      modules = [(name = \"kv.js\", bundled = \"/workerd/kv.js\")],\n")
+	w("      compatibilityDate = \"2026-01-01\",\n")
+	w("      durableObjectNamespaces = [(className = \"KVNamespace\", uniqueKey = \"hf-kv\", enableSql = true)],\n")
+	w("      durableObjectStorage = (localDisk = \"do-storage\"),\n")
+	w("      bindings = [\n")
+	w("        (name = \"SHARD\", durableObjectNamespace = \"KVNamespace\"),\n")
+	w("        (name = \"BLOBS\", service = \"kv-blobs\"),\n")
+	w("        (name = \"BLOB_CACHE\", service = \"kv-blob-cache\"),\n")
+	w("        (name = \"CLUSTERED\", json = \"true\")])),\n")
+	w("    (name = \"kv-blobs\", bucket = (path = \"kv\")),\n")
+	w("    (name = \"kv-blob-cache\", disk = (path = \"/data/kv-cache\", writable = true)),\n")
+	w("    (name = \"r2\", worker = (\n")
+	w("      modules = [(name = \"r2.js\", bundled = \"/workerd/r2.js\")],\n")
+	w("      compatibilityDate = \"2026-01-01\",\n")
+	w("      bindings = [(name = \"BLOBS\", service = \"r2-blobs\")])),\n")
+	w("    (name = \"r2-blobs\", bucket = (path = \"r2\")),\n")
+	w("    (name = \"do-storage\", disk = (path = \"/data/do\", writable = true)),\n")
+	s.WriteString("  ],\n")
+	w("  sockets = [\n")
+	w("    (name = \"http\", address = \"*:%d\", http = (), service = \"router\"),\n", HTTPPort)
+	w("    (name = \"admin\", address = \"*:%d\", http = (), service = \"admin\"),\n", AdminPort)
+	w("  ],\n")
+	w("  cluster = (bucket = %s, address = \"0.0.0.0:%d\"),\n", str(b.Bucket), ClusterPort)
+	s.WriteString(");\n")
+	return s.String()
+}
+
+// hostPort is the host:port of an http:// URL.
+func hostPort(u string) string {
+	u = strings.TrimPrefix(strings.TrimPrefix(u, "http://"), "https://")
+	if i := strings.IndexByte(u, '/'); i >= 0 {
+		u = u[:i]
+	}
+	if !strings.Contains(u, ":") {
+		u += ":80"
+	}
+	return u
+}
+
+// Module is one module of an app's Worker, a file beside its .capnp.
+type Module struct {
+	Name string // as imported, e.g. index.js
+	File string // relative to the .capnp
+	Kind string // esModule, wasm, text, data, json
+}
+
+// App is what an app's deployment needs.
+type App struct {
+	Name               string
+	Modules            []Module // the first is the main module
+	CompatibilityDate  string
+	CompatibilityFlags []string
+	// Vars are text (strings) or JSON (anything else); secrets are text.
+	Vars    map[string]any
+	Secrets map[string]string
+	D1      []Binding // Binding.ID: the database id
+	KV      []Binding // the namespace id
+	R2      []Binding // the bucket name
+	DOs     []DOBinding
+	Classes []DOClass // the Durable Object classes the app exports
+	// Assets is the directory the instances see (/pool/...), and AssetsConfig
+	// Wrangler's assets settings; AssetsBinding is the Worker's binding to them.
+	Assets        string
+	AssetsConfig  map[string]any
+	AssetsBinding string
+}
+
+type Binding struct{ Name, ID string }
+
+// DOBinding binds a class of this app, or (Script) of another app of the pool.
+type DOBinding struct{ Name, Class, Script string }
+
+// DOClass is a class with its storage key: the name its objects are kept
+// under, which a rename keeps.
+type DOClass struct {
+	Name, Key string
+	SQL       bool
+}
+
+// UniqueKey is a class's namespace key in the pool: one per app and class.
+func UniqueKey(app, key string) string { return app + "-" + key }
+
+// AppConfig is <app>.capnp, holding the constant `app`.
+func AppConfig(a App) (string, error) {
+	if len(a.Modules) == 0 {
+		return "", fmt.Errorf("no modules")
+	}
+	var bindings []string
+	add := func(f string, args ...any) { bindings = append(bindings, fmt.Sprintf(f, args...)) }
+	for _, k := range sortedKeys(a.Vars) {
+		switch v := a.Vars[k].(type) {
+		case string:
+			add("(name = %s, text = %s)", str(k), str(v))
+		default:
+			add("(name = %s, json = %s)", str(k), str(jsonText(v)))
+		}
+	}
+	for _, k := range sortedKeys(a.Secrets) {
+		add("(name = %s, text = %s)", str(k), str(a.Secrets[k]))
+	}
+	for _, d := range a.D1 {
+		add(`(name = %s, wrapped = (moduleName = "cloudflare-internal:d1-api", innerBindings = [(name = "fetcher", service = (name = "d1", props = (json = %s)))]))`,
+			str(d.Name), str(jsonText(map[string]string{"database": d.ID})))
+	}
+	for _, k := range a.KV {
+		add(`(name = %s, kvNamespace = (name = "kv", props = (json = %s)))`, str(k.Name), str(jsonText(map[string]string{"namespace": k.ID})))
+	}
+	for _, r := range a.R2 {
+		add(`(name = %s, r2Bucket = (name = "r2", props = (json = %s)))`, str(r.Name), str(jsonText(map[string]string{"bucket": r.ID})))
+	}
+	for _, d := range a.DOs {
+		if d.Script == "" || d.Script == a.Name {
+			add("(name = %s, durableObjectNamespace = %s)", str(d.Name), str(d.Class))
+		} else {
+			add("(name = %s, durableObjectNamespace = (serviceName = %s, className = %s))", str(d.Name), str(d.Script), str(d.Class))
+		}
+	}
+	if a.Assets != "" && a.AssetsBinding != "" {
+		add(`(name = %s, service = (name = %s, entrypoint = "AssetWorker"))`, str(a.AssetsBinding), str(a.Name+"-assets"))
+	}
+
+	var s strings.Builder
+	w := func(f string, args ...any) { fmt.Fprintf(&s, f, args...) }
+	s.WriteString("# Written by the Homeflare platform.\n")
+	s.WriteString("using Workerd = import \"/workerd/workerd.capnp\";\n\n")
+	s.WriteString("const app :Workerd.Config = (services = [\n")
+	w("  (name = %s, worker = (\n", str(a.Name))
+	var mods []string
+	for _, m := range a.Modules {
+		kind := m.Kind
+		if kind == "" {
+			kind = "esModule"
+		}
+		mods = append(mods, fmt.Sprintf("(name = %s, %s = embed %s)", str(m.Name), kind, str(m.File)))
+	}
+	w("    modules = [%s],\n", strings.Join(mods, ", "))
+	w("    compatibilityDate = %s,\n", str(a.CompatibilityDate))
+	if len(a.CompatibilityFlags) > 0 {
+		var flags []string
+		for _, f := range a.CompatibilityFlags {
+			flags = append(flags, str(f))
+		}
+		w("    compatibilityFlags = [%s],\n", strings.Join(flags, ", "))
+	}
+	w("    bindings = [\n      %s],\n", strings.Join(bindings, ",\n      "))
+	if len(a.Classes) > 0 {
+		var ns []string
+		for _, c := range a.Classes {
+			ns = append(ns, fmt.Sprintf("(className = %s, uniqueKey = %s, enableSql = %t)", str(c.Name), str(UniqueKey(a.Name, c.Key)), c.SQL))
+		}
+		w("    durableObjectNamespaces = [%s],\n", strings.Join(ns, ", "))
+		w("    durableObjectStorage = (localDisk = \"do-storage\"),\n")
+	}
+	w("    globalOutbound = \"egress\",\n")
+	// The tail Worker learns which app an event is from its props.
+	w("    tails = [(name = \"tail\", props = (json = %s))])),\n", str(jsonText(map[string]string{"app": a.Name})))
+	if a.Assets != "" {
+		cfg := a.AssetsConfig
+		if cfg == nil {
+			cfg = map[string]any{}
+		}
+		w("  (name = %s, assets = (path = %s, config = %s, userWorker = %s)),\n",
+			str(a.Name+"-assets"), str(a.Assets), str(jsonText(cfg)), str(a.Name))
+	}
+	s.WriteString("]);\n")
+	return s.String(), nil
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

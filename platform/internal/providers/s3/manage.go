@@ -1,8 +1,10 @@
 package s3
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -81,6 +83,39 @@ func (c *Client) Put(ctx context.Context, bucket, key string, body io.Reader, si
 		return failure("put "+key, res)
 	}
 	return nil
+}
+
+// ErrPrecondition is a conditional write that lost: the object changed.
+var ErrPrecondition = errors.New("the object changed since it was read")
+
+// PutIf replaces an object only if its ETag is still etag (If-Match), or,
+// with an empty etag, creates it only if it's absent (If-None-Match: *).
+func (c *Client) PutIf(ctx context.Context, bucket, key string, body []byte, etag string) error {
+	u := strings.TrimSuffix(c.url(bucket), "/") + "/" + escapeKey(key)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.ContentLength = int64(len(body))
+	req.Header.Set("Content-Type", "application/json")
+	if etag != "" {
+		req.Header.Set("If-Match", etag)
+	} else {
+		req.Header.Set("If-None-Match", "*")
+	}
+	c.signPayload(req, "UNSIGNED-PAYLOAD")
+	res, err := c.client(time.Minute).Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusPreconditionFailed, http.StatusConflict:
+		return ErrPrecondition
+	}
+	return failure("put "+key, res)
 }
 
 // Delete removes an object (deleting a missing one succeeds).

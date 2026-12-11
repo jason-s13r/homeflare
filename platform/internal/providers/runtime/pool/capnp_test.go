@@ -1,0 +1,167 @@
+package pool
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestStrEscapes(t *testing.T) {
+	got := str("a\"b\\c\nd\x01é")
+	want := `"a\"b\\c\nd\x01é"`
+	if got != want {
+		t.Fatalf("str: got %s want %s", got, want)
+	}
+}
+
+func TestBaseConfigRoutesAndCluster(t *testing.T) {
+	b := BaseConfig(Base{
+		Bucket: "s3://homeflare-pool-default",
+		Routes: []Route{{App: "zeta"}, {App: "alpha", Assets: true}},
+		Telemetry: "http://homeflare:8787/otlp/tail",
+		Tokens:    map[string]string{"alpha": "t1"},
+		Hosts:     []string{"b.example.com", "a.example.com"},
+	})
+	for _, want := range []string{
+		`(name = "APP_0", service = "alpha-assets")`,
+		`(name = "APP_1", service = "zeta")`,
+		`"{\"alpha\":\"APP_0\",\"zeta\":\"APP_1\"}"`,
+		`cluster = (bucket = "s3://homeflare-pool-default", address = "0.0.0.0:7000")`,
+		`(name = "platform", external = (address = "homeflare:8787", http = ()))`,
+		`uniqueKey = "hf-d1"`,
+		`"[\"a.example.com\",\"b.example.com\"]"`,
+	} {
+		if !strings.Contains(b, want) {
+			t.Errorf("base config lacks %s\n%s", want, b)
+		}
+	}
+}
+
+func TestAppConfigBindings(t *testing.T) {
+	c, err := AppConfig(App{
+		Name:              "tessera",
+		Modules:           []Module{{Name: "index.js", File: "index.js", Kind: "esModule"}},
+		CompatibilityDate: "2026-10-01",
+		Vars:              map[string]any{"KEEP_DAYS": "30", "LIMITS": map[string]any{"n": 1}},
+		Secrets:           map[string]string{"TOKEN": "s3cr\"t"},
+		D1:                []Binding{{Name: "DB", ID: "d35f"}},
+		R2:                []Binding{{Name: "ARCHIVE", ID: "tessera-archive"}},
+		DOs:               []DOBinding{{Name: "GAMES", Class: "GameRoom"}, {Name: "OTHER", Class: "Room", Script: "palm"}},
+		Classes:           []DOClass{{Name: "GameRoom", Key: "GameRoom", SQL: true}},
+		Assets:            "/pool/apps/tessera/v1/assets",
+		AssetsBinding:     "ASSETS",
+		AssetsConfig:      map[string]any{"not_found_handling": "single-page-application"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`(name = "KEEP_DAYS", text = "30")`,
+		`(name = "LIMITS", json = "{\"n\":1}")`,
+		`(name = "TOKEN", text = "s3cr\"t")`,
+		`service = (name = "d1", props = (json = "{\"database\":\"d35f\"}"))`,
+		`r2Bucket = (name = "r2", props = (json = "{\"bucket\":\"tessera-archive\"}"))`,
+		`(name = "GAMES", durableObjectNamespace = "GameRoom")`,
+		`(name = "OTHER", durableObjectNamespace = (serviceName = "palm", className = "Room"))`,
+		`(className = "GameRoom", uniqueKey = "tessera-GameRoom", enableSql = true)`,
+		`(name = "ASSETS", service = (name = "tessera-assets", entrypoint = "AssetWorker"))`,
+		`(name = "tessera-assets", assets = (path = "/pool/apps/tessera/v1/assets"`,
+		`globalOutbound = "egress"`,
+		`tails = [(name = "tail", props = (json = "{\"app\":\"tessera\"}"))]`,
+	} {
+		if !strings.Contains(c, want) {
+			t.Errorf("app config lacks %s\n%s", want, c)
+		}
+	}
+}
+
+func TestDOClassesFollowRenames(t *testing.T) {
+	got, err := doClasses(map[string]any{"migrations": []any{
+		map[string]any{"tag": "v1", "new_sqlite_classes": []any{"Room", "Old"}},
+		map[string]any{"tag": "v2", "renamed_classes": []any{map[string]any{"from": "Room", "to": "Chamber"}}},
+		map[string]any{"tag": "v3", "deleted_classes": []any{"Old"}, "new_classes": []any{"Kv"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []DOClass{{Name: "Chamber", Key: "Room", SQL: true}, {Name: "Kv", Key: "Kv", SQL: false}}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %+v want %+v", got, want)
+		}
+	}
+}
+
+// TestWriteExample writes an example pool to $POOL_EXAMPLE_DIR, to run with
+// real workerd by hand.
+func TestWriteExample(t *testing.T) {
+	dir := os.Getenv("POOL_EXAMPLE_DIR")
+	if dir == "" {
+		t.Skip("POOL_EXAMPLE_DIR not set")
+	}
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.MkdirAll(dir, 0o755))
+	for name, body := range map[string]string{
+		"base.capnp": BaseConfig(Base{Bucket: "s3://hf-pool-proto", Routes: []Route{{App: "alpha", Assets: true}, {App: "beta"}},
+			Telemetry: os.Getenv("POOL_EXAMPLE_TELEMETRY"), Tokens: map[string]string{"alpha": "tok-a", "beta": "tok-b"}}),
+		"router.js": routerJS, "tail.js": tailJS, "egress.js": egressJS, "admin.js": adminJS,
+	} {
+		must(os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644))
+	}
+	for _, app := range []string{"alpha", "beta"} {
+		ad := filepath.Join(dir, "apps", app, "v1")
+		must(os.MkdirAll(filepath.Join(ad, "assets"), 0o755))
+		must(os.WriteFile(filepath.Join(ad, "index.js"), []byte(exampleWorker), 0o644))
+		must(os.WriteFile(filepath.Join(ad, "assets", "hello.txt"), []byte("static "+app+"\n"), 0o644))
+		a := App{
+			Name: app, Modules: []Module{{Name: "index.js", File: "index.js", Kind: "esModule"}},
+			CompatibilityDate: "2026-01-01", Vars: map[string]any{"APP": app},
+			D1: []Binding{{Name: "DB", ID: "shared-db"}}, KV: []Binding{{Name: "KV", ID: "shared-kv"}},
+			R2:  []Binding{{Name: "FILES", ID: "shared-files"}},
+			DOs: []DOBinding{{Name: "COUNTER", Class: "Counter"}}, Classes: []DOClass{{Name: "Counter", Key: "Counter", SQL: true}},
+		}
+		if app == "alpha" {
+			a.Assets, a.AssetsBinding = "/pool/apps/alpha/v1/assets", "ASSETS"
+		}
+		c, err := AppConfig(a)
+		must(err)
+		must(os.WriteFile(filepath.Join(ad, "app.capnp"), []byte(c), 0o644))
+	}
+}
+
+const exampleWorker = `import { DurableObject } from "cloudflare:workers";
+export class Counter extends DurableObject {
+  async fetch() {
+    const n = ((await this.ctx.storage.get("n")) ?? 0) + 1;
+    await this.ctx.storage.put("n", n);
+    return new Response(String(n));
+  }
+}
+export default {
+  async fetch(req, env) {
+    const u = new URL(req.url), op = u.pathname.split("/")[1], q = (k) => u.searchParams.get(k);
+    switch (op) {
+      case "counter": return env.COUNTER.get(env.COUNTER.idFromName("c")).fetch(req);
+      case "d1init": await env.DB.exec("CREATE TABLE IF NOT EXISTS t (v TEXT, by TEXT)"); return new Response("ok");
+      case "d1add": await env.DB.prepare("INSERT INTO t VALUES (?, ?)").bind(q("v"), env.APP).run(); return new Response("ok");
+      case "d1list": return Response.json((await env.DB.prepare("SELECT * FROM t").all()).results);
+      case "kvput": await env.KV.put(q("k"), q("v")); return new Response("ok");
+      case "kvget": return new Response(String(await env.KV.get(q("k"))));
+      case "r2put": await env.FILES.put(q("k"), q("v")); return new Response("ok");
+      case "r2get": { const o = await env.FILES.get(q("k")); return new Response(o ? await o.text() : "null"); }
+      case "log": console.log("hello from", env.APP); return new Response("logged");
+      case "throw": throw new Error("boom from " + env.APP);
+      case "fetch": { try { const r = await fetch(q("url")); return new Response("status " + r.status); } catch (e) { return new Response("blocked: " + e.message); } }
+    }
+    return new Response("app " + env.APP);
+  },
+};
+`

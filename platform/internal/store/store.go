@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +47,64 @@ type State struct {
 	// AppMetrics are the Prometheus endpoints scraped for processes, by
 	// process key (container:<name>, unit:<name>).
 	AppMetrics map[string]string `json:"app_metrics,omitempty"`
+	// Pools are groups of Workers that share a runtime, its storage (D1, KV,
+	// R2) and its isolation: what the Cloudflare API calls an account.
+	Pools []Pool `json:"pools,omitempty"`
+}
+
+// Pool is a group of Workers on one runtime: on workerd, one cluster (its
+// own bucket, cluster key, network and instances) serving every Worker in
+// it. The Cloudflare API names it as an account (ID is its account_id).
+type Pool struct {
+	ID        string    `json:"id"`   // 32 hex characters, as a Cloudflare account id
+	Name      string    `json:"name"` // DNS-label: the bucket, network and units are named after it
+	Runtime   string    `json:"runtime"`
+	Instances int       `json:"instances,omitempty"` // workerd instances; 0 means 1
+	CreatedOn time.Time `json:"created_on"`
+	// Bucket is the pool's own bucket; AccessKey is a key limited to it
+	// (its secret is in the platform's data directory, not here).
+	Bucket    string `json:"bucket,omitempty"`
+	AccessKey string `json:"access_key,omitempty"`
+	// Limits are the pool's caps per instance (container cgroups).
+	MemoryMB  int `json:"memory_mb,omitempty"`
+	CPUWeight int `json:"cpu_weight,omitempty"`
+	// Generation is bumped by every change the instances must restart for
+	// (a deploy, a new route); Served is the one they last restarted on.
+	Generation int `json:"generation,omitempty"`
+	Served     int `json:"served,omitempty"`
+}
+
+// InstanceCount is how many workerd instances the pool runs.
+func (p Pool) InstanceCount() int {
+	if p.Instances < 1 {
+		return 1
+	}
+	return p.Instances
+}
+
+// PoolRuntime is the runtime name of apps in a pool.
+const PoolRuntime = "pool"
+
+// FindPool finds a pool by name or id.
+func (st *State) FindPool(nameOrID string) *Pool {
+	for i := range st.Pools {
+		if st.Pools[i].Name == nameOrID || st.Pools[i].ID == nameOrID {
+			return &st.Pools[i]
+		}
+	}
+	return nil
+}
+
+// PoolApps are the apps in the pool, in name order.
+func (st *State) PoolApps(pool string) []App {
+	var out []App
+	for _, a := range st.Apps {
+		if a.Pool == pool && !a.Archived {
+			out = append(out, a)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }
 
 // DNSSettings configure the CoreDNS resolver Homeflare runs for the LAN and
@@ -305,9 +364,12 @@ type App struct {
 	// Archived Workers have no runtime unit and their domains are offline;
 	// their fleet data, deployments and settings stay for Unarchive.
 	Archived bool `json:"archived,omitempty"`
-	// Runtime runs the Worker: "" or "celld" (the default), or "workerd".
-	// Each keeps its own data, so switching starts with empty storage.
+	// Runtime runs the Worker: "" or "celld" (the default), "workerd", or
+	// "pool" (a workerd pool, Pool). Each keeps its own data, so switching
+	// starts with empty storage.
 	Runtime string `json:"runtime,omitempty"`
+	// Pool is the pool the app runs in when Runtime is "pool".
+	Pool string `json:"pool,omitempty"`
 }
 
 // RuntimeName is the app's runtime, "celld" when unset.
@@ -345,6 +407,9 @@ type D1Database struct {
 	// Holder is the holding Worker that keeps the data while no Worker
 	// binds the database (queries and migrations before the first deploy).
 	Holder string `json:"holder,omitempty"`
+	// Pool is the pool that holds it, when it lives in a workerd pool;
+	// any app of the pool can bind it.
+	Pool string `json:"pool,omitempty"`
 }
 
 // R2Bucket is an R2 bucket name. On celld its objects live in the fleet of
@@ -353,6 +418,9 @@ type R2Bucket struct {
 	Name      string    `json:"name"`
 	App       string    `json:"app,omitempty"`
 	CreatedOn time.Time `json:"created_on"`
+	// Pool is the pool that holds it, when it lives in a workerd pool;
+	// any app of the pool can bind it.
+	Pool string `json:"pool,omitempty"`
 }
 
 // KVNamespace is a KV namespace. On celld it's a cell in the fleet of the app
@@ -362,6 +430,9 @@ type KVNamespace struct {
 	Title     string    `json:"title"`
 	App       string    `json:"app,omitempty"`
 	CreatedOn time.Time `json:"created_on"`
+	// Pool is the pool that holds it, when it lives in a workerd pool;
+	// any app of the pool can bind it.
+	Pool string `json:"pool,omitempty"`
 }
 
 // Queue is a Cloudflare Queues queue. On celld it's a cell in the fleet of

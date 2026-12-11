@@ -1,0 +1,937 @@
+// Package pool is the workerd pool runtime: Workers grouped into pools, each
+// pool one workerd cluster with its own bucket, cluster key, network and
+// instances, serving every Worker of the pool. The pool's D1 databases, KV
+// namespaces and R2 buckets are workerd's own bundled Workers in the pool's
+// base config, so any Worker of the pool can bind any of them. Everything
+// durable is in the pool's bucket; an instance's volume is a cache.
+//
+// Stock workerd: Homeflare writes configs, publishes each app as a cluster
+// deployment (`workerd deploy`), and restarts the instances one at a time,
+// since an instance reads the catalog only when it starts.
+package pool
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/celld"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/s3"
+	"github.com/jason-s13r/homeflare/platform/internal/store"
+	"github.com/jason-s13r/homeflare/platform/internal/wrangler"
+)
+
+// Info is what the provider needs to know about a pool from the store.
+type Info struct {
+	Pool store.Pool
+	Apps []string // its running apps
+}
+
+// Runtime deploys apps to workerd pools.
+type Runtime struct {
+	// Root holds each pool's directory (<Root>/<pool>), which its instances
+	// mount at /pool, and the pools' keys (<Root>/.keys).
+	Root string
+	// Volume is the platform's data volume and Subdir Root's path in it.
+	Volume, Subdir string
+	Image          string // the runtime image, with workerd
+	Workerd        string // workerd, for `workerd deploy`
+	Esbuild        string
+	Units          Units
+	// S3 is the platform's own client (root keys): it creates the pools'
+	// buckets and keys. Endpoint is how instances reach the store.
+	S3       *s3.Client
+	Endpoint string
+	// PoolOf names the app's pool; Lookup describes a pool.
+	PoolOf func(app string) string
+	Lookup func(pool string) (Info, bool)
+	// Telemetry is the URL the tail Worker posts events to, and Token each
+	// app's token. Hosts are Homeflare's own hostnames, for the egress.
+	Telemetry string
+	Token     func(app string) string
+	Hosts     func() []string
+	HTTP      *http.Client
+	Now       func() time.Time
+
+	mu    sync.Mutex
+	dirty map[string]bool // pools whose instances must restart
+}
+
+var (
+	_ runtime.Runtime   = (*Runtime)(nil)
+	_ runtime.Lifecycle = (*Runtime)(nil)
+	_ runtime.D1Files   = (*Runtime)(nil)
+)
+
+// ErrUnsupported is returned for config a pool can't run yet.
+var ErrUnsupported = errors.New("not supported in a workerd pool yet")
+
+func (r *Runtime) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
+}
+
+func (r *Runtime) client() *http.Client {
+	if r.HTTP != nil {
+		return r.HTTP
+	}
+	return &http.Client{Timeout: 60 * time.Second}
+}
+
+func (r *Runtime) poolDir(pool string) string { return filepath.Join(r.Root, pool) }
+
+// Bucket is the pool's bucket name.
+func Bucket(pool string) string { return "homeflare-pool-" + pool }
+
+// keys are a pool's secrets, kept outside the directory its instances mount.
+type keys struct {
+	Cluster   string `json:"cluster"`
+	AccessKey string `json:"access_key,omitempty"`
+	SecretKey string `json:"secret_key,omitempty"`
+}
+
+func (r *Runtime) keyFile(pool string) string { return filepath.Join(r.Root, ".keys", pool+".json") }
+
+// keys reads the pool's keys, making any that are missing: a cluster key,
+// and a bucket key limited to the pool's bucket (when the store can make
+// one; else the instances use the platform's own).
+func (r *Runtime) keys(ctx context.Context, pool string) (keys, error) {
+	var k keys
+	b, err := os.ReadFile(r.keyFile(pool))
+	if err == nil {
+		if err := json.Unmarshal(b, &k); err != nil {
+			return k, fmt.Errorf("%s: %w", r.keyFile(pool), err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return k, err
+	}
+	changed := false
+	if k.Cluster == "" {
+		buf := make([]byte, 32)
+		if _, err := rand.Read(buf); err != nil {
+			return k, err
+		}
+		k.Cluster, changed = hex.EncodeToString(buf), true
+	}
+	if k.AccessKey == "" && r.S3 != nil {
+		key, secret, err := r.S3.CreateAccessKey(ctx, s3.NewKey{
+			Name:        "homeflare-pool-" + pool,
+			Description: "Homeflare workerd pool " + pool + ": its bucket only",
+			Buckets:     []string{Bucket(pool)},
+		})
+		switch {
+		case err == nil:
+			k.AccessKey, k.SecretKey, changed = key.AccessKey, secret, true
+		case errors.Is(err, s3.ErrNoAdmin):
+			// Not RustFS: the instances use the platform's keys.
+		default:
+			return k, fmt.Errorf("create the pool's bucket key: %w", err)
+		}
+	}
+	if changed {
+		if err := os.MkdirAll(filepath.Dir(r.keyFile(pool)), 0o700); err != nil {
+			return k, err
+		}
+		b, _ := json.Marshal(k)
+		if err := os.WriteFile(r.keyFile(pool), b, 0o600); err != nil {
+			return k, err
+		}
+	}
+	return k, nil
+}
+
+func (r *Runtime) markDirty(pool string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.dirty == nil {
+		r.dirty = map[string]bool{}
+	}
+	r.dirty[pool] = true
+}
+
+func (r *Runtime) takeDirty(pool string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.dirty[pool]
+	delete(r.dirty, pool)
+	return d
+}
+
+func (r *Runtime) pool(app string) (Info, error) {
+	name := ""
+	if r.PoolOf != nil {
+		name = r.PoolOf(app)
+	}
+	if name == "" {
+		return Info{}, fmt.Errorf("%s isn't in a pool", app)
+	}
+	info, ok := r.Lookup(name)
+	if !ok {
+		return Info{}, fmt.Errorf("pool %s doesn't exist", name)
+	}
+	return info, nil
+}
+
+// unsupported are config keys a pool can't run yet, and why.
+var unsupported = map[string]string{
+	"services":              "Service bindings",
+	"queues":                "Queues",
+	"workflows":             "Workflows",
+	"triggers":              "Cron Triggers",
+	"worker_loaders":        "Worker Loaders",
+	"containers":            "Containers",
+	"send_email":            "Email Sending",
+	"media":                 "Media Transformations",
+	"ratelimits":            "Rate limiting",
+	"secrets_store_secrets": "Secrets Store",
+	"define":                "define",
+	"rules":                 "module rules",
+}
+
+// Deploy bundles the app, writes its deployment and publishes it to the
+// pool's bucket. The instances serve it once they restart (Ensure).
+func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtime.DeployResult, error) {
+	info, err := r.pool(req.App)
+	if err != nil {
+		return runtime.DeployResult{}, err
+	}
+	pool := info.Pool.Name
+	cfg, err := wrangler.Load(req.ProjectDir)
+	if err != nil {
+		return runtime.DeployResult{}, err
+	}
+	if cfg, err = cfg.ForEnv(req.Env); err != nil {
+		return runtime.DeployResult{}, err
+	}
+	conv, err := celld.Convert(cfg, celld.Options{
+		Name: req.App, Secrets: req.Secrets, Crons: req.Crons,
+		VersionID: req.VersionID, VersionTag: req.VersionTag, VersionTime: req.VersionTime,
+		Vars: req.Vars, QueueConsumers: req.QueueConsumers, JSONVars: true,
+	})
+	if err != nil {
+		return runtime.DeployResult{}, err
+	}
+	var bad []string
+	for k := range conv.Config {
+		if what, ok := unsupported[k]; ok {
+			if k == "triggers" && isEmptyTriggers(conv.Config[k]) {
+				continue
+			}
+			bad = append(bad, fmt.Sprintf("%q (%s)", k, what))
+		}
+	}
+	if len(req.Containers) > 0 {
+		bad = append(bad, "container applications")
+	}
+	if len(bad) > 0 {
+		sort.Strings(bad)
+		return runtime.DeployResult{}, fmt.Errorf("%w: %s", ErrUnsupported, strings.Join(bad, ", "))
+	}
+
+	version := sanitize(req.VersionID)
+	if version == "" {
+		version = r.now().UTC().Format("20060102T150405")
+	}
+	appDir := filepath.Join(r.poolDir(pool), "apps", req.App)
+	dir := filepath.Join(appDir, version)
+	_ = os.RemoveAll(dir)
+	main, _ := conv.Config["main"].(string)
+	noBundle, _ := conv.Config["no_bundle"].(bool)
+	if main == "" {
+		return runtime.DeployResult{}, fmt.Errorf("%w: a Worker without main (assets only)", ErrUnsupported)
+	}
+	mods, err := Bundle(r.Esbuild, req.ProjectDir, main, noBundle, dir)
+	if err != nil {
+		return runtime.DeployResult{}, err
+	}
+	app, err := appFromConfig(req.App, conv.Config)
+	if err != nil {
+		return runtime.DeployResult{}, err
+	}
+	app.Modules = mods
+	if a, ok := conv.Config["assets"].(map[string]any); ok {
+		src, _ := a["directory"].(string)
+		if src != "" {
+			if err := copyDir(filepath.Join(req.ProjectDir, src), filepath.Join(dir, "assets")); err != nil {
+				return runtime.DeployResult{}, fmt.Errorf("assets: %w", err)
+			}
+			app.Assets = "/pool/apps/" + req.App + "/" + version + "/assets"
+			app.AssetsBinding, _ = a["binding"].(string)
+			app.AssetsConfig = assetsConfig(a)
+		}
+	}
+	text, err := AppConfig(app)
+	if err != nil {
+		return runtime.DeployResult{}, err
+	}
+	capnp := filepath.Join(dir, "app.capnp")
+	if err := os.WriteFile(capnp, []byte(text), 0o600); err != nil {
+		return runtime.DeployResult{}, err
+	}
+	if _, err := r.infra(ctx, pool); err != nil {
+		return runtime.DeployResult{}, err
+	}
+	if err := r.publish(ctx, pool, req.App, capnp); err != nil {
+		return runtime.DeployResult{}, err
+	}
+	// current -> this version; keep the one before for instances still on it.
+	cur := filepath.Join(appDir, "current")
+	prev, _ := os.Readlink(cur)
+	tmp := cur + ".new"
+	_ = os.Remove(tmp)
+	if err := os.Symlink(version, tmp); err != nil {
+		return runtime.DeployResult{}, err
+	}
+	if err := os.Rename(tmp, cur); err != nil {
+		return runtime.DeployResult{}, err
+	}
+	prune(appDir, version, prev)
+	r.markDirty(pool)
+	return runtime.DeployResult{RuntimeVersion: version, Routes: conv.Routes, Warnings: conv.Warnings}, nil
+}
+
+func isEmptyTriggers(v any) bool {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	crons, _ := m["crons"].([]any)
+	return len(crons) == 0 && len(m) <= 1
+}
+
+// sanitize keeps a version id usable as a directory name.
+func sanitize(s string) string {
+	var b strings.Builder
+	for _, c := range s {
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' {
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
+
+// prune removes the app's versions other than keep.
+func prune(appDir string, keep ...string) {
+	entries, err := os.ReadDir(appDir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() || e.Name() == "current" {
+			continue
+		}
+		if !contains(keep, e.Name()) {
+			_ = os.RemoveAll(filepath.Join(appDir, e.Name()))
+		}
+	}
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s && s != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// assetsConfig is the assets service's config from Wrangler's assets.
+func assetsConfig(a map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, k := range []string{"html_handling", "not_found_handling", "run_worker_first"} {
+		if v, ok := a[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func copyDir(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		in, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(out, in); err != nil {
+			out.Close()
+			return err
+		}
+		return out.Close()
+	})
+}
+
+// appFromConfig reads the bindings and classes of a converted config.
+func appFromConfig(name string, c map[string]any) (App, error) {
+	a := App{Name: name, Vars: map[string]any{}}
+	a.CompatibilityDate, _ = c["compatibility_date"].(string)
+	if a.CompatibilityDate == "" {
+		a.CompatibilityDate = "2026-01-01"
+	}
+	for _, f := range list(c["compatibility_flags"]) {
+		if s, ok := f.(string); ok {
+			a.CompatibilityFlags = append(a.CompatibilityFlags, s)
+		}
+	}
+	if vars, ok := c["vars"].(map[string]any); ok {
+		for k, v := range vars {
+			a.Vars[k] = v
+		}
+	}
+	for _, d := range list(c["d1_databases"]) {
+		m, _ := d.(map[string]any)
+		id := firstString(m, "database_id", "database_name", "binding")
+		a.D1 = append(a.D1, Binding{Name: str0(m["binding"]), ID: id})
+	}
+	for _, k := range list(c["kv_namespaces"]) {
+		m, _ := k.(map[string]any)
+		a.KV = append(a.KV, Binding{Name: str0(m["binding"]), ID: firstString(m, "id", "binding")})
+	}
+	for _, b := range list(c["r2_buckets"]) {
+		m, _ := b.(map[string]any)
+		a.R2 = append(a.R2, Binding{Name: str0(m["binding"]), ID: firstString(m, "bucket_name", "binding")})
+	}
+	if do, ok := c["durable_objects"].(map[string]any); ok {
+		for _, b := range list(do["bindings"]) {
+			m, _ := b.(map[string]any)
+			a.DOs = append(a.DOs, DOBinding{Name: str0(m["name"]), Class: str0(m["class_name"]), Script: str0(m["script_name"])})
+		}
+	}
+	classes, err := doClasses(c)
+	if err != nil {
+		return a, err
+	}
+	a.Classes = classes
+	for _, x := range a.D1 {
+		if x.Name == "" {
+			return a, fmt.Errorf("d1_databases: a binding has no name")
+		}
+	}
+	return a, nil
+}
+
+// doClasses are the classes the migrations leave, each with its storage
+// key: its first name, which a rename keeps.
+func doClasses(c map[string]any) ([]DOClass, error) {
+	type cls struct {
+		key string
+		sql bool
+	}
+	live := map[string]cls{}
+	var order []string
+	for _, mig := range list(c["migrations"]) {
+		m, _ := mig.(map[string]any)
+		for _, k := range []string{"new_sqlite_classes", "new_classes"} {
+			for _, n := range list(m[k]) {
+				s := str0(n)
+				if _, ok := live[s]; !ok {
+					order = append(order, s)
+				}
+				live[s] = cls{key: s, sql: k == "new_sqlite_classes"}
+			}
+		}
+		for _, rn := range list(m["renamed_classes"]) {
+			rm, _ := rn.(map[string]any)
+			from, to := str0(rm["from"]), str0(rm["to"])
+			if old, ok := live[from]; ok {
+				delete(live, from)
+				live[to] = old
+				order = append(order, to)
+			}
+		}
+		for _, n := range list(m["deleted_classes"]) {
+			delete(live, str0(n))
+		}
+		if len(list(m["transferred_classes"])) > 0 {
+			return nil, fmt.Errorf("%w: transferred_classes", ErrUnsupported)
+		}
+	}
+	// Classes bound without a migration (as wrangler dev allows) are SQLite.
+	if do, ok := c["durable_objects"].(map[string]any); ok {
+		for _, b := range list(do["bindings"]) {
+			m, _ := b.(map[string]any)
+			if s := str0(m["script_name"]); s != "" {
+				continue
+			}
+			n := str0(m["class_name"])
+			if _, ok := live[n]; !ok && n != "" {
+				live[n] = cls{key: n, sql: true}
+				order = append(order, n)
+			}
+		}
+	}
+	var out []DOClass
+	seen := map[string]bool{}
+	for _, n := range order {
+		v, ok := live[n]
+		if !ok || seen[n] {
+			continue
+		}
+		seen[n] = true
+		out = append(out, DOClass{Name: n, Key: v.key, SQL: v.sql})
+	}
+	return out, nil
+}
+
+func list(v any) []any {
+	l, _ := v.([]any)
+	return l
+}
+
+func str0(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+func firstString(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if s, ok := m[k].(string); ok && s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+// s3Env is the environment `workerd deploy` and the instances reach the
+// pool's bucket with.
+func (r *Runtime) s3Env(k keys) map[string]string {
+	env := map[string]string{"AWS_ENDPOINT_URL": r.Endpoint}
+	if r.S3 != nil {
+		env["AWS_REGION"] = r.S3.Region
+		env["AWS_ACCESS_KEY_ID"], env["AWS_SECRET_ACCESS_KEY"] = r.S3.AccessKey, r.S3.SecretKey
+	}
+	if k.AccessKey != "" {
+		env["AWS_ACCESS_KEY_ID"], env["AWS_SECRET_ACCESS_KEY"] = k.AccessKey, k.SecretKey
+	}
+	return env
+}
+
+// publish runs `workerd deploy` for the app's deployment.
+func (r *Runtime) publish(ctx context.Context, pool, app, capnp string) error {
+	k, err := r.keys(ctx, pool)
+	if err != nil {
+		return err
+	}
+	env := r.s3Env(k)
+	// The platform reaches the store at its own endpoint.
+	if r.S3 != nil && r.S3.Endpoint != "" {
+		env["AWS_ENDPOINT_URL"] = r.S3.Endpoint
+	}
+	cmd := exec.CommandContext(ctx, r.Workerd, "deploy", "--experimental", capnp, "app",
+		"--name", app, "--bucket", "s3://"+Bucket(pool))
+	cmd.Dir = filepath.Dir(capnp)
+	cmd.Env = os.Environ()
+	for k, v := range env {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("workerd deploy: %w\n%s", err, strings.TrimSpace(out.String()))
+	}
+	return nil
+}
+
+// infra makes the pool's bucket and keys, and writes its base config and
+// units. It reports whether the instances must restart for a change.
+func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
+	info, ok := r.Lookup(pool)
+	if !ok {
+		return false, fmt.Errorf("pool %s doesn't exist", pool)
+	}
+	if r.S3 != nil {
+		if err := r.S3.EnsureBucket(ctx, Bucket(pool)); err != nil {
+			return false, fmt.Errorf("pool bucket: %w", err)
+		}
+	}
+	k, err := r.keys(ctx, pool)
+	if err != nil {
+		return false, err
+	}
+	dir := r.poolDir(pool)
+	if err := os.MkdirAll(filepath.Join(dir, "apps"), 0o755); err != nil {
+		return false, err
+	}
+	base := Base{Bucket: "s3://" + Bucket(pool), Telemetry: r.Telemetry, Tokens: map[string]string{}}
+	for _, app := range info.Apps {
+		cur := filepath.Join(dir, "apps", app, "current")
+		if _, err := os.Stat(cur); err != nil {
+			continue // not deployed yet
+		}
+		_, err := os.Stat(filepath.Join(cur, "assets"))
+		base.Routes = append(base.Routes, Route{App: app, Assets: err == nil})
+		if r.Token != nil {
+			base.Tokens[app] = r.Token(app)
+		}
+	}
+	if r.Hosts != nil {
+		base.Hosts = r.Hosts()
+	}
+	files := map[string]string{
+		"base.capnp": BaseConfig(base),
+		"router.js":  routerJS, "tail.js": tailJS, "egress.js": egressJS, "admin.js": adminJS,
+	}
+	changed := false
+	for name, body := range files {
+		p := filepath.Join(dir, name)
+		if cur, err := os.ReadFile(p); err == nil && string(cur) == body {
+			continue
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	if r.Units == nil {
+		return changed, errNoUnits
+	}
+	env := r.s3Env(k)
+	env["WORKERD_CLUSTER_KEY"] = k.Cluster
+	env["WORKERD_SHUTDOWN_DELAY_MS"] = "2000"
+	units := map[string]string{Network(pool) + ".network": NetworkFile(pool)}
+	for n := 1; n <= info.Pool.InstanceCount(); n++ {
+		units[Instance(pool, n)+".container"] = InstanceFile(InstanceSpec{
+			Pool: pool, N: n, Image: r.Image, Volume: r.Volume,
+			Subdir: filepath.ToSlash(filepath.Join(r.Subdir, pool)), Env: env,
+			MemoryMB: info.Pool.MemoryMB, CPUWeight: info.Pool.CPUWeight,
+		})
+	}
+	unitsChanged, err := r.Units.Apply(ctx, pool, units)
+	if err != nil {
+		return false, err
+	}
+	return changed || unitsChanged, nil
+}
+
+// Ensure brings the app's pool up to date: its config and units written, its
+// instances running, and restarted one at a time if a deploy or a change
+// needs it.
+func (r *Runtime) Ensure(ctx context.Context, app string) error {
+	info, err := r.pool(app)
+	if err != nil {
+		return err
+	}
+	return r.EnsurePool(ctx, info.Pool.Name)
+}
+
+// EnsurePool is Ensure for a whole pool.
+func (r *Runtime) EnsurePool(ctx context.Context, pool string) error {
+	changed, err := r.infra(ctx, pool)
+	if err != nil {
+		return err
+	}
+	info, _ := r.Lookup(pool)
+	if err := r.Units.Join(ctx, Network(pool)); err != nil {
+		return fmt.Errorf("join %s: %w", Network(pool), err)
+	}
+	restart := r.takeDirty(pool) || changed
+	for n := 1; n <= info.Pool.InstanceCount(); n++ {
+		unit := unitName(pool, n)
+		state, _ := r.Units.State(ctx, unit)
+		running := state == "active" || state == "activating"
+		switch {
+		case !running:
+			if err := r.Units.Start(ctx, unit); err != nil {
+				r.markDirty(pool)
+				return err
+			}
+		case restart:
+			if err := r.Units.Restart(ctx, unit); err != nil {
+				r.markDirty(pool)
+				return err
+			}
+		default:
+			continue
+		}
+		// The next instance waits until this one serves again, so one
+		// always does (with two or more instances).
+		if err := r.waitReady(ctx, Instance(pool, n)); err != nil {
+			r.markDirty(pool)
+			return err
+		}
+	}
+	return nil
+}
+
+// waitReady waits for the instance's admin port to answer.
+func (r *Runtime) waitReady(ctx context.Context, host string) error {
+	deadline := time.Now().Add(90 * time.Second)
+	url := fmt.Sprintf("http://%s:%d/ready", host, AdminPort)
+	for {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		res, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+		if err == nil {
+			res.Body.Close()
+			if res.StatusCode == http.StatusOK {
+				return nil
+			}
+		}
+		if time.Now().After(deadline) {
+			if err == nil {
+				err = fmt.Errorf("HTTP %d", res.StatusCode)
+			}
+			return fmt.Errorf("%s didn't come up: %v", host, err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func (r *Runtime) Status(ctx context.Context, app string) (runtime.AppStatus, error) {
+	st := runtime.AppStatus{App: app, State: "unknown"}
+	info, err := r.pool(app)
+	if err != nil || r.Units == nil {
+		return st, err
+	}
+	active := 0
+	for n := 1; n <= info.Pool.InstanceCount(); n++ {
+		if s, _ := r.Units.State(ctx, unitName(info.Pool.Name, n)); s == "active" {
+			active++
+		}
+	}
+	switch {
+	case active == info.Pool.InstanceCount():
+		st.State, st.Active = "active", true
+	case active > 0:
+		st.State, st.Active = "degraded", true
+	default:
+		st.State = "inactive"
+	}
+	return st, nil
+}
+
+// Stop takes the app out of its pool's router; the pool keeps serving the
+// rest. (The store marks it stopped before this is called.)
+func (r *Runtime) Stop(ctx context.Context, app string) error {
+	info, err := r.pool(app)
+	if err != nil {
+		return err
+	}
+	r.markDirty(info.Pool.Name)
+	return r.EnsurePool(ctx, info.Pool.Name)
+}
+
+// Restart restarts the app's pool, one instance at a time.
+func (r *Runtime) Restart(ctx context.Context, app string) error {
+	info, err := r.pool(app)
+	if err != nil {
+		return err
+	}
+	r.markDirty(info.Pool.Name)
+	return r.EnsurePool(ctx, info.Pool.Name)
+}
+
+// Remove takes the app out of its pool: out of the router and the catalog.
+func (r *Runtime) Remove(ctx context.Context, app string) error {
+	info, err := r.pool(app)
+	if err != nil {
+		return err
+	}
+	if err := r.unpublish(ctx, info.Pool.Name, app); err != nil {
+		return err
+	}
+	_ = os.RemoveAll(filepath.Join(r.poolDir(info.Pool.Name), "apps", app))
+	r.markDirty(info.Pool.Name)
+	return r.EnsurePool(ctx, info.Pool.Name)
+}
+
+// DeleteData removes the app's deployment. Its Durable Objects stay in the
+// pool's bucket (under its classes' keys), as do the pool's D1, KV and R2,
+// which belong to the pool, not the app.
+func (r *Runtime) DeleteData(ctx context.Context, app string) (int, error) {
+	info, err := r.pool(app)
+	if err != nil {
+		return 0, err
+	}
+	if err := r.unpublish(ctx, info.Pool.Name, app); err != nil {
+		return 0, err
+	}
+	_ = os.RemoveAll(filepath.Join(r.poolDir(info.Pool.Name), "apps", app))
+	return 1, nil
+}
+
+// catalog is the cluster's deploy/catalog.json.
+type catalog struct {
+	Format      int                        `json:"format"`
+	Revision    int                        `json:"revision"`
+	Deployments map[string]json.RawMessage `json:"deployments"`
+	Rest        map[string]json.RawMessage `json:"-"`
+}
+
+// unpublish removes the app from the catalog, as the bucket layout allows
+// any tool to (a conditional write, revision + 1).
+func (r *Runtime) unpublish(ctx context.Context, pool, app string) error {
+	if r.S3 == nil {
+		return nil
+	}
+	for attempt := 0; attempt < 5; attempt++ {
+		res, err := r.S3.Get(ctx, Bucket(pool), "v1/deploy/catalog.json")
+		if err != nil {
+			return err
+		}
+		if res.StatusCode == http.StatusNotFound {
+			res.Body.Close()
+			return nil
+		}
+		etag := res.Header.Get("ETag")
+		b, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil {
+			return err
+		}
+		if res.StatusCode != http.StatusOK {
+			return fmt.Errorf("read the pool's catalog: HTTP %d", res.StatusCode)
+		}
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(b, &raw); err != nil {
+			return fmt.Errorf("the pool's catalog: %w", err)
+		}
+		var deps map[string]json.RawMessage
+		_ = json.Unmarshal(raw["deployments"], &deps)
+		if _, ok := deps[app]; !ok {
+			return nil
+		}
+		delete(deps, app)
+		var rev int
+		_ = json.Unmarshal(raw["revision"], &rev)
+		raw["revision"], _ = json.Marshal(rev + 1)
+		raw["deployments"], _ = json.Marshal(deps)
+		body, _ := json.Marshal(raw)
+		err = r.S3.PutIf(ctx, Bucket(pool), "v1/deploy/catalog.json", body, etag)
+		if errors.Is(err, s3.ErrPrecondition) {
+			continue
+		}
+		return err
+	}
+	return fmt.Errorf("the pool's catalog kept changing")
+}
+
+// adminURL is the admin Worker on the pool's first instance.
+func adminURL(pool string) string {
+	return fmt.Sprintf("http://%s:%d", Instance(pool, 1), AdminPort)
+}
+
+func (r *Runtime) D1Execute(ctx context.Context, req runtime.DeployRequest, database, sql string) ([]map[string]any, error) {
+	info, err := r.pool(req.App)
+	if err != nil {
+		return nil, err
+	}
+	return r.Query(ctx, info.Pool.Name, resolveDatabase(req.ProjectDir, req.Env, database), sql)
+}
+
+func (r *Runtime) D1ExecuteFile(ctx context.Context, req runtime.DeployRequest, database, path string) ([]map[string]any, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return r.D1Execute(ctx, req, database, string(b))
+}
+
+// resolveDatabase turns a binding or name of the project's D1 databases
+// into the database's id; anything else is taken as the id.
+func resolveDatabase(project, env, database string) string {
+	if project == "" {
+		return database
+	}
+	cfg, err := wrangler.Load(project)
+	if err != nil {
+		return database
+	}
+	if cfg, err = cfg.ForEnv(env); err != nil {
+		return database
+	}
+	for _, d := range list(cfg.Raw["d1_databases"]) {
+		m, _ := d.(map[string]any)
+		if str0(m["binding"]) == database || str0(m["database_name"]) == database || str0(m["database_id"]) == database {
+			return firstString(m, "database_id", "database_name", "binding")
+		}
+	}
+	return database
+}
+
+// Query runs SQL against one of the pool's D1 databases, by id, and returns
+// the rows of its last statement.
+func (r *Runtime) Query(ctx context.Context, pool, database, sql string) ([]map[string]any, error) {
+	body, _ := json.Marshal(map[string]any{"queries": []map[string]any{{"sql": sql, "params": []any{}}}})
+	u := adminURL(pool) + "/d1/" + urlPart(database) + "/query"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := r.client().Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("the pool's admin Worker: %w", err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<20))
+	if res.StatusCode != http.StatusOK {
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(b, &e) == nil && e.Error != "" {
+			return nil, errors.New(e.Error)
+		}
+		return nil, fmt.Errorf("D1 query: HTTP %d", res.StatusCode)
+	}
+	var out struct {
+		Results []struct {
+			Columns []string `json:"columns"`
+			Rows    [][]any  `json:"rows"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	var rows []map[string]any
+	for _, res := range out.Results {
+		for _, row := range res.Rows {
+			m := map[string]any{}
+			for i, c := range res.Columns {
+				if i < len(row) {
+					m[c] = row[i]
+				}
+			}
+			rows = append(rows, m)
+		}
+	}
+	return rows, nil
+}
+
+func urlPart(s string) string {
+	return strings.NewReplacer("%", "%25", "/", "%2F", "?", "%3F", "#", "%23", " ", "%20").Replace(s)
+}

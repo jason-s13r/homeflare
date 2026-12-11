@@ -2,11 +2,16 @@ package deploy
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
@@ -211,23 +216,41 @@ func (s *Service) Delete(ctx context.Context, app string, withData bool) (Delete
 	return res, nil
 }
 
-// Runtimes are the runtimes an app can run on.
-var Runtimes = []string{"celld", "workerd"}
+// Runtimes are the runtimes an app can run on. "pool" runs it in a workerd
+// pool: "pool" alone is the pool "default", "pool:<name>" another.
+var Runtimes = []string{"celld", "workerd", store.PoolRuntime}
 
-// SetRuntime moves the app to another runtime and deploys its current build
-// there. Each runtime keeps its own data: the app starts with empty storage
-// on the new one, and what it stored on the old one stays (moving back finds
-// it again). If the deploy fails, the app goes back to the old runtime.
-func (s *Service) SetRuntime(ctx context.Context, app, name string) error {
-	if !slices.Contains(Runtimes, name) {
-		return UserError{fmt.Errorf("unknown runtime %q: use celld or workerd", name)}
+// DefaultPool is the pool "pool" names, made on first use.
+const DefaultPool = "default"
+
+// parseRuntime splits "pool:<name>" into the runtime and the pool.
+func parseRuntime(name string) (rt, pool string) {
+	if rest, ok := strings.CutPrefix(name, store.PoolRuntime+":"); ok {
+		return store.PoolRuntime, rest
 	}
-	var old string
+	if name == store.PoolRuntime {
+		return name, DefaultPool
+	}
+	return name, ""
+}
+
+// PoolReconciler brings a pool up to date (its router, its instances), as
+// after an app leaves it.
+type PoolReconciler interface {
+	EnsurePool(ctx context.Context, pool string) error
+}
+
+func (s *Service) SetRuntime(ctx context.Context, app, name string) error {
+	name, poolName := parseRuntime(name)
+	if !slices.Contains(Runtimes, name) {
+		return UserError{fmt.Errorf("unknown runtime %q: use celld, workerd, pool or pool:<name>", name)}
+	}
+	var old, oldPool string
 	var deployed, stopped bool
 	found := false
 	s.Store.View(func(st store.State) {
 		if a := st.FindApp(app); a != nil {
-			found, old = true, a.RuntimeName()
+			found, old, oldPool = true, a.RuntimeName(), a.Pool
 			deployed = len(a.Deployments) > 0
 			stopped = a.Stopped || a.Archived
 		}
@@ -235,16 +258,21 @@ func (s *Service) SetRuntime(ctx context.Context, app, name string) error {
 	if !found {
 		return fmt.Errorf("app %w", ErrNotFound)
 	}
-	if old == name {
+	if old == name && (name != store.PoolRuntime || oldPool == poolName) {
 		return nil
 	}
-	set := func(name string) error {
+	if poolName != "" {
+		if err := s.EnsurePoolRecord(poolName); err != nil {
+			return err
+		}
+	}
+	set := func(name, pool string) error {
 		return s.Store.Update(func(st *store.State) error {
 			a := st.FindApp(app)
 			if a == nil {
 				return fmt.Errorf("app %w", ErrNotFound)
 			}
-			a.Runtime = name
+			a.Runtime, a.Pool = name, pool
 			if name == "celld" {
 				a.Runtime = ""
 			}
@@ -261,14 +289,20 @@ func (s *Service) SetRuntime(ctx context.Context, app, name string) error {
 			return fmt.Errorf("stop the %s runtime: %w", old, err)
 		}
 	}
-	if err := set(name); err != nil {
+	if err := set(name, poolName); err != nil {
 		return err
+	}
+	// The pool it left serves it no more.
+	if old == store.PoolRuntime && s.Pools != nil {
+		if err := s.Pools.EnsurePool(ctx, oldPool); err != nil {
+			s.Log.Warn("update the pool an app left", "pool", oldPool, "err", err)
+		}
 	}
 	if !deployed {
 		return nil
 	}
 	if _, err := s.Redeploy(ctx, app, "", "runtime"); err != nil {
-		if rerr := set(old); rerr != nil {
+		if rerr := set(old, oldPool); rerr != nil {
 			return errors.Join(err, rerr)
 		}
 		if !stopped {
@@ -278,5 +312,39 @@ func (s *Service) SetRuntime(ctx context.Context, app, name string) error {
 		}
 		return UserError{fmt.Errorf("deploy on %s: %w (the app stays on %s)", name, err, old)}
 	}
+	if s.Edge != nil {
+		s.Edge.Apply(ctx)
+	}
 	return nil
+}
+
+// EnsurePoolRecord makes the pool if it doesn't exist (a workerd pool with
+// one instance, named after its use).
+func (s *Service) EnsurePoolRecord(name string) error {
+	if !poolName.MatchString(name) {
+		return UserError{fmt.Errorf("pool names are 1-40 lowercase letters, digits and hyphens, starting with a letter: %q", name)}
+	}
+	return s.Store.Update(func(st *store.State) error {
+		if st.FindPool(name) != nil {
+			return nil
+		}
+		id := make([]byte, 16)
+		if _, err := rand.Read(id); err != nil {
+			return err
+		}
+		st.Pools = append(st.Pools, store.Pool{
+			ID: hex.EncodeToString(id), Name: name, Runtime: "workerd",
+			Instances: 1, CreatedOn: now(s.Now),
+		})
+		return nil
+	})
+}
+
+var poolName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+
+func now(f func() time.Time) time.Time {
+	if f != nil {
+		return f()
+	}
+	return time.Now()
 }

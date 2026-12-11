@@ -24,6 +24,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/providers/dns"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/ingress"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/proxy"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/pool"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 	"github.com/jason-s13r/homeflare/platform/internal/wrangler"
 )
@@ -297,6 +298,7 @@ func (s *Service) applyRoutes(ctx context.Context) {
 	var all []store.Hostname
 	var hooks *store.WebhookEndpoint
 	var rules []proxy.Rule
+	targets := map[string]target{}
 	s.Store.View(func(st store.State) {
 		for _, h := range st.Hostnames {
 			if a := st.FindApp(h.App); h.IsService() || a == nil || !a.Archived {
@@ -305,6 +307,9 @@ func (s *Service) applyRoutes(ctx context.Context) {
 		}
 		hooks = st.Webhooks
 		rules = append(s.defaultDomainRules(st), proxyRules(st)...)
+		for _, h := range all {
+			targets[h.App] = appTarget(&st, h.App)
+		}
 	})
 	routes := make([]proxy.Route, 0, len(all)+1)
 	var public []string
@@ -316,7 +321,8 @@ func (s *Service) applyRoutes(ctx context.Context) {
 		public = append(public, hooks.Host.Name)
 	}
 	for _, h := range all {
-		r := proxy.Route{Host: h.Name, Upstream: "homeflare-runtime-" + h.App + ":8080", Public: h.Exposure == Public}
+		t := targets[h.App]
+		r := proxy.Route{Host: h.Name, Upstream: t.first, Upstreams: t.more, App: t.app, Public: h.Exposure == Public}
 		if h.IsService() {
 			r.Upstream, r.Service, r.UpstreamTLS, r.TLSInsecure = h.Upstream, true, h.UpstreamTLS, h.TLSInsecure
 		}
@@ -360,9 +366,36 @@ func (s *Service) defaultDomainRules(st store.State) []proxy.Rule {
 	for _, a := range st.Apps {
 		if a.NoDefaultDomain {
 			out = append(out, proxy.Rule{Host: a.Name + "." + s.Domain, Path: "*", NotFound: true})
+			continue
+		}
+		// A pool's app isn't homeflare-runtime-<app>, which the wildcard
+		// site assumes: its default domain goes to the pool.
+		if t := appTarget(&st, a.Name); t.app != "" && !a.Archived {
+			out = append(out, proxy.Rule{Host: a.Name + "." + s.Domain, Path: "*", Upstream: t.first, Upstreams: t.more, App: t.app, Worker: true})
 		}
 	}
 	return out
+}
+
+// target is where an app's requests go: its runtime container, or its
+// pool's instances, which need the app named (X-Homeflare-App).
+type target struct {
+	first string
+	more  []string
+	app   string
+}
+
+func appTarget(st *store.State, app string) target {
+	if a := st.FindApp(app); a != nil && a.Runtime == store.PoolRuntime && a.Pool != "" {
+		if p := st.FindPool(a.Pool); p != nil {
+			var ups []string
+			for n := 1; n <= p.InstanceCount(); n++ {
+				ups = append(ups, fmt.Sprintf("%s:%d", pool.Instance(p.Name, n), pool.HTTPPort))
+			}
+			return target{first: ups[0], more: ups[1:], app: app}
+		}
+	}
+	return target{first: "homeflare-runtime-" + app + ":8080"}
 }
 
 // proxyRules turns the enabled rules into proxy rules, in order. Rules for
@@ -383,7 +416,8 @@ func proxyRules(st store.State) []proxy.Rule {
 			if a := st.FindApp(r.Target); a == nil || a.Archived {
 				continue
 			}
-			pr.Upstream, pr.Worker = "homeflare-runtime-"+r.Target+":8080", true
+			t := appTarget(&st, r.Target)
+			pr.Upstream, pr.Upstreams, pr.App, pr.Worker = t.first, t.more, t.app, true
 		case RuleUpstream:
 			pr.Upstream, pr.UpstreamTLS, pr.TLSInsecure = r.Target, r.UpstreamTLS, r.TLSInsecure
 		default:

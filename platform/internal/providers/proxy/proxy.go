@@ -20,6 +20,11 @@ type Route struct {
 	Service     bool
 	UpstreamTLS bool
 	TLSInsecure bool
+	// Upstreams are more upstreams beside Upstream, balanced, with retries
+	// while one restarts (a workerd pool's instances); App, when set, is
+	// sent as X-Homeflare-App, the app a pool's router serves.
+	Upstreams []string
+	App       string
 }
 
 // Rule runs before a hostname's own route, in order: requests to Host whose
@@ -36,6 +41,8 @@ type Rule struct {
 	TLSInsecure bool
 	Worker      bool // the upstream is a Worker runtime
 	NotFound    bool // answer 404 (a Worker's default domain switched off)
+	Upstreams   []string
+	App         string
 }
 
 type Proxy interface {

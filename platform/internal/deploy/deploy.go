@@ -51,7 +51,9 @@ type Service struct {
 	Cipher   *secrets.Cipher
 	BuildDir string        // stored uploads: <BuildDir>/<app>/<build>.tar.gz
 	Edge     *edge.Service // optional: adds custom domains from routes
-	Log      *slog.Logger
+	// Pools, when set, updates a pool an app leaves.
+	Pools PoolReconciler
+	Log   *slog.Logger
 	Now      func() time.Time
 
 	mu    sync.Mutex

@@ -46,8 +46,20 @@ var (
 // proxyBlock is a reverse_proxy to upstream with the client IP headers, and
 // TLS to the upstream when asked.
 func proxyBlock(indent, matcher, upstream string, tls, insecure bool) string {
+	return poolBlock(indent, matcher, []string{upstream}, "", tls, insecure)
+}
+
+// poolBlock is a reverse_proxy to upstreams. With several, requests are
+// spread over them and retried on another while one restarts; app names the
+// app for a workerd pool's router (X-Homeflare-App), and makes Caddy wait
+// for a restarting instance rather than fail at once.
+func poolBlock(indent, matcher string, upstreams []string, app string, tls, insecure bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%sreverse_proxy %s%s {\n%s\timport client_ip\n", indent, matcher, upstream, indent)
+	fmt.Fprintf(&b, "%sreverse_proxy %s%s {\n%s\timport client_ip\n", indent, matcher, strings.Join(upstreams, " "), indent)
+	if app != "" {
+		fmt.Fprintf(&b, "%s\theader_up %s %s\n", indent, appHeader, app)
+		fmt.Fprintf(&b, "%s\tlb_policy round_robin\n%s\tlb_try_duration 20s\n%s\tlb_try_interval 250ms\n%s\tfail_duration 5s\n", indent, indent, indent, indent)
+	}
 	if tls {
 		fmt.Fprintf(&b, "%s\ttransport http {\n%s\t\ttls\n", indent, indent)
 		if insecure {
@@ -57,6 +69,25 @@ func proxyBlock(indent, matcher, upstream string, tls, insecure bool) string {
 	}
 	fmt.Fprintf(&b, "%s}\n", indent)
 	return b.String()
+}
+
+// appHeader names the app for a workerd pool's router.
+const appHeader = "X-Homeflare-App"
+
+var appRe = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62})$`)
+
+// upstreamsOf are a route's or rule's upstreams, checked.
+func upstreamsOf(first string, more []string, app string) ([]string, error) {
+	ups := append([]string{first}, more...)
+	for _, u := range ups {
+		if !upstreamRe.MatchString(u) {
+			return nil, fmt.Errorf("refusing to write upstream %q", u)
+		}
+	}
+	if app != "" && !appRe.MatchString(app) {
+		return nil, fmt.Errorf("refusing to write app %q", app)
+	}
+	return ups, nil
 }
 
 // ContainerEdgePort is Caddy's listener for Workers' containers: Worker
@@ -84,6 +115,10 @@ func (c *Caddy) Apply(ctx context.Context, routes []proxy.Route, rules []proxy.R
 		if !hostRe.MatchString(r.Host) || !upstreamRe.MatchString(r.Upstream) {
 			return fmt.Errorf("refusing to write route %q -> %q", r.Host, r.Upstream)
 		}
+		ups, err := upstreamsOf(r.Upstream, r.Upstreams, r.App)
+		if err != nil {
+			return err
+		}
 		if r.Public {
 			for _, v := range append(append([]string(nil), r.Paths...), r.Methods...) {
 				if !matchRe.MatchString(v) {
@@ -97,7 +132,7 @@ func (c *Caddy) Apply(ctx context.Context, routes []proxy.Route, rules []proxy.R
 			if len(r.Methods) > 0 {
 				fmt.Fprintf(&public, "\tmethod %s\n", strings.Join(r.Methods, " "))
 			}
-			fmt.Fprintf(&public, "}\nhandle @hf_public_%d {\n%s}\n", i, proxyBlock("\t", "", r.Upstream, r.UpstreamTLS, r.TLSInsecure))
+			fmt.Fprintf(&public, "}\nhandle @hf_public_%d {\n%s}\n", i, poolBlock("\t", "", ups, r.App, r.UpstreamTLS, r.TLSInsecure))
 			continue
 		}
 		// The container edge (:8444) serves internal Workers' custom domains
@@ -107,13 +142,13 @@ func (c *Caddy) Apply(ctx context.Context, routes []proxy.Route, rules []proxy.R
 			containerRule++
 		} else {
 			fmt.Fprintf(&containerSites, "\n%s:%d {\n\timport worker_logs\n\timport /etc/caddy/edge/container-rules*.caddy\n%s\thandle_errors 502 {\n\t\trespond \"App not running\" 503\n\t}\n}\n",
-				r.Host, ContainerEdgePort, proxyBlock("\t", "", r.Upstream, false, false))
+				r.Host, ContainerEdgePort, poolBlock("\t", "", ups, r.App, false, false))
 		}
 		fmt.Fprintf(&sites, "\n%s {\n", r.Host)
 		// Access logs feed Logs and Metrics for Workers and Services alike.
 		sites.WriteString("\timport worker_logs\n")
 		sites.WriteString("\timport /etc/caddy/edge/rules*.caddy\n")
-		sites.WriteString(proxyBlock("\t", "", r.Upstream, r.UpstreamTLS, r.TLSInsecure))
+		sites.WriteString(poolBlock("\t", "", ups, r.App, r.UpstreamTLS, r.TLSInsecure))
 		if r.Service {
 			sites.WriteString("\thandle_errors 502 {\n\t\trespond \"Service not reachable\" 502\n\t}\n}\n")
 		} else {
@@ -148,10 +183,11 @@ func (c *Caddy) Apply(ctx context.Context, routes []proxy.Route, rules []proxy.R
 			}
 			fmt.Fprintf(&block, "\tredir %s %d\n", target, r.Status)
 		default:
-			if !upstreamRe.MatchString(r.Upstream) {
-				return fmt.Errorf("refusing to write rule upstream %q", r.Upstream)
+			ups, err := upstreamsOf(r.Upstream, r.Upstreams, r.App)
+			if err != nil {
+				return err
 			}
-			block.WriteString(proxyBlock("\t", "", r.Upstream, r.UpstreamTLS, r.TLSInsecure))
+			block.WriteString(poolBlock("\t", "", ups, r.App, r.UpstreamTLS, r.TLSInsecure))
 		}
 		block.WriteString("}\n")
 		rulesFile.Write(block.Bytes())
