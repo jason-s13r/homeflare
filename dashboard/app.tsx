@@ -30,6 +30,7 @@ import type { ProcessKind } from "./api";
 import { D1DatabasePage, D1Page } from "./pages/d1";
 import { R2BucketPage, R2Page } from "./pages/r2";
 import { DurableObjectsPage } from "./pages/durable-objects";
+import { DurableObjectPage } from "./pages/durable-object";
 import { QueueDetailPage, QueuesPage } from "./pages/queues";
 import { MediaPage } from "./pages/media";
 import { ContainersPage } from "./pages/containers";
@@ -128,6 +129,7 @@ export function App() {
               {(p) => <R2BucketPage bucket={p.bucket} />}
             </Route>
             <Route path="/durable-objects" component={DurableObjectsPage} />
+            <Route path="/durable-objects/:id">{(p) => <DurableObjectPage id={p.id} />}</Route>
             <Route path="/queues" component={QueuesPage} />
             <Route path="/queues/:name">{(p) => <QueueDetailPage name={decodeURIComponent(p.name)} />}</Route>
             <Route path="/media" component={MediaPage} />

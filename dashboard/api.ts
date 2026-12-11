@@ -938,6 +938,11 @@ export type R2Listing = {
   cursor: string;
   truncated: boolean;
 };
+/** One Durable Object's invocations in a range. */
+export type DOInvocation = { id: string; requests: number; errors: number; alarms: number; p50_ms: number; p99_ms: number; wall_ms: number; last: number };
+export type DOQueryResult = { columns: string[]; rows: unknown[][]; rows_read: number; rows_written: number; database_size: number; error?: string };
+export type DOKVList = { kv: [string, unknown][]; alarm: number | null; database_size: number | null; error?: string };
+
 export type DONamespace = {
   id: string;
   name: string;
@@ -964,6 +969,21 @@ async function raw<T>(
       env?.errors ?? [{ code: 0, message: `Request failed (${res.status})` }],
     );
   return env as T;
+}
+
+// door calls a Durable Object's door, which answers its own JSON (an error
+// as {error}, or the platform's envelope when the platform refuses).
+async function door<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const out = await res.json().catch(() => null);
+  if (!res.ok || out?.error || out?.success === false)
+    throw new ApiError(res.status, out?.errors ?? [{ code: 0, message: out?.error ?? `Request failed (${res.status})` }]);
+  return out as T;
 }
 
 const enc = encodeURIComponent;
@@ -1180,6 +1200,12 @@ export const api = {
       `/client/v4/accounts/${acct}/workers/durable_objects/namespaces/${enc(id)}/objects`,
     ),
 
+  doInvocations: (app: string, cls: string, hours = 24) =>
+    get<DOInvocation[]>(`/homeflare/v1/apps/${enc(app)}/durable-objects/${enc(cls)}/invocations?hours=${hours}`),
+  doQuery: (app: string, cls: string, id: string, sql: string, limit = 1000) =>
+    door<DOQueryResult>("POST", `/homeflare/v1/apps/${enc(app)}/durable-objects/${enc(cls)}/query?id=${enc(id)}`, { sql, limit }),
+  doKV: (app: string, cls: string, id: string, start?: string, limit = 100) =>
+    door<DOKVList>("GET", `/homeflare/v1/apps/${enc(app)}/durable-objects/${enc(cls)}/kv?id=${enc(id)}&limit=${limit}${start ? `&start=${enc(start)}` : ""}`),
   runtimeInfo: (app: string) =>
     get<RuntimeInfo>(`/homeflare/v1/apps/${encodeURIComponent(app)}/runtime`),
   queues: (info = false) => get<Queue[]>(`/homeflare/v1/queues${info ? "?info=true" : ""}`),

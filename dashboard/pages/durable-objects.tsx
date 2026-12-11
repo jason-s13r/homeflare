@@ -1,4 +1,5 @@
 import { Fragment, useState } from "react";
+import { Link } from "wouter";
 import { Banner, Empty, LayerCard, Loader, Table } from "@cloudflare/kumo";
 import { CaretDownIcon, CaretRightIcon, CubeIcon } from "@phosphor-icons/react";
 import { api, type DONamespace } from "../api";
@@ -40,10 +41,14 @@ export function DurableObjectsPage() {
                 <Fragment key={ns.id}>
                   <Table.Row>
                     <Table.Cell>
-                      <button type="button" onClick={() => setOpen(open === ns.id ? undefined : ns.id)} aria-expanded={open === ns.id} className="flex items-center gap-2 font-medium">
-                        {open === ns.id ? <CaretDownIcon /> : <CaretRightIcon />}
-                        {ns.class}
-                      </button>
+                      <span className="flex items-center gap-2">
+                        <button type="button" onClick={() => setOpen(open === ns.id ? undefined : ns.id)} aria-expanded={open === ns.id} aria-label="Show stored objects">
+                          {open === ns.id ? <CaretDownIcon /> : <CaretRightIcon />}
+                        </button>
+                        <Link href={`/durable-objects/${encodeURIComponent(ns.id)}`} className="font-medium text-kumo-link hover:underline">
+                          {ns.class}
+                        </Link>
+                      </span>
                     </Table.Cell>
                     <Table.Cell>
                       <WorkerLink name={ns.script} />
