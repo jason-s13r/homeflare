@@ -423,6 +423,10 @@ function PoolNode({ app, rt }: { app: App; rt?: RuntimeInfo }) {
           <span className="text-kumo-subtle">State</span>
           <span>{rt?.status?.state ?? "…"}</span>
         </div>
+        <div className="flex justify-between py-0.5">
+          <span className="text-kumo-subtle">Durable Objects</span>
+          <span className="tabular-nums">{(rt?.durable_objects ?? []).reduce((a, d) => a + d.instances, 0).toLocaleString()}</span>
+        </div>
         <div className="flex justify-between gap-2 py-0.5">
           <span className="text-kumo-subtle">Serves</span>
           <span className="truncate">every Worker of the pool</span>

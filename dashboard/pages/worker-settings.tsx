@@ -117,7 +117,7 @@ export function SettingsTab({ app, onChange }: { app: App; onChange: () => void 
 const runtimes = {
   celld: "celld: Homeflare's default. Its data lives in the app's fleet bucket.",
   workerd: "workerd: Cloudflare's open-source runtime. Its data lives in a volume on this machine. No containers, Email Sending, service bindings, or Dashboard data browsers yet.",
-  pool: "A workerd pool: Workers of the pool run together in a workerd cluster and share its D1, KV and R2. No cron triggers, queues, workflows or containers yet.",
+  pool: "A workerd pool: Workers of the pool run together in a workerd cluster and share its D1, KV and R2. Moving in doesn't copy data: deploy/scripts/migrate-celld.sh copies a celld app's. No cron triggers, queues, workflows or containers yet.",
 } as const;
 
 const describe = (target: string) => (target.startsWith("pool:") ? runtimes.pool : runtimes[target as "celld" | "workerd"]);
