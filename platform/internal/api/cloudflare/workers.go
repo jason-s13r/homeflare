@@ -32,6 +32,10 @@ func registerWorkers(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	edit := func(f api.Handler) http.HandlerFunc { return d.Require(auth.WorkersScriptsEdit, f) }
 
 	mux.HandleFunc("GET "+acct+"/workers/services/{script_name}", read(h.getService))
+	// wrangler delete: the Worker goes, its data stays (as the Dashboard's
+	// delete does unless asked).
+	mux.HandleFunc("DELETE "+acct+"/workers/services/{script_name}", edit(h.deleteScript))
+	mux.HandleFunc("DELETE "+script, edit(h.deleteScript))
 	mux.HandleFunc("PUT "+script, edit(h.putScript))
 	mux.HandleFunc("POST "+script+"/versions", edit(h.putScript))
 	mux.HandleFunc("GET "+script+"/versions", read(h.listVersions))
@@ -107,6 +111,23 @@ func (h *handlers) getService(w http.ResponseWriter, r *http.Request, _ auth.Pri
 			"script": h.scriptView(app, dep),
 		},
 	})
+}
+
+func (h *handlers) deleteScript(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	app, _, ok := h.deployedApp(w, r)
+	if !ok {
+		return
+	}
+	res, err := h.d.Deploy.Delete(r.Context(), app.Name, false)
+	if err != nil {
+		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
+		return
+	}
+	msgs := []api.Message{}
+	for _, m := range res.Warnings {
+		msgs = append(msgs, api.Message{Code: 10100, Message: m})
+	}
+	api.OK(w, http.StatusOK, nil, msgs...)
 }
 
 func (h *handlers) putScript(w http.ResponseWriter, r *http.Request, p auth.Principal) {
