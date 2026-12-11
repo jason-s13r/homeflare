@@ -17,8 +17,8 @@ func TestStrEscapes(t *testing.T) {
 
 func TestBaseConfigRoutesAndCluster(t *testing.T) {
 	b := BaseConfig(Base{
-		Bucket: "s3://homeflare-pool-default",
-		Routes: []Route{{App: "zeta"}, {App: "alpha", Assets: true}},
+		Bucket:    "s3://homeflare-pool-default",
+		Routes:    []Route{{App: "zeta"}, {App: "alpha", Assets: true}},
 		Telemetry: "http://homeflare:8787/otlp/tail",
 		Tokens:    map[string]string{"alpha": "t1"},
 		Hosts:     []string{"b.example.com", "a.example.com"},

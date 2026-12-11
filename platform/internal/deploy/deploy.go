@@ -54,7 +54,7 @@ type Service struct {
 	// Pools, when set, updates a pool an app leaves.
 	Pools PoolReconciler
 	Log   *slog.Logger
-	Now      func() time.Time
+	Now   func() time.Time
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
