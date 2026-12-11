@@ -1,6 +1,7 @@
 package homeflare
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -13,6 +14,23 @@ import (
 func registerPools(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+prefix+"/pools", d.Require(auth.WorkersScriptsRead, h.listPools))
 	mux.HandleFunc("POST "+prefix+"/pools", d.Require(auth.WorkersScriptsEdit, h.createPool))
+	mux.HandleFunc("DELETE "+prefix+"/pools/{pool}", d.Require(auth.WorkersScriptsEdit, h.deletePool))
+}
+
+// deletePool: DELETE /pools/{name or id}, only an empty pool.
+func (h *handlers) deletePool(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	err := h.d.Deploy.DeletePool(r.Context(), r.PathValue("pool"))
+	var ue deploy.UserError
+	switch {
+	case errors.Is(err, deploy.ErrNotFound):
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, err.Error())
+	case errors.As(err, &ue):
+		api.Fail(w, http.StatusConflict, api.CodeConflict, err.Error())
+	case err != nil:
+		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
+	default:
+		api.OK(w, http.StatusOK, map[string]any{"name": r.PathValue("pool")})
+	}
 }
 
 // poolView is a pool (a Cloudflare account) and what's in it.

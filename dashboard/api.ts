@@ -1257,6 +1257,7 @@ export const api = {
     ).then((r) => r.result),
   pools: () => get<Pool[]>("/homeflare/v1/pools"),
   createPool: (name: string) => request<Pool>("POST", "/homeflare/v1/pools", { name }).then((r) => r.result),
+  deletePool: (name: string) => request<unknown>("DELETE", `/homeflare/v1/pools/${encodeURIComponent(name)}`),
   usage: (month?: string) => get<UsageReport>(`/homeflare/v1/usage${month ? `?month=${month}` : ""}`),
   /** Creates a D1 database, KV namespace or R2 bucket in an account (a pool's id: the pool's). */
   createStore: (acct: string, kind: "d1" | "kv" | "r2", name: string) =>

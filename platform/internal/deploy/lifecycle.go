@@ -269,6 +269,56 @@ func (s *Service) Place(app, runtime string) error {
 	})
 }
 
+// DeletePool deletes an empty pool: one with no Workers, D1, KV or R2.
+func (s *Service) DeletePool(ctx context.Context, name string) error {
+	var why []string
+	found := false
+	s.Store.View(func(st store.State) {
+		p := st.FindPool(name)
+		if p == nil {
+			return
+		}
+		found, name = true, p.Name
+		for _, a := range st.Apps {
+			if a.Runtime == store.PoolRuntime && a.Pool == name {
+				why = append(why, "the Worker "+a.Name)
+			}
+		}
+		for _, d := range st.D1 {
+			if d.Pool == name {
+				why = append(why, "the D1 database "+d.Name)
+			}
+		}
+		for _, n := range st.KV {
+			if n.Pool == name {
+				why = append(why, "the KV namespace "+n.Title)
+			}
+		}
+		for _, b := range st.R2 {
+			if b.Pool == name {
+				why = append(why, "the R2 bucket "+b.Name)
+			}
+		}
+	})
+	if !found {
+		return fmt.Errorf("pool %w", ErrNotFound)
+	}
+	if len(why) > 0 {
+		return UserError{fmt.Errorf("the pool %s still holds %s: delete or move them first", name, strings.Join(why, ", "))}
+	}
+	if d, ok := s.Pools.(interface {
+		DeletePool(ctx context.Context, pool string) error
+	}); ok {
+		if err := d.DeletePool(ctx, name); err != nil {
+			return err
+		}
+	}
+	return s.Store.Update(func(st *store.State) error {
+		st.Pools = slices.DeleteFunc(st.Pools, func(p store.Pool) bool { return p.Name == name })
+		return nil
+	})
+}
+
 // PoolReconciler brings a pool up to date (its router, its instances), as
 // after an app leaves it.
 type PoolReconciler interface {

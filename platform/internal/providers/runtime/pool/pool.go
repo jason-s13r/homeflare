@@ -1044,6 +1044,36 @@ func (r *Runtime) Status(ctx context.Context, app string) (runtime.AppStatus, er
 	return st, nil
 }
 
+// DeletePool removes an empty pool's instances, networks, files, bucket
+// (and every object left in it: Durable Objects of Workers deleted
+// without their data) and bucket key. The caller checks it's empty.
+func (r *Runtime) DeletePool(ctx context.Context, pool string) error {
+	if r.Units != nil {
+		if err := r.Units.RemovePool(ctx, pool); err != nil {
+			return fmt.Errorf("remove the pool's units: %w", err)
+		}
+	}
+	var k keys
+	if b, err := os.ReadFile(r.keyFile(pool)); err == nil {
+		_ = json.Unmarshal(b, &k)
+	}
+	if r.S3 != nil {
+		if _, err := r.S3.DeletePrefix(ctx, Bucket(pool), ""); err != nil {
+			return fmt.Errorf("empty the pool's bucket: %w", err)
+		}
+		if err := r.S3.DeleteBucket(ctx, Bucket(pool)); err != nil {
+			return fmt.Errorf("delete the pool's bucket: %w", err)
+		}
+		if k.AccessKey != "" {
+			if err := r.S3.DeleteAccessKey(ctx, k.AccessKey); err != nil && !errors.Is(err, s3.ErrNoAdmin) {
+				return fmt.Errorf("delete the pool's bucket key: %w", err)
+			}
+		}
+	}
+	_ = os.Remove(r.keyFile(pool))
+	return os.RemoveAll(r.poolDir(pool))
+}
+
 // Stop takes the app out of its pool's router; the pool keeps serving the
 // rest. (The store marks it stopped before this is called.)
 func (r *Runtime) Stop(ctx context.Context, app string) error {

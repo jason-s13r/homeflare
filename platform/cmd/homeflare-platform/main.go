@@ -736,6 +736,9 @@ func newPools(cfg config.Config, st *store.Store, tel *telemetry.Service, pm *po
 				_, err := joinRuntimeNetwork(ctx, pm, network)
 				return err
 			}
+			units.LeaveNetwork = func(ctx context.Context, network string) error {
+				return leaveRuntimeNetwork(ctx, pm, network)
+			}
 		}
 		pr.Units = units
 	}

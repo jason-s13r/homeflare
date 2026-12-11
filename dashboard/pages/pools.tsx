@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "wouter";
-import { Badge, Banner, Button, ClipboardText, Empty, Input, LayerCard, Loader, Select } from "@cloudflare/kumo";
-import { CirclesThreeIcon, PlusIcon } from "@phosphor-icons/react";
+import { Badge, Banner, Button, ClipboardText, Dialog, Empty, Input, LayerCard, Loader, Select } from "@cloudflare/kumo";
+import { CirclesThreeIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { api, type Pool } from "../api";
 import { ago, fullDate, notifyError, toasts, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
@@ -92,6 +92,7 @@ function PoolCard({ pool, onChange }: { pool: Pool; onChange: () => void }) {
       setBusy(false);
     }
   };
+  const empty = pool.apps.length + pool.d1.length + pool.kv.length + pool.r2.length === 0;
   const list = (title: string, items: string[], href: (x: string) => string | undefined) => (
     <div>
       <div className="mb-1 text-xs font-medium uppercase tracking-wide text-kumo-subtle">{title}</div>
@@ -128,6 +129,7 @@ function PoolCard({ pool, onChange }: { pool: Pool; onChange: () => void }) {
               Account ID <ClipboardText text={pool.id} size="sm" className="font-mono" />
             </span>
             <span title={fullDate(pool.created_on)}>created {ago(pool.created_on)}</span>
+            {empty && <DeletePool pool={pool} onDone={onChange} />}
           </span>
         </div>
       </LayerCard.Secondary>
@@ -154,5 +156,49 @@ function PoolCard({ pool, onChange }: { pool: Pool; onChange: () => void }) {
         </form>
       </LayerCard.Primary>
     </LayerCard>
+  );
+}
+
+// Deletes an empty pool: its instances stop, and its bucket (with any
+// Durable Objects left by Workers deleted without their data) goes.
+function DeletePool({ pool, onDone }: { pool: Pool; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const del = async () => {
+    setBusy(true);
+    try {
+      await api.deletePool(pool.name);
+      toasts.add({ title: `Pool ${pool.name} deleted`, variant: "success" });
+      setOpen(false);
+      onDone();
+    } catch (e) {
+      notifyError(e, `Couldn't delete the pool ${pool.name}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger
+        render={(p) => (
+          <Button {...p} size="sm" variant="secondary-destructive" icon={TrashIcon}>
+            Delete
+          </Button>
+        )}
+      />
+      <Dialog size="base" className="p-6">
+        <Dialog.Title className="mb-2 text-lg font-semibold">Delete the pool {pool.name}?</Dialog.Title>
+        <p className="text-sm">
+          Its workerd instances stop, and its bucket is deleted with anything left in it, such as Durable Objects of Workers deleted without their
+          data. Its account ID stops working.
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button onClick={() => setOpen(false)}>Cancel</Button>
+          <Button variant="destructive" loading={busy} onClick={del}>
+            Delete pool
+          </Button>
+        </div>
+      </Dialog>
+    </Dialog.Root>
   );
 }

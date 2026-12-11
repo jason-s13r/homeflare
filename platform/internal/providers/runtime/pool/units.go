@@ -151,12 +151,17 @@ type Units interface {
 	Stop(ctx context.Context, unit string) error
 	// Join joins the homeflare pod to the network.
 	Join(ctx context.Context, network string) error
+	// RemovePool stops the pool's instances and removes all its files
+	// (instances and networks).
+	RemovePool(ctx context.Context, pool string) error
 }
 
 // SystemdUnits writes Quadlet files into QuadletDir.
 type SystemdUnits struct {
 	QuadletDir  string
 	JoinNetwork func(ctx context.Context, network string) error
+	// LeaveNetwork takes the homeflare pod off a network and removes it.
+	LeaveNetwork func(ctx context.Context, network string) error
 }
 
 func (u SystemdUnits) Apply(ctx context.Context, pool string, files map[string]string) (bool, error) {
@@ -199,6 +204,29 @@ func (u SystemdUnits) Apply(ctx context.Context, pool string, files map[string]s
 		}
 	}
 	return changed, nil
+}
+
+func (u SystemdUnits) RemovePool(ctx context.Context, pool string) error {
+	if _, err := u.Apply(ctx, pool, map[string]string{}); err != nil {
+		return err
+	}
+	for _, n := range []string{Network(pool), ContainersNetwork(pool)} {
+		_ = u.Stop(ctx, n+"-network.service")
+		if err := os.Remove(filepath.Join(u.QuadletDir, n+".network")); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if u.LeaveNetwork != nil {
+			if err := u.LeaveNetwork(ctx, n); err != nil {
+				return fmt.Errorf("remove network %s: %w", n, err)
+			}
+		}
+	}
+	conn, err := systemdbus.Connect(ctx)
+	if err != nil {
+		return fmt.Errorf("connect to user systemd: %w", err)
+	}
+	defer conn.Close()
+	return conn.ReloadContext(ctx)
 }
 
 func (u SystemdUnits) State(ctx context.Context, unit string) (string, error) {
