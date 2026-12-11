@@ -1,28 +1,115 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "wouter";
-import { Badge, Banner, Button, ClipboardText, Dialog, Empty, Input, LayerCard, Loader } from "@cloudflare/kumo";
-import { CirclesThreeIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import { Badge, Banner, Button, ClipboardText, Dialog, Input, LayerCard, Loader, Table } from "@cloudflare/kumo";
+import { PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { api, type Pool } from "../api";
 import { ago, fullDate, notifyError, toasts, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
-import { PoolTable, WranglerSetup } from "../components/account-ids";
+import { WranglerSetup } from "../components/account-ids";
+import { poolNameError } from "../components/runtime-picker";
 
 
-// Pools are Homeflare's Cloudflare accounts: Workers in a pool share one
-// workerd cluster and its D1, KV and R2. The pool's id is the account id
-// Wrangler deploys with.
+// Pools are Homeflare's Cloudflare accounts. A workerd pool runs many
+// Workers in one cluster; a celld pool is one Worker, named after it. The
+// pool's id is the account id Wrangler deploys with.
 export function PoolsPage({ domain }: { domain: string }) {
   const pools = useLoad(api.pools);
+  const list = [...(pools.data ?? [])].sort((a, b) => Number(!!a.worker) - Number(!!b.worker) || a.name.localeCompare(b.name));
+  return (
+    <>
+      <PageHeader
+        title="Pools"
+        description="A pool is an account: deploy into one with its ID as CLOUDFLARE_ACCOUNT_ID, and it decides the runtime. A workerd pool runs many Workers together, sharing its D1, KV and R2. A celld pool is one Worker in a celld fleet of its own, named after it."
+        actions={<CreatePool onDone={pools.reload} />}
+      />
+      {pools.error && <Banner variant="error">{pools.error.message}</Banner>}
+      {pools.loading && !pools.data && <Loader />}
+      {pools.data && (
+        <LayerCard className="mb-6 overflow-x-auto p-0">
+          <Table>
+            <Table.Header>
+              <Table.Row>
+                <Table.Head>Pool</Table.Head>
+                <Table.Head>Runtime</Table.Head>
+                <Table.Head>Status</Table.Head>
+                <Table.Head>Workers</Table.Head>
+                <Table.Head>Account ID</Table.Head>
+                <Table.Head>Created</Table.Head>
+                <Table.Head />
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
+              {list.map((p) => (
+                <Table.Row key={p.id}>
+                  <Table.Cell className="whitespace-nowrap font-medium">
+                    {p.worker ? (
+                      <Link href={`/workers/${encodeURIComponent(p.worker)}`} className="text-kumo-link hover:underline">
+                        {p.name}
+                      </Link>
+                    ) : (
+                      p.name
+                    )}
+                  </Table.Cell>
+                  <Table.Cell>
+                    <Badge variant="secondary">{p.runtime}</Badge>
+                  </Table.Cell>
+                  <Table.Cell className="whitespace-nowrap">
+                    <Status pool={p} />
+                  </Table.Cell>
+                  <Table.Cell className="text-sm">{p.apps.length}</Table.Cell>
+                  <Table.Cell>
+                    <ClipboardText text={p.id} size="sm" className="font-mono" />
+                  </Table.Cell>
+                  <Table.Cell title={fullDate(p.created_on)} className="whitespace-nowrap text-sm text-kumo-subtle">
+                    {ago(p.created_on)}
+                  </Table.Cell>
+                  <Table.Cell className="text-right">
+                    {!p.worker && p.apps.length + p.d1.length + p.kv.length + p.r2.length === 0 && <DeletePool pool={p} onDone={pools.reload} />}
+                  </Table.Cell>
+                </Table.Row>
+              ))}
+            </Table.Body>
+          </Table>
+        </LayerCard>
+      )}
+      <LayerCard>
+        <LayerCard.Secondary>Deploy with Wrangler</LayerCard.Secondary>
+        <LayerCard.Primary>
+          <WranglerSetup domain={domain} />
+        </LayerCard.Primary>
+      </LayerCard>
+    </>
+  );
+}
+
+function Status({ pool }: { pool: Pool }) {
+  if (pool.running === undefined) return <span className="text-sm text-kumo-subtle">—</span>;
+  if (pool.running === pool.instances) return <Badge variant="green">Running</Badge>;
+  if (pool.running > 0)
+    return (
+      <Badge variant="orange">
+        {pool.running}/{pool.instances} running
+      </Badge>
+    );
+  return <Badge variant="secondary">Stopped</Badge>;
+}
+
+// Creates a workerd pool. A celld pool comes with its Worker (Create a
+// Worker, New pool, celld).
+function CreatePool({ onDone }: { onDone: () => void }) {
+  const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const error = poolNameError(name);
   const create = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
       await api.createPool(name.trim());
       toasts.add({ title: `Pool ${name.trim()} created`, variant: "success" });
+      setOpen(false);
       setName("");
-      pools.reload();
+      onDone();
     } catch (err) {
       notifyError(err, "Couldn't create the pool");
     } finally {
@@ -30,108 +117,32 @@ export function PoolsPage({ domain }: { domain: string }) {
     }
   };
   return (
-    <>
-      <PageHeader
-        title="Pools"
-        description="A pool is an account: deploy into one with its ID as CLOUDFLARE_ACCOUNT_ID, and it decides the runtime. A workerd pool runs many Workers together in a workerd cluster, sharing its D1, KV and R2. A celld pool is one Worker in a celld fleet of its own, named after it."
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger
+        render={(p) => (
+          <Button {...p} variant="primary" icon={PlusIcon}>
+            Create
+          </Button>
+        )}
       />
-      {pools.error && <Banner variant="error">{pools.error.message}</Banner>}
-      <LayerCard className="mb-4 p-0">
-        <PoolTable pools={pools.data} />
-      </LayerCard>
-      <LayerCard className="mb-8">
-        <LayerCard.Secondary>Deploy with Wrangler</LayerCard.Secondary>
-        <LayerCard.Primary>
-          <WranglerSetup domain={domain} />
-        </LayerCard.Primary>
-      </LayerCard>
-      <h2 className="mb-2 text-base font-semibold">workerd pools</h2>
-      {pools.loading && !pools.data && <Loader />}
-      {pools.data && pools.data.length === 0 && (
-        <LayerCard>
-          <LayerCard.Primary>
-            <Empty
-              icon={<CirclesThreeIcon size={40} className="text-kumo-inactive" />}
-              title="No pools yet"
-              description="Create one below, or move a Worker into the pool default from its Settings."
-            />
-          </LayerCard.Primary>
-        </LayerCard>
-      )}
-      <div className="flex flex-col gap-4">
-        {pools.data?.filter((p) => !p.worker).map((p) => <PoolCard key={p.id} pool={p} onChange={pools.reload} />)}
-      </div>
-      <form onSubmit={create} className="mt-6 flex items-end gap-2">
-        <Input label="New workerd pool" placeholder="shop" className="w-64 font-mono" value={name} onChange={(e) => setName(e.target.value)} />
-        <Button type="submit" icon={PlusIcon} loading={busy} disabled={!name.trim()}>
-          Create pool
-        </Button>
-      </form>
-    </>
-  );
-}
-
-function PoolCard({ pool, onChange }: { pool: Pool; onChange: () => void }) {
-  const empty = pool.apps.length + pool.d1.length + pool.kv.length + pool.r2.length === 0;
-  const list = (title: string, items: string[], href: (x: string) => string | undefined) => (
-    <div>
-      <div className="mb-1 text-xs font-medium uppercase tracking-wide text-kumo-subtle">{title}</div>
-      {items.length === 0 ? (
-        <span className="text-sm text-kumo-subtle">None</span>
-      ) : (
-        <div className="flex flex-wrap gap-1">
-          {items.map((x) => {
-            const to = href(x);
-            return to ? (
-              <Link key={x} href={to}>
-                <Badge variant="outline">{x}</Badge>
-              </Link>
-            ) : (
-              <Badge key={x} variant="outline">
-                {x}
-              </Badge>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-  return (
-    <LayerCard id={pool.name}>
-      <LayerCard.Secondary>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-semibold">{pool.name}</span>
-          <span className="flex flex-wrap items-center gap-3 text-sm text-kumo-subtle">
-            <span>
-              {pool.instances} instance{pool.instances === 1 ? "" : "s"} of {pool.runtime}
-            </span>
-            {pool.running !== undefined &&
-              (pool.running === pool.instances ? (
-                <Badge variant="green">Running</Badge>
-              ) : pool.running > 0 ? (
-                <Badge variant="orange">
-                  {pool.running}/{pool.instances} running
-                </Badge>
-              ) : (
-                <Badge variant="secondary">Stopped</Badge>
-              ))}
-            <span className="flex items-center gap-1" title="The account id for Wrangler and the API">
-              Account ID <ClipboardText text={pool.id} size="sm" className="font-mono" />
-            </span>
-            <span title={fullDate(pool.created_on)}>created {ago(pool.created_on)}</span>
-            {empty && <DeletePool pool={pool} onDone={onChange} />}
-          </span>
-        </div>
-      </LayerCard.Secondary>
-      <LayerCard.Primary>
-        <div className="grid gap-4 md:grid-cols-4">
-          {list("Workers", pool.apps, (a) => `/workers/${a}`)}
-          {list("D1", pool.d1, () => "/d1")}
-          {list("KV", pool.kv, () => "/kv")}
-          {list("R2", pool.r2, (b) => `/r2/${b}`)}
-        </div>
-      </LayerCard.Primary>
-    </LayerCard>
+      <Dialog size="base" className="p-6">
+        <Dialog.Title className="mb-4 text-lg font-semibold">Create a workerd pool</Dialog.Title>
+        <form onSubmit={create} className="flex flex-col gap-4">
+          <Input label="Name" placeholder="shop" className="w-full font-mono" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} error={error} autoFocus />
+          <p className="text-sm text-kumo-subtle">
+            A celld pool comes with its Worker: create the Worker and pick New pool, celld.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button type="button" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={busy} disabled={!name.trim() || !!error}>
+              Create
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </Dialog.Root>
   );
 }
 
