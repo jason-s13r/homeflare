@@ -304,16 +304,28 @@ func run(log *slog.Logger) error {
 		// Give existing runtimes their settings (restarts them once on a change).
 		go func() {
 			var apps []string
+			poolsInUse := map[string]bool{}
 			st.View(func(s store.State) {
 				for _, a := range s.Apps {
 					if _, ok := a.Current(); ok && !a.Stopped {
-						apps = append(apps, a.Name)
+						if a.Runtime == store.PoolRuntime {
+							poolsInUse[a.Pool] = true
+						} else {
+							apps = append(apps, a.Name)
+						}
 					}
 				}
 			})
 			for _, app := range apps {
 				if err := units.Ensure(ctx, app); err != nil {
 					log.Warn("update runtime settings", "app", app, "err", err)
+				}
+			}
+			// Pools: their configs and units up to date, their instances
+			// running (and restarted once if either changed).
+			for p := range poolsInUse {
+				if err := pools.EnsurePool(ctx, p); err != nil {
+					log.Warn("start pool", "pool", p, "err", err)
 				}
 			}
 		}()
@@ -879,13 +891,18 @@ func rejoinRuntimeNetworks(ctx context.Context, pm *podman.Client, log *slog.Log
 	t := time.NewTicker(15 * time.Second)
 	defer t.Stop()
 	for {
-		if nets, err := pm.Networks(ctx, celld.Network("")); err == nil {
-			for _, n := range nets {
-				if joined, err := joinRuntimeNetwork(ctx, pm, n); err != nil {
-					log.Warn("join runtime network", "network", n, "err", err)
-				} else if joined {
-					log.Info("joined runtime network", "network", n)
-				}
+		// The runtimes' networks and the pools' (homeflare-rt-*, homeflare-pool-*).
+		var nets []string
+		for _, prefix := range []string{celld.Network(""), pool.Network("")} {
+			if found, err := pm.Networks(ctx, prefix); err == nil {
+				nets = append(nets, found...)
+			}
+		}
+		for _, n := range nets {
+			if joined, err := joinRuntimeNetwork(ctx, pm, n); err != nil {
+				log.Warn("join runtime network", "network", n, "err", err)
+			} else if joined {
+				log.Info("joined runtime network", "network", n)
 			}
 		}
 		select {
