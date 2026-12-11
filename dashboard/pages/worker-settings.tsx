@@ -122,13 +122,14 @@ export function SettingsTab({ app, onChange }: { app: App; onChange: () => void 
 }
 
 const runtimes = {
-  celld: "celld: a fleet of its own. Its data lives in the app's fleet bucket.",
-  workerd: "workerd: Cloudflare's open-source runtime. Its data lives in a volume on this machine. No containers, Email Sending, service bindings, or Dashboard data browsers yet.",
+  celld: "A celld pool of its own: just this Worker, in a celld fleet named after it. Its data lives in the fleet's bucket.",
+  workerd: "A workerd process of its own: Cloudflare's open-source runtime, just this Worker. Its data lives in a volume on this machine. No containers, Email Sending, service bindings, or Dashboard data browsers yet.",
   pool: "A workerd pool: Workers of the pool run together in a workerd cluster and share its D1, KV and R2. Moving in doesn't copy data: deploy/scripts/migrate-celld.sh copies a celld app's. Service bindings, queue consumers and Workflow bindings reach only Workers in the same pool.",
 } as const;
 
 const describe = (target: string) => (target.startsWith("pool:") ? runtimes.pool : runtimes[target as "celld" | "workerd"]);
-const label = (target: string) => (target.startsWith("pool:") ? `the pool ${target.slice(5)}` : target);
+const label = (target: string) =>
+  target.startsWith("pool:") ? `the workerd pool ${target.slice(5)}` : target === "celld" ? "a celld pool of its own" : "a workerd process of its own";
 
 // Moves the Worker between celld, workerd and the workerd pools, deploying
 // its current build on the new one.
@@ -137,9 +138,7 @@ function RuntimeSection({ app, onChange }: { app: App; onChange: () => void }) {
   const [target, setTarget] = useState<string>();
   const [newPool, setNewPool] = useState("");
   const accounts = useLoad(api.accounts);
-  const accountId = accounts.data?.find((a) =>
-    app.runtime_name === "pool" ? a.homeflare_pool === app.pool : a.homeflare_worker === app.name,
-  )?.id;
+  const accountId = accounts.data?.find((a) => a.homeflare_pool === (app.runtime_name === "pool" ? app.pool : app.name))?.id;
   const choice = target ?? (current === "celld" ? "workerd" : "celld");
   const other = pickedRuntime(choice, newPool);
   const [open, setOpen] = useState(false);

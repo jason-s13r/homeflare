@@ -262,6 +262,9 @@ func (s *Service) Place(app, runtime string) error {
 	}
 	return s.Store.Update(func(st *store.State) error {
 		if st.FindApp(app) == nil {
+			if name != store.PoolRuntime && st.FindPool(app) != nil {
+				return UserError{fmt.Errorf("a Worker outside a workerd pool is a pool of its own, named after it, and the pool %s exists: pick another name, or run it in a pool", app)}
+			}
 			t := now(s.Now)
 			st.Apps = append(st.Apps, store.App{Name: app, Runtime: name, Pool: pool, CreatedOn: t, ModifiedOn: t})
 		}
@@ -350,6 +353,12 @@ func (s *Service) SetRuntime(ctx context.Context, app, name string) error {
 		if err := s.EnsurePoolRecord(poolName); err != nil {
 			return err
 		}
+	} else {
+		clash := false
+		s.Store.View(func(st store.State) { clash = st.FindPool(app) != nil })
+		if clash {
+			return UserError{fmt.Errorf("outside a workerd pool %s is a pool of its own, named after it, but the pool %s exists", app, app)}
+		}
 	}
 	// moved are the app's own D1 databases, R2 buckets and KV namespaces,
 	// which become the pool's when it moves into one (as a deploy into the
@@ -429,6 +438,10 @@ func (s *Service) EnsurePoolRecord(name string) error {
 	return s.Store.Update(func(st *store.State) error {
 		if st.FindPool(name) != nil {
 			return nil
+		}
+		// A Worker outside a pool is a pool of one by its name.
+		if a := st.FindApp(name); a != nil && a.Runtime != store.PoolRuntime {
+			return UserError{fmt.Errorf("%q is the Worker %s's own pool (it runs on %s): pick another name", name, name, a.RuntimeName())}
 		}
 		id := make([]byte, 16)
 		if _, err := rand.Read(id); err != nil {

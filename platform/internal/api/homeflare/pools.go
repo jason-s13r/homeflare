@@ -47,6 +47,10 @@ type poolView struct {
 	R2        []string  `json:"r2"`
 	// Running is how many of its instances run (when the runtime says).
 	Running *int `json:"running,omitempty"`
+	// Worker is set for a pool of one: a Worker outside a workerd pool (its
+	// own celld fleet, or its own workerd process), which the pool is named
+	// after. Runtime says which.
+	Worker string `json:"worker,omitempty"`
 }
 
 func (h *handlers) listPools(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
@@ -77,11 +81,37 @@ func (h *handlers) listPools(w http.ResponseWriter, r *http.Request, _ auth.Prin
 			}
 			out = append(out, v)
 		}
+		for _, a := range st.Apps {
+			if a.Runtime == store.PoolRuntime {
+				continue
+			}
+			v := poolView{ID: store.FleetAccountID(a.Name), Name: a.Name, Runtime: a.RuntimeName(), Instances: 1, CreatedOn: a.CreatedOn,
+				Worker: a.Name, Apps: []string{a.Name}, D1: []string{}, KV: []string{}, R2: []string{}}
+			for _, d := range st.D1 {
+				if d.App == a.Name {
+					v.D1 = append(v.D1, d.Name)
+				}
+			}
+			for _, n := range st.KV {
+				if n.App == a.Name {
+					v.KV = append(v.KV, n.Title)
+				}
+			}
+			for _, b := range st.R2 {
+				if b.App == a.Name {
+					v.R2 = append(v.R2, b.Name)
+				}
+			}
+			out = append(out, v)
+		}
 	})
 	if ps, ok := h.d.Deploy.Pools.(interface {
 		PoolState(ctx context.Context, pool string) (active, total int)
 	}); ok {
 		for i := range out {
+			if out[i].Worker != "" {
+				continue
+			}
 			active, _ := ps.PoolState(r.Context(), out[i].Name)
 			out[i].Running = &active
 		}

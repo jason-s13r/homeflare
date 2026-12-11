@@ -251,11 +251,12 @@ func (h *handlers) account() map[string]any {
 	}
 }
 
-// Accounts: one per pool, and one per Worker outside a pool (its own fleet
-// on celld, or its own workerd process). A pool's id (or name) as
-// account_id scopes a request to the pool: Workers uploaded there run in
-// it, and D1, KV and R2 made there belong to it. A Worker's own account
-// scopes to that Worker and to storage no Worker binds yet.
+// Accounts are pools: a workerd pool runs many Workers together, and a
+// Worker outside one is a pool of one, named after it (its own celld fleet,
+// or its own workerd process). A pool's id (or name) as account_id scopes a
+// request to the pool: Workers uploaded to a workerd pool run in it, and D1,
+// KV and R2 made there belong to it. A pool of one takes only its Worker,
+// and sees its storage and storage no Worker binds yet.
 //
 // Homeflare's original account id isn't listed but still works, for
 // configs that name it: it sees everything, and a new Worker uploaded
@@ -268,7 +269,7 @@ func (h *handlers) accounts() []map[string]any {
 				"id": p.ID, "name": p.Name, "type": "standard", "created_on": p.CreatedOn,
 				"settings":          map[string]any{"enforce_twofactor": false},
 				"homeflare_pool":    p.Name,
-				"homeflare_runtime": "pool",
+				"homeflare_runtime": "workerd",
 			})
 		}
 		for _, a := range st.Apps {
@@ -278,6 +279,7 @@ func (h *handlers) accounts() []map[string]any {
 			out = append(out, map[string]any{
 				"id": store.FleetAccountID(a.Name), "name": a.Name, "type": "standard", "created_on": a.CreatedOn,
 				"settings":          map[string]any{"enforce_twofactor": false},
+				"homeflare_pool":    a.Name,
 				"homeflare_worker":  a.Name,
 				"homeflare_runtime": a.RuntimeName(),
 			})
@@ -324,7 +326,7 @@ func (h *handlers) accountPool(id string) (string, bool) {
 			return
 		}
 		for _, a := range st.Apps {
-			if a.Runtime != store.PoolRuntime && store.FleetAccountID(a.Name) == id {
+			if a.Runtime != store.PoolRuntime && (store.FleetAccountID(a.Name) == id || a.Name == id) {
 				scope, ok = fleetScope(a.Name), true
 				return
 			}

@@ -36,13 +36,14 @@ export function RuntimePicker({
 }) {
   const pools = useLoad(api.pools);
   const items: Record<string, string> = {};
-  if (withDefault) items[""] = "Default (pool default unless set otherwise)";
-  items.celld = "celld";
-  items.workerd = "workerd";
-  for (const p of pools.data ?? []) items[`pool:${p.name}`] = `pool ${p.name}`;
-  items[NEW_POOL] = "New pool…";
+  if (withDefault) items[""] = "Default (workerd pool default, unless set otherwise)";
+  for (const p of pools.data ?? []) if (!p.worker) items[`pool:${p.name}`] = `workerd pool ${p.name}`;
+  items[NEW_POOL] = "New workerd pool…";
+  items.celld = "celld pool of its own";
+  items.workerd = "workerd process of its own";
   if (exclude) delete items[exclude];
   const exists = (n: string) => pools.data?.some((p) => p.name === n);
+  // exists covers pools of one too: their names are taken.
   const nameError = poolNameError(newPool) ?? (exists(newPool) ? "That pool exists: pick it above" : undefined);
   return (
     <div className="flex flex-wrap items-end gap-2">

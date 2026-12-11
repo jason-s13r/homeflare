@@ -490,7 +490,7 @@ export type Token = {
   value?: string;
 };
 
-/** An account: a pool, or a Worker outside a pool (its own fleet or process). */
+/** An account: a pool. homeflare_runtime is workerd or celld; homeflare_worker marks a pool of one. */
 export type Account = {
   id: string;
   name: string;
@@ -886,14 +886,16 @@ export type R2Bucket = {
   homeflare_pool?: string;
 };
 
-/** A workerd pool: Homeflare's equivalent of a Cloudflare account. */
+/** A pool, Homeflare's equivalent of a Cloudflare account: a workerd pool of many Workers, or a Worker's own (celld or workerd). */
 export type Pool = {
   id: string;
   name: string;
   runtime: string;
   instances: number;
-  /** How many instances are running. */
+  /** How many instances are running (workerd pools). */
   running?: number;
+  /** A pool of one: the Worker it's named after, on its own celld fleet or workerd process. */
+  worker?: string;
   created_on: string;
   apps: string[];
   d1: string[];

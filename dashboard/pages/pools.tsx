@@ -5,7 +5,7 @@ import { CirclesThreeIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { api, type Pool } from "../api";
 import { ago, fullDate, notifyError, toasts, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
-import { AccountIdTable, WranglerSetup } from "../components/account-ids";
+import { PoolTable, WranglerSetup } from "../components/account-ids";
 
 const kinds = { d1: "D1 database", kv: "KV namespace", r2: "R2 bucket" } as const;
 type Kind = keyof typeof kinds;
@@ -35,12 +35,11 @@ export function PoolsPage({ domain }: { domain: string }) {
     <>
       <PageHeader
         title="Pools"
-        description="Workers in a pool run together in a workerd cluster and share its D1 databases, KV namespaces and R2 buckets. Each pool is an account, as is each Worker outside a pool: deploy with its ID as CLOUDFLARE_ACCOUNT_ID."
+        description="A pool is an account: deploy into one with its ID as CLOUDFLARE_ACCOUNT_ID, and it decides the runtime. A workerd pool runs many Workers together in a workerd cluster, sharing its D1, KV and R2. A celld pool is one Worker in a celld fleet of its own, named after it."
       />
       {pools.error && <Banner variant="error">{pools.error.message}</Banner>}
-      <h2 className="mb-2 text-base font-semibold">Accounts</h2>
       <LayerCard className="mb-4 p-0">
-        <AccountIdTable pools={pools.data} />
+        <PoolTable pools={pools.data} />
       </LayerCard>
       <LayerCard className="mb-8">
         <LayerCard.Secondary>Deploy with Wrangler</LayerCard.Secondary>
@@ -48,7 +47,7 @@ export function PoolsPage({ domain }: { domain: string }) {
           <WranglerSetup domain={domain} />
         </LayerCard.Primary>
       </LayerCard>
-      <h2 className="mb-2 text-base font-semibold">Pools</h2>
+      <h2 className="mb-2 text-base font-semibold">workerd pools</h2>
       {pools.loading && !pools.data && <Loader />}
       {pools.data && pools.data.length === 0 && (
         <LayerCard>
@@ -62,10 +61,10 @@ export function PoolsPage({ domain }: { domain: string }) {
         </LayerCard>
       )}
       <div className="flex flex-col gap-4">
-        {pools.data?.map((p) => <PoolCard key={p.id} pool={p} onChange={pools.reload} />)}
+        {pools.data?.filter((p) => !p.worker).map((p) => <PoolCard key={p.id} pool={p} onChange={pools.reload} />)}
       </div>
       <form onSubmit={create} className="mt-6 flex items-end gap-2">
-        <Input label="New pool" placeholder="shop" className="w-64 font-mono" value={name} onChange={(e) => setName(e.target.value)} />
+        <Input label="New workerd pool" placeholder="shop" className="w-64 font-mono" value={name} onChange={(e) => setName(e.target.value)} />
         <Button type="submit" icon={PlusIcon} loading={busy} disabled={!name.trim()}>
           Create pool
         </Button>

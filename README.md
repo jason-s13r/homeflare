@@ -18,12 +18,12 @@ browser ──▶ homeflare pod
              └─ homeflare-cloudflared  optional: public domains through a Cloudflare Tunnel
 ```
 
-Everything runs as rootless Podman Quadlets in `~/.config/containers/systemd/homeflare/`. Every Worker is served at `https://<app>.<domain>`, and runs in one of two ways:
+Everything runs as rootless Podman Quadlets in `~/.config/containers/systemd/homeflare/`. Every Worker is served at `https://<app>.<domain>` and runs in a pool, and the pool decides the runtime:
 
-- **In a pool** (the default): stock [workerd](https://github.com/cloudflare/workerd) in cluster mode, shared by the pool's Workers, which also share its D1, KV and R2. Data is in the pool's bucket.
-- **On [celld](https://celld.dev)**: a fleet of its own, with its data in its own bucket prefix. (Or a workerd process of its own, with its data in a volume.)
+- **workerd pool** (the default, `default`): stock [workerd](https://github.com/cloudflare/workerd) in cluster mode, running many Workers that share its D1, KV and R2.
+- **celld pool**: one Worker in a [celld](https://celld.dev) fleet of its own, named after it.
 
-Storage is S3: RustFS in the pod, or a bucket. A Worker moves between the two in Settings → Runtime; its data doesn't move with it. [SPEC.md](SPEC.md) has the design.
+Storage is S3: RustFS in the pod, or a bucket. A Worker moves between pools in Settings → Runtime; its data doesn't move with it. [SPEC.md](SPEC.md) has the design.
 
 ## Requirements
 
@@ -68,9 +68,9 @@ npx wrangler deploy
 
 `homeflare-wrangler` (installed into `~/.local/bin`) does the same without Node on the host, reading the token and account from `~/.config/homeflare/wrangler.env`.
 
-Accounts: each pool is one, and so is each Worker outside a pool. A pool's name also works as its account ID, and a new name creates the pool (`CLOUDFLARE_ACCOUNT_ID=shop`). The Pools page lists every account ID.
+Each pool is an account, and the Pools page lists their IDs. A pool's name also works as its ID, and a new name creates a workerd pool (`CLOUDFLARE_ACCOUNT_ID=shop`). A celld pool takes only its own Worker.
 
-`deploy`, `versions`, `rollback`, `secret`, `secrets-store`, `tail`, `d1`, `kv` and `r2` work. Bindings: Durable Objects, D1, R2, KV, Queues, Workflows, Rate Limiting, Email Sending, Media Transformations, Containers, version metadata, vars, secrets and static assets. Pools add Secrets Store, Worker Loaders and Workflow schedules. Others are refused by name.
+`deploy`, `versions`, `rollback`, `secret`, `secrets-store`, `tail`, `d1`, `kv` and `r2` work. Bindings: Durable Objects, D1, R2, KV, Queues, Workflows, Rate Limiting, Email Sending, Media Transformations, Containers, version metadata, vars, secrets and static assets. workerd pools add Secrets Store, Worker Loaders and Workflow schedules. Others are refused by name.
 
 **From git**: connect a repository in the Dashboard (Create → Import a repository). Pushes build and deploy like Cloudflare's Workers Builds, found by polling or a webhook. A static site needs no Wrangler config.
 
@@ -88,15 +88,15 @@ Every deployment keeps its build, so any can be rolled back to. Variables and se
 - **DNS** (`HOMEFLARE_DNS=on`): a resolver for your LAN and tailnet that answers for Homeflare's names.
 - **Media** (`HOMEFLARE_MEDIA=on`): ffmpeg for the `media` binding.
 - **Containers** (`HOMEFLARE_CONTAINERS=on`): Durable Object containers on rootless Podman, sized by instance type, fenced off the LAN.
-- **Usage**: each pool's month measured against Cloudflare's Workers plans, as a guide for moving there.
+- **Usage**: each workerd pool's month measured against Cloudflare's Workers plans, as a guide for moving there.
 - **Backups** (`HOMEFLARE_BACKUP_BUCKET`): a daily rclone mirror of every bucket and the platform's state.
 
 ![A Worker's metrics](docs/dashboard-metrics.png)
 
 ## Differences from Cloudflare
 
-- In a pool, D1, KV and R2 belong to the pool, and only its Workers can bind them. Service bindings, queue consumers and Workflow bindings reach only Workers in the same pool.
-- On celld, a D1 database, R2 bucket, KV namespace or queue belongs to the one Worker that binds it, and reaching its data (`d1 execute --remote`, `kv key get`, …) needs that Worker running.
+- In a workerd pool, D1, KV and R2 belong to the pool, and only its Workers can bind them. Service bindings, queue consumers and Workflow bindings reach only Workers in the same pool.
+- In a celld pool, a D1 database, R2 bucket, KV namespace or queue belongs to the one Worker that binds it, and reaching its data (`d1 execute --remote`, `kv key get`, …) needs that Worker running.
 - Workers AI, Vectorize, Hyperdrive, Browser Rendering, Analytics Engine, Images and dispatch namespaces aren't available.
 - Path and wildcard routes aren't served; routes map whole hostnames. Routes from a config become custom domains and stay when they leave it.
 - D1 results list columns alphabetically. `vars` are strings (others become JSON text).
