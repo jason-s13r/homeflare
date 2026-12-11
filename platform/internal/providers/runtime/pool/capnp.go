@@ -86,6 +86,8 @@ type Base struct {
 	Usage, UsageToken string
 	// Door is the key the admin Worker sends to the apps' doors (App.Door).
 	Door string
+	// Consumers are the pool's queues' consumers, by queue.
+	Consumers map[string]PoolConsumer
 	// Crons are each app's cron expressions. workerd arms the cron Workers
 	// of the base config only, so each app's is here, calling the app.
 	Crons map[string][]string
@@ -218,6 +220,38 @@ func BaseConfig(b Base) string {
 	w("      bindings = [(name = \"BLOBS\", service = \"r2-blobs\")])),\n")
 	w("    (name = \"r2-blobs\", bucket = (path = \"r2\")),\n")
 	w("    (name = \"do-storage\", disk = (path = \"/data/do\", writable = true)),\n")
+	// The pool's queues: shards are Durable Objects, so messages fail over
+	// with the instances; each consumer is a binding to its app.
+	consumers := map[string]map[string]any{}
+	var queueBindings []string
+	consumerApps := map[string]string{}
+	for _, q := range sortedKeys(b.Consumers) {
+		c := b.Consumers[q]
+		binding, ok := consumerApps[c.App]
+		if !ok {
+			binding = fmt.Sprintf("CONSUMER_%d", len(consumerApps))
+			consumerApps[c.App] = binding
+			queueBindings = append(queueBindings, fmt.Sprintf("        (name = %s, service = %s),\n", str(binding), str(c.App)))
+		}
+		entry := map[string]any{"consumer": binding}
+		for k, v := range c.Settings {
+			entry[k] = v
+		}
+		consumers[q] = entry
+	}
+	w("    (name = \"queues\", worker = (\n")
+	w("      modules = [(name = \"queues.js\", bundled = \"/workerd/queues.js\")],\n")
+	w("      compatibilityDate = \"2026-01-01\",\n")
+	w("      compatibilityFlags = [\"service_binding_extra_handlers\"],\n")
+	w("      durableObjectNamespaces = [(className = \"QueueShard\", uniqueKey = \"hf-queues\", enableSql = true)],\n")
+	w("      durableObjectStorage = (localDisk = \"do-storage\"),\n")
+	w("      bindings = [\n")
+	w("        (name = \"SHARD\", durableObjectNamespace = \"QueueShard\"),\n")
+	for _, l := range queueBindings {
+		s.WriteString(l)
+	}
+	w("        (name = \"CLUSTERED\", json = \"true\"),\n")
+	w("        (name = \"CONSUMERS\", json = %s)])),\n", str(jsonText(consumers)))
 	// Each schedule is a Durable Object whose alarm runs it, so an
 	// occurrence runs once in the cluster, however many instances.
 	for _, app := range sortedKeys(b.Crons) {
@@ -292,6 +326,11 @@ type App struct {
 	Services   []ServiceBinding
 	RateLimits []RateLimit
 	Crons      []string
+	// Producers are queue bindings (Binding.ID: the queue), to the pool's
+	// queues service; Consumers the queues the app consumes, which the base
+	// config delivers (queuesFile).
+	Producers []Binding
+	Consumers []QueueConsumer
 	// Door, when set, puts doorJS in front of the app's main module: the
 	// admin Worker's way to import and export the app's Durable Objects.
 	Door string
@@ -301,6 +340,19 @@ type Binding struct{ Name, ID string }
 
 // ServiceBinding binds a Worker of the pool (Service), at an entrypoint.
 type ServiceBinding struct{ Name, Service, Entrypoint string }
+
+// QueueConsumer is a queue the app's queue() handler consumes, with the
+// queues Worker's settings (maxBatchSize and so on).
+type QueueConsumer struct {
+	Queue    string         `json:"queue"`
+	Settings map[string]any `json:"settings,omitempty"`
+}
+
+// PoolConsumer is a queue's consumer, for the base config.
+type PoolConsumer struct {
+	App      string
+	Settings map[string]any
+}
 
 // RateLimit is a rate limit binding: Namespace's counts, Limit calls per
 // Period seconds (10 or 60).
@@ -383,6 +435,9 @@ func AppConfig(a App) (string, error) {
 		} else {
 			add("(name = %s, service = %s)", str(sb.Name), str(sb.Service))
 		}
+	}
+	for _, q := range a.Producers {
+		add("(name = %s, queue = (name = \"queues\", props = (json = %s)))", str(q.Name), str(jsonText(map[string]string{"queue": q.ID})))
 	}
 	for _, rl := range a.RateLimits {
 		add(`(name = %s, service = (name = %s, entrypoint = "RateLimit", props = (json = %s)))`, str(rl.Name), str(a.Name+"-ratelimit"),

@@ -254,3 +254,33 @@ func TestAppConfigServicesLimitsCrons(t *testing.T) {
 		}
 	}
 }
+
+// Queues: producers bind the pool's queues Worker with the queue in props;
+// the base config delivers each queue to its consumer.
+func TestQueues(t *testing.T) {
+	a, err := appFromConfig("shop", map[string]any{"queues": map[string]any{
+		"producers": []any{map[string]any{"binding": "JOBS", "queue": "jobs"}},
+		"consumers": []any{map[string]any{"queue": "jobs", "max_batch_size": float64(5)}},
+	}})
+	if err != nil || len(a.Producers) != 1 || len(a.Consumers) != 1 || a.Consumers[0].Settings["maxBatchSize"] != float64(5) {
+		t.Fatalf("%+v %v", a, err)
+	}
+	a.Modules = []Module{{Name: "index.js", File: "index.js"}}
+	text, err := AppConfig(a)
+	if err != nil || !strings.Contains(text, `(name = "JOBS", queue = (name = "queues", props = (json = "{\"queue\":\"jobs\"}")))`) {
+		t.Errorf("producer (%v):\n%s", err, text)
+	}
+	base := BaseConfig(Base{Bucket: "s3://b", Consumers: map[string]PoolConsumer{"jobs": {App: "shop", Settings: a.Consumers[0].Settings}}})
+	for _, want := range []string{
+		`(name = "queues", worker = (`, `bundled = "/workerd/queues.js"`, `uniqueKey = "hf-queues"`,
+		`(name = "CONSUMER_0", service = "shop")`,
+		`(name = "CONSUMERS", json = "{\"jobs\":{\"consumer\":\"CONSUMER_0\",\"maxBatchSize\":5}}")`,
+	} {
+		if !strings.Contains(base, want) {
+			t.Errorf("missing %s in the base config", want)
+		}
+	}
+	if _, err := appFromConfig("x", map[string]any{"queues": map[string]any{"consumers": []any{map[string]any{"queue": "q", "type": "http_pull"}}}}); err == nil {
+		t.Error("a pull consumer")
+	}
+}

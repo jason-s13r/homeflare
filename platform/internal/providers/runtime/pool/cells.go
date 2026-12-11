@@ -36,6 +36,19 @@ const classesFile = "classes.json"
 // runs.
 const cronsFile = "crons.json"
 
+// queuesFile holds the queues a deployment consumes, which the base config
+// delivers.
+const queuesFile = "queues.json"
+
+// consumers are the queues the app's current deployment consumes.
+func (r *Runtime) consumers(pool, app string) []QueueConsumer {
+	var out []QueueConsumer
+	if b, err := os.ReadFile(filepath.Join(r.poolDir(pool), "apps", app, "current", queuesFile)); err == nil {
+		_ = json.Unmarshal(b, &out)
+	}
+	return out
+}
+
 var capnpClass = regexp.MustCompile(`\(className = "([^"]+)", uniqueKey = "([^"]+)"`)
 
 // classes are the app's current classes, each with its uniqueKey.

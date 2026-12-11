@@ -207,7 +207,6 @@ func (r *Runtime) pool(app string) (Info, error) {
 
 // unsupported are config keys a pool can't run yet, and why.
 var unsupported = map[string]string{
-	"queues":                "Queues",
 	"workflows":             "Workflows",
 	"worker_loaders":        "Worker Loaders",
 	"containers":            "Containers",
@@ -278,6 +277,19 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		return runtime.DeployResult{}, err
 	}
 	app.Modules = mods
+	// A queue has one consumer, as on Cloudflare.
+	for _, other := range info.Apps {
+		if other == req.App {
+			continue
+		}
+		for _, qc := range r.consumers(pool, other) {
+			for _, mine := range app.Consumers {
+				if mine.Queue == qc.Queue {
+					return runtime.DeployResult{}, fmt.Errorf("%w: the queue %s already has a consumer, the Worker %s", ErrUnsupported, qc.Queue, other)
+				}
+			}
+		}
+	}
 	for _, sb := range app.Services {
 		if sb.Service != req.App && !slices.Contains(info.Apps, sb.Service) {
 			return runtime.DeployResult{}, fmt.Errorf("%w: the service binding %s: %q isn't a Worker of the pool %s (pool Workers bind only each other)", ErrUnsupported, sb.Name, sb.Service, pool)
@@ -310,6 +322,12 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 	cb, _ := json.Marshal(classes)
 	if err := os.WriteFile(filepath.Join(dir, classesFile), cb, 0o644); err != nil {
 		return runtime.DeployResult{}, err
+	}
+	if len(app.Consumers) > 0 {
+		qb, _ := json.Marshal(app.Consumers)
+		if err := os.WriteFile(filepath.Join(dir, queuesFile), qb, 0o644); err != nil {
+			return runtime.DeployResult{}, err
+		}
 	}
 	if len(app.Crons) > 0 {
 		cr, _ := json.Marshal(app.Crons)
@@ -469,6 +487,39 @@ func appFromConfig(name string, c map[string]any) (App, error) {
 			return a, fmt.Errorf("ratelimits: %s: simple.period must be 10 or 60", str0(m["name"]))
 		}
 		a.RateLimits = append(a.RateLimits, RateLimit{Name: str0(m["name"]), Namespace: fmt.Sprint(m["namespace_id"]), Limit: int(limit), Period: int(period)})
+	}
+	if q, ok := c["queues"].(map[string]any); ok {
+		for _, p := range list(q["producers"]) {
+			m, _ := p.(map[string]any)
+			a.Producers = append(a.Producers, Binding{Name: str0(m["binding"]), ID: str0(m["queue"])})
+		}
+		var consumers []any
+		switch v := q["consumers"].(type) {
+		case []any:
+			consumers = v
+		case []map[string]any:
+			for _, m := range v {
+				consumers = append(consumers, m)
+			}
+		}
+		for _, x := range consumers {
+			m, _ := x.(map[string]any)
+			if t, _ := m["type"].(string); t == "http_pull" {
+				return a, fmt.Errorf("queues: %s: pull consumers aren't supported in a pool", str0(m["queue"]))
+			}
+			qc := QueueConsumer{Queue: str0(m["queue"]), Settings: map[string]any{}}
+			for from, to := range map[string]string{
+				"max_batch_size": "maxBatchSize", "max_batch_timeout": "maxBatchTimeout", "max_retries": "maxRetries",
+				"dead_letter_queue": "deadLetterQueue", "retry_delay": "retryDelay", "max_concurrency": "maxConcurrency",
+			} {
+				if v, ok := m[from]; ok && v != nil {
+					qc.Settings[to] = v
+				}
+			}
+			if qc.Queue != "" {
+				a.Consumers = append(a.Consumers, qc)
+			}
+		}
 	}
 	if t, ok := c["triggers"].(map[string]any); ok {
 		// The stored crons arrive as []string, a project's as []any.
@@ -651,6 +702,12 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 		}
 		_, err := os.Stat(filepath.Join(cur, "assets"))
 		base.Routes = append(base.Routes, Route{App: app, Assets: err == nil})
+		for _, qc := range r.consumers(pool, app) {
+			if base.Consumers == nil {
+				base.Consumers = map[string]PoolConsumer{}
+			}
+			base.Consumers[qc.Queue] = PoolConsumer{App: app, Settings: qc.Settings}
+		}
 		if b, err := os.ReadFile(filepath.Join(cur, cronsFile)); err == nil {
 			var crons []string
 			if json.Unmarshal(b, &crons) == nil && len(crons) > 0 {
