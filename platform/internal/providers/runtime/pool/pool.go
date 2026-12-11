@@ -652,6 +652,11 @@ func (r *Runtime) EnsurePool(ctx context.Context, pool string) error {
 		return err
 	}
 	info, _ := r.Lookup(pool)
+	// Quadlet's network unit makes the network; the pod joins it before
+	// an instance starts, so Caddy reaches instances as soon as they serve.
+	if err := r.Units.Start(ctx, Network(pool)+"-network.service"); err != nil {
+		return fmt.Errorf("make network %s: %w", Network(pool), err)
+	}
 	if err := r.Units.Join(ctx, Network(pool)); err != nil {
 		return fmt.Errorf("join %s: %w", Network(pool), err)
 	}
