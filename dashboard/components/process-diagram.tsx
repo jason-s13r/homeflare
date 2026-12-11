@@ -155,9 +155,7 @@ export function ProcessDiagram({ kind, name }: { kind: ProcessKind; name: string
     : { id: "root", icon: GearSixIcon, title: name, children: kids.filter((k) => k.id !== "unit").concat(kids.find((k) => k.id === "unit")?.children ?? []), details: kids.find((k) => k.id === "unit")?.details, meta: kids.find((k) => k.id === "unit")?.meta };
   return (
     <>
-      <div className="rounded-lg bg-kumo-base p-3 ring ring-kumo-line">
-        <Tree nodes={[root]} depth={1} label={`${name}: what reaches it, what runs it, and what it uses`} />
-      </div>
+      <Tree nodes={[root]} depth={1} label={`${name}: what reaches it, what runs it, and what it uses`} />
       {d.quadlet?.text && (
         <details className="mt-4 overflow-hidden rounded-lg bg-kumo-base ring ring-kumo-line">
           <summary className="flex cursor-pointer items-center gap-2 px-4 py-2.5 text-sm font-medium">

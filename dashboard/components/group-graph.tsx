@@ -179,27 +179,15 @@ export function GroupDiagram({ group }: { group: ProcessGroup }) {
 
   const nets = shownNetworks(group.networks);
   const up = group.members.filter(isUp).length;
-  return (
-    <div className="rounded-lg bg-kumo-base p-3 ring ring-kumo-line">
-      <Tree
-        nodes={nodes}
-        depth={0}
-        label={`${group.kind} ${group.name}: what reaches it, and what each container uses`}
-        actions={
-          <span className="mr-auto flex flex-wrap items-center gap-3 text-kumo-subtle">
-            <span>
-              <span className="font-medium text-kumo-default">{group.name}</span> · {up} of {group.members.length} up
-            </span>
-            {nets.map((n) => (
-              <span key={n} className="flex items-center gap-1">
-                <NetworkIcon /> {n}
-              </span>
-            ))}
-          </span>
-        }
-      />
-    </div>
-  );
+  const root: TreeNode = {
+    id: "group",
+    icon: CirclesThreeIcon,
+    title: group.name,
+    meta: <Status label={`${up}/${group.members.length} up`} dot={upDot(up, group.members.length)} />,
+    note: nets.length ? `networks ${nets.join(", ")}` : undefined,
+    children: nodes,
+  };
+  return <Tree nodes={[root]} depth={1} label={`${group.kind} ${group.name}: what reaches it, and what each container uses`} />;
 }
 
 function hostsNode(id: string, hosts: ServiceHost[]): TreeNode {

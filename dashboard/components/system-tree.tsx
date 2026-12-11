@@ -111,10 +111,12 @@ export function SystemTree({ procs }: { procs: ProcessList }) {
     id: "host",
     icon: DesktopTowerIcon,
     title: host?.hostname ?? "This machine",
-    note: host ? `${host.distribution} · ${host.cpus} cores · ${formatBytes(used)} of ${formatBytes(host.mem_total)} memory · up ${uptime(host.uptime)}` : undefined,
+    note: host ? `${host.distribution} · ${host.cpus} cores` : undefined,
     href: "/processes",
     details: host
       ? [
+          ["Memory", `${formatBytes(used)} of ${formatBytes(host.mem_total)}`],
+          ["Up", uptime(host.uptime)],
           ["Kernel", host.kernel],
           ["Podman", host.podman_version],
         ]
@@ -122,8 +124,6 @@ export function SystemTree({ procs }: { procs: ProcessList }) {
     children: nodes,
   };
   return (
-    <div className="rounded-lg bg-kumo-base p-3 ring ring-kumo-line">
-      <Tree nodes={[root]} depth={1} label="Homeflare on this machine" />
-    </div>
+<Tree nodes={[root]} depth={1} label="Homeflare on this machine" />
   );
 }

@@ -143,9 +143,7 @@ export function WorkerDiagram({ app }: { app: App }) {
     children: kids,
   };
   return (
-    <div className="rounded-lg bg-kumo-base p-3 ring ring-kumo-line">
-      <Tree nodes={[root]} depth={1} label={`${app.name}: what reaches it, what it binds and where it runs`} />
-    </div>
+<Tree nodes={[root]} depth={1} label={`${app.name}: what reaches it, what it binds and where it runs`} />
   );
 }
 
