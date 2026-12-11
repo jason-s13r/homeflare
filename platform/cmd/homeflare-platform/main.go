@@ -302,6 +302,16 @@ func run(log *slog.Logger) error {
 	}
 	if units != nil {
 		// Give existing runtimes their settings (restarts them once on a change).
+		// A Worker in a pool owns nothing itself: what it brought in is the
+		// pool's (as for one moved into a pool before the move did that).
+		_ = st.Update(func(s *store.State) error {
+			for _, a := range s.Apps {
+				if a.Runtime == store.PoolRuntime && a.Pool != "" {
+					s.MoveIntoPool(a.Name, a.Pool)
+				}
+			}
+			return nil
+		})
 		go func() {
 			var apps []string
 			poolsInUse := map[string]bool{}

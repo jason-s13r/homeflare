@@ -750,3 +750,52 @@ type IssueState struct {
 	Status string    `json:"status"` // resolved | ignored
 	At     time.Time `json:"at"`     // when; a resolved issue seen after this is active again
 }
+
+// ResourceRef names a D1 database (by UUID), R2 bucket or KV namespace.
+type ResourceRef struct{ Kind, ID string }
+
+// MoveIntoPool makes the app's own D1 databases, R2 buckets and KV
+// namespaces the pool's, as a Worker that moves into a pool brings them, and
+// returns what it moved.
+func (st *State) MoveIntoPool(app, pool string) []ResourceRef {
+	var moved []ResourceRef
+	for i := range st.D1 {
+		if st.D1[i].App == app && st.D1[i].Pool == "" {
+			st.D1[i].App, st.D1[i].Pool = "", pool
+			moved = append(moved, ResourceRef{"d1", st.D1[i].UUID})
+		}
+	}
+	for i := range st.R2 {
+		if st.R2[i].App == app && st.R2[i].Pool == "" {
+			st.R2[i].App, st.R2[i].Pool = "", pool
+			moved = append(moved, ResourceRef{"r2", st.R2[i].Name})
+		}
+	}
+	for i := range st.KV {
+		if st.KV[i].App == app && st.KV[i].Pool == "" {
+			st.KV[i].App, st.KV[i].Pool = "", pool
+			moved = append(moved, ResourceRef{"kv", st.KV[i].ID})
+		}
+	}
+	return moved
+}
+
+// ReturnToApp undoes MoveIntoPool.
+func (st *State) ReturnToApp(app string, moved []ResourceRef) {
+	for _, r := range moved {
+		switch r.Kind {
+		case "d1":
+			if d := st.FindD1(r.ID); d != nil {
+				d.App, d.Pool = app, ""
+			}
+		case "r2":
+			if b := st.FindR2(r.ID); b != nil {
+				b.App, b.Pool = app, ""
+			}
+		case "kv":
+			if n := st.FindKV(r.ID); n != nil {
+				n.App, n.Pool = app, ""
+			}
+		}
+	}
+}

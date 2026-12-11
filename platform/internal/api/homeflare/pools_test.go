@@ -91,3 +91,46 @@ func TestPoolAccounts(t *testing.T) {
 		t.Fatalf("existing Worker under a pool: %d", r.Status)
 	}
 }
+
+// A Worker that moves into a pool brings its own D1 databases and R2 buckets:
+// they become the pool's, as a deploy into the pool would make them.
+func TestMoveIntoPoolTakesResources(t *testing.T) {
+	e := newEnv(t)
+	tok := e.setupAdmin()
+	var main string
+	e.st.View(func(st store.State) { main = st.Account.ID })
+	acct := "/client/v4/accounts/" + main
+	r := e.json("POST", acct+"/d1/database", tok, map[string]string{"name": "games"})
+	var db struct {
+		UUID string `json:"uuid"`
+	}
+	_ = json.Unmarshal(r.Result, &db)
+	meta := map[string]any{
+		"main_module": "index.js", "compatibility_date": "2026-11-01",
+		"bindings": []map[string]any{
+			{"name": "DB", "type": "d1", "id": db.UUID},
+			{"name": "FILES", "type": "r2_bucket", "bucket_name": "game-files"},
+		},
+	}
+	body, ct := scriptUpload(t, meta, map[string]string{"index.js": "export default {}"})
+	if r := e.upload("PUT", acct+"/workers/scripts/game", tok, body, ct); !r.Success {
+		t.Fatalf("upload: %+v", r.Errors)
+	}
+	owner := func() (d1, r2 [2]string) {
+		e.st.View(func(st store.State) {
+			d := st.FindD1(db.UUID)
+			b := st.FindR2("game-files")
+			d1, r2 = [2]string{d.App, d.Pool}, [2]string{b.App, b.Pool}
+		})
+		return
+	}
+	if d1, r2 := owner(); d1 != [2]string{"game", ""} || r2 != [2]string{"game", ""} {
+		t.Fatalf("before: d1 %v r2 %v", d1, r2)
+	}
+	if r := e.json("POST", "/homeflare/v1/apps/game/runtime", tok, map[string]string{"runtime": "pool:arcade"}); !r.Success {
+		t.Fatalf("move: %+v", r.Errors)
+	}
+	if d1, r2 := owner(); d1 != [2]string{"", "arcade"} || r2 != [2]string{"", "arcade"} {
+		t.Fatalf("after: d1 %v r2 %v", d1, r2)
+	}
+}

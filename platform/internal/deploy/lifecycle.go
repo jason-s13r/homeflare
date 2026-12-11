@@ -266,6 +266,10 @@ func (s *Service) SetRuntime(ctx context.Context, app, name string) error {
 			return err
 		}
 	}
+	// moved are the app's own D1 databases, R2 buckets and KV namespaces,
+	// which become the pool's when it moves into one (as a deploy into the
+	// pool would make them), and the app's again if the move is undone.
+	var moved []store.ResourceRef
 	set := func(name, pool string) error {
 		return s.Store.Update(func(st *store.State) error {
 			a := st.FindApp(app)
@@ -275,6 +279,12 @@ func (s *Service) SetRuntime(ctx context.Context, app, name string) error {
 			a.Runtime, a.Pool = name, pool
 			if name == "celld" {
 				a.Runtime = ""
+			}
+			if name == store.PoolRuntime {
+				moved = append(moved, st.MoveIntoPool(app, pool)...)
+			} else {
+				st.ReturnToApp(app, moved)
+				moved = nil
 			}
 			return nil
 		})

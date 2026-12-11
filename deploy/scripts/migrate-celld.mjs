@@ -104,9 +104,9 @@ async function d1(id, file) {
   const db = new DatabaseSync(file, { readOnly: true });
   const objects = own(db);
   const tables = objects.filter((o) => o.type === "table");
-  const there = (await query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"))[0].results.map((r) => r.name);
+  const there = ((await query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"))[0].results ?? []).map((r) => r.name);
   let held = 0;
-  for (const t of there) held += Number((await query(`SELECT count(*) AS n FROM "${t.replaceAll('"', '""')}"`))[0].results[0].n);
+  for (const t of there) held += Number((await query(`SELECT count(*) AS n FROM "${t.replaceAll('"', '""')}"`))[0].results?.[0]?.n ?? 0);
   if (held && !replace) {
     note(`D1 ${id}: skipped, it already holds ${held} rows in ${there.join(", ")} (--replace to overwrite)`);
     db.close();
@@ -155,9 +155,10 @@ async function durableObject(cls, scope, file) {
   const want = count(dump);
   if (!replace) {
     const now = await call("GET", path + "/export" + q);
+    // Its code may have made its tables already (empty): only data counts.
     const c = count(now);
-    if (now.tables.length || c.kv) {
-      note(`${cls} ${name}: skipped, it already holds ${now.tables.length} tables and ${c.kv} keys (--replace to overwrite)`);
+    if (c.rows || c.kv) {
+      note(`${cls} ${name}: skipped, it already holds ${c.rows} rows and ${c.kv} keys (--replace to overwrite)`);
       return;
     }
   }
