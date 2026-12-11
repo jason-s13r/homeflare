@@ -110,7 +110,8 @@ func (h *handlers) getService(w http.ResponseWriter, r *http.Request, _ auth.Pri
 }
 
 func (h *handlers) putScript(w http.ResponseWriter, r *http.Request, p auth.Principal) {
-	if !h.scriptAccountOK(w, r) {
+	scope, ok := h.requestPool(w, r)
+	if !ok {
 		return
 	}
 	name := r.PathValue("script_name")
@@ -152,12 +153,28 @@ func (h *handlers) putScript(w http.ResponseWriter, r *http.Request, p auth.Prin
 
 	var prev store.App
 	var st store.State
+	isNew := true
 	h.d.Store.View(func(s store.State) {
 		st = s
 		if a := s.FindApp(name); a != nil {
-			prev = *a
+			prev, isNew = *a, false
 		}
 	})
+	// A new Worker runs in the account's pool, or, under Homeflare's own
+	// account, on HOMEFLARE_NEW_APP_RUNTIME (pool "default" unless set).
+	// An existing one stays where it is: move it with the runtime switch.
+	if isNew {
+		prev.Runtime, prev.Pool = newAppRuntime(h.d.Config.NewAppRuntime, scope)
+		if prev.Runtime == store.PoolRuntime {
+			if err := h.d.Deploy.EnsurePoolRecord(prev.Pool); err != nil {
+				api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+				return
+			}
+		}
+	} else if scope != "" && (prev.Runtime != store.PoolRuntime || prev.Pool != scope) {
+		api.Fail(w, http.StatusConflict, api.CodeConflict, fmt.Sprintf("the Worker %q exists outside the pool %q: move it with the runtime switch (pool:%s)", name, scope, scope))
+		return
+	}
 	prep, err := h.d.Workers.Prepare(name, prev, st, meta, modules)
 	if err != nil {
 		status := http.StatusBadRequest
@@ -174,7 +191,7 @@ func (h *handlers) putScript(w http.ResponseWriter, r *http.Request, p auth.Prin
 		err := h.d.Store.Update(func(s *store.State) error {
 			a := s.FindApp(name)
 			if a == nil {
-				s.Apps = append(s.Apps, store.App{Name: name, CreatedOn: h.d.Now(), ModifiedOn: h.d.Now()})
+				s.Apps = append(s.Apps, store.App{Name: name, Runtime: prev.Runtime, Pool: prev.Pool, CreatedOn: h.d.Now(), ModifiedOn: h.d.Now()})
 				a = &s.Apps[len(s.Apps)-1]
 			}
 			if a.Secrets == nil {
@@ -632,4 +649,21 @@ func (h *handlers) assetsUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api.OK(w, http.StatusCreated, map[string]any{"jwt": done})
+}
+
+// newAppRuntime is where a new Worker runs: in the request's pool, or by
+// the platform's setting ("celld", "workerd", "pool" or "pool:<name>").
+func newAppRuntime(setting, scope string) (runtime, pool string) {
+	if scope != "" {
+		return store.PoolRuntime, scope
+	}
+	switch {
+	case setting == store.PoolRuntime:
+		return store.PoolRuntime, deploy.DefaultPool
+	case strings.HasPrefix(setting, store.PoolRuntime+":"):
+		return store.PoolRuntime, strings.TrimPrefix(setting, store.PoolRuntime+":")
+	case setting == "" || setting == "celld":
+		return "", ""
+	}
+	return setting, ""
 }

@@ -922,7 +922,11 @@ func (r *Runtime) Query(ctx context.Context, pool, database, sql string) ([]map[
 	if err := json.Unmarshal(b, &out); err != nil {
 		return nil, err
 	}
+	// The rows of the last statement, as D1's exec answers.
 	var rows []map[string]any
+	if n := len(out.Results); n > 1 {
+		out.Results = out.Results[n-1:]
+	}
 	for _, res := range out.Results {
 		for _, row := range res.Rows {
 			m := map[string]any{}

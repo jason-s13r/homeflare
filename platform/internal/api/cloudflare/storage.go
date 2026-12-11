@@ -5,7 +5,9 @@ package cloudflare
 // which Worker owns each) and runs D1 SQL through that Worker's fleet.
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"sort"
@@ -52,19 +54,20 @@ func registerStorage(mux *http.ServeMux, d *api.Deps, h *handlers) {
 func d1View(db store.D1Database) map[string]any {
 	return map[string]any{
 		"uuid": db.UUID, "name": db.Name, "version": "production", "created_at": db.CreatedOn,
-		"num_tables": 0, "file_size": 0, "running_in_region": "homeflare", "homeflare_worker": db.App, "homeflare_holder": db.Holder,
+		"num_tables": 0, "file_size": 0, "running_in_region": "homeflare", "homeflare_worker": db.App, "homeflare_holder": db.Holder, "homeflare_pool": db.Pool,
 	}
 }
 
 func (h *handlers) listD1(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	if !h.scriptAccountOK(w, r) {
+	scope, ok := h.requestPool(w, r)
+	if !ok {
 		return
 	}
 	name := r.URL.Query().Get("name")
 	out := []map[string]any{}
 	h.d.Store.View(func(st store.State) {
 		for _, db := range st.D1 {
-			if name == "" || db.Name == name {
+			if (name == "" || db.Name == name) && inScope(scope, db.Pool, st, db.App) {
 				out = append(out, d1View(db))
 			}
 		}
@@ -73,7 +76,8 @@ func (h *handlers) listD1(w http.ResponseWriter, r *http.Request, _ auth.Princip
 }
 
 func (h *handlers) createD1(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	if !h.scriptAccountOK(w, r) {
+	pool, ok := h.requestPool(w, r)
+	if !ok {
 		return
 	}
 	var req struct {
@@ -86,7 +90,7 @@ func (h *handlers) createD1(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "Database names are lowercase letters, digits, - and _")
 		return
 	}
-	db := store.D1Database{UUID: newUUID(), Name: req.Name, CreatedOn: h.d.Now()}
+	db := store.D1Database{UUID: newUUID(), Name: req.Name, Pool: pool, CreatedOn: h.d.Now()}
 	err := h.d.Store.Update(func(st *store.State) error {
 		if st.FindD1(req.Name) != nil {
 			return errExists
@@ -204,16 +208,22 @@ func (h *handlers) queryD1(w http.ResponseWriter, r *http.Request, _ auth.Princi
 		}
 		sqls = append(sqls, sql)
 	}
-	owner, err := h.d1Owner(r.Context(), db)
-	if err != nil {
-		api.Fail(w, http.StatusBadRequest, codeD1Error, err.Error())
-		return
+	exec := func(sql string) ([]map[string]any, error) { return h.poolQuery(r.Context(), db, sql) }
+	if db.Pool == "" {
+		owner, err := h.d1Owner(r.Context(), db)
+		if err != nil {
+			api.Fail(w, http.StatusBadRequest, codeD1Error, err.Error())
+			return
+		}
+		exec = func(sql string) ([]map[string]any, error) {
+			return h.d.Deploy.D1Execute(r.Context(), owner, db.Name, sql)
+		}
 	}
 	raw := strings.HasSuffix(r.URL.Path, "/raw")
 	out := []map[string]any{}
 	for _, sql := range sqls {
 		start := time.Now()
-		rows, err := h.d.Deploy.D1Execute(r.Context(), owner, db.Name, sql)
+		rows, err := exec(sql)
 		if err != nil {
 			api.Fail(w, http.StatusBadRequest, codeD1Error, err.Error())
 			return
@@ -261,12 +271,13 @@ func rawResults(rows []map[string]any) map[string]any {
 func r2View(b store.R2Bucket) map[string]any {
 	return map[string]any{
 		"name": b.Name, "creation_date": b.CreatedOn, "location": "homeflare",
-		"storage_class": "Standard", "jurisdiction": "default", "homeflare_worker": b.App,
+		"storage_class": "Standard", "jurisdiction": "default", "homeflare_worker": b.App, "homeflare_pool": b.Pool,
 	}
 }
 
 func (h *handlers) listR2(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	if !h.scriptAccountOK(w, r) {
+	scope, ok := h.requestPool(w, r)
+	if !ok {
 		return
 	}
 	out := []map[string]any{}
@@ -274,14 +285,17 @@ func (h *handlers) listR2(w http.ResponseWriter, r *http.Request, _ auth.Princip
 		list := append([]store.R2Bucket(nil), st.R2...)
 		sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 		for _, b := range list {
-			out = append(out, r2View(b))
+			if inScope(scope, b.Pool, st, b.App) {
+				out = append(out, r2View(b))
+			}
 		}
 	})
 	api.OK(w, http.StatusOK, map[string]any{"buckets": out})
 }
 
 func (h *handlers) createR2(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	if !h.scriptAccountOK(w, r) {
+	pool, ok := h.requestPool(w, r)
+	if !ok {
 		return
 	}
 	var req struct {
@@ -294,7 +308,7 @@ func (h *handlers) createR2(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "Bucket names are 3-63 lowercase letters, digits and hyphens")
 		return
 	}
-	b := store.R2Bucket{Name: req.Name, CreatedOn: h.d.Now()}
+	b := store.R2Bucket{Name: req.Name, Pool: pool, CreatedOn: h.d.Now()}
 	err := h.d.Store.Update(func(st *store.State) error {
 		if st.FindR2(req.Name) != nil {
 			return errExists
@@ -364,4 +378,21 @@ func newUUID() string {
 	b[12] = '4'
 	b[16] = "89ab"[int(b[16])%4]
 	return string(b[:8]) + "-" + string(b[8:12]) + "-" + string(b[12:16]) + "-" + string(b[16:20]) + "-" + string(b[20:])
+}
+
+// poolQuery runs SQL on a pool's database through the pool's admin Worker,
+// starting the pool when it isn't running (a database made before any
+// Worker of the pool was deployed).
+func (h *handlers) poolQuery(ctx context.Context, db store.D1Database, sql string) ([]map[string]any, error) {
+	if h.d.Pools == nil {
+		return nil, errors.New("this platform can't run workerd pools")
+	}
+	rows, err := h.d.Pools.Query(ctx, db.Pool, db.UUID, sql)
+	if err == nil || !strings.Contains(err.Error(), "admin Worker") {
+		return rows, err
+	}
+	if err := h.d.Pools.EnsurePool(ctx, db.Pool); err != nil {
+		return nil, fmt.Errorf("start the pool %q: %w", db.Pool, err)
+	}
+	return h.d.Pools.Query(ctx, db.Pool, db.UUID, sql)
 }

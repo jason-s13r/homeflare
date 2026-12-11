@@ -248,33 +248,96 @@ func (h *handlers) account() map[string]any {
 	}
 }
 
+// Accounts: Homeflare's own account, and one per pool. A pool's id (or its
+// name) as account_id scopes a request to the pool: Workers uploaded there
+// run in it, and D1, KV and R2 made there belong to it. Homeflare's account
+// sees everything.
+func (h *handlers) accounts() []map[string]any {
+	out := []map[string]any{h.account()}
+	h.d.Store.View(func(st store.State) {
+		for _, p := range st.Pools {
+			out = append(out, map[string]any{
+				"id": p.ID, "name": p.Name, "type": "standard", "created_on": p.CreatedOn,
+				"settings":          map[string]any{"enforce_twofactor": false},
+				"homeflare_pool":    p.Name,
+				"homeflare_runtime": p.Runtime,
+			})
+		}
+	})
+	return out
+}
+
+// accountPool resolves account_id: "" for Homeflare's account, else the
+// pool's name.
+func (h *handlers) accountPool(id string) (string, bool) {
+	var pool string
+	ok := false
+	h.d.Store.View(func(st store.State) {
+		if id == st.Account.ID {
+			ok = true
+			return
+		}
+		if p := st.FindPool(id); p != nil {
+			pool, ok = p.Name, true
+		}
+	})
+	return pool, ok
+}
+
+// requestPool is the request's pool ("" for Homeflare's account); it
+// answers 404 for an unknown account.
+func (h *handlers) requestPool(w http.ResponseWriter, r *http.Request) (string, bool) {
+	pool, ok := h.accountPool(r.PathValue("account_id"))
+	if !ok {
+		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "Account not found")
+	}
+	return pool, ok
+}
+
+// inScope reports whether something held by app or pool shows under the
+// request's pool.
+func inScope(scope, pool string, st store.State, app string) bool {
+	if scope == "" || pool == scope {
+		return true
+	}
+	if app != "" {
+		if a := st.FindApp(app); a != nil && a.Runtime == store.PoolRuntime && a.Pool == scope {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *handlers) listAccounts(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	api.List(w, []map[string]any{h.account()})
+	api.List(w, h.accounts())
 }
 
 func (h *handlers) getAccount(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	acct := h.account()
-	if r.PathValue("account_id") != acct["id"] {
-		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "Account not found")
-		return
+	for _, a := range h.accounts() {
+		if a["id"] == r.PathValue("account_id") {
+			api.OK(w, http.StatusOK, a)
+			return
+		}
 	}
-	api.OK(w, http.StatusOK, acct)
+	api.Fail(w, http.StatusNotFound, api.CodeNotFound, "Account not found")
 }
 
 func (h *handlers) memberships(w http.ResponseWriter, r *http.Request, p auth.Principal) {
-	acct := h.account()
-	api.List(w, []map[string]any{{
-		"id":      p.User.ID,
-		"status":  "accepted",
-		"account": map[string]any{"id": acct["id"], "name": acct["name"]},
-		"roles":   []string{"Administrator"},
-	}})
+	var out []map[string]any
+	for _, a := range h.accounts() {
+		out = append(out, map[string]any{
+			"id":      p.User.ID + "-" + a["id"].(string),
+			"status":  "accepted",
+			"account": map[string]any{"id": a["id"], "name": a["name"]},
+			"roles":   []string{"Administrator"},
+		})
+	}
+	api.List(w, out)
 }
 
 func (h *handlers) listScripts(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	acct := h.account()
-	if r.PathValue("account_id") != acct["id"] {
-		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "Account not found")
+	scope, ok := h.requestPool(w, r)
+	if !ok {
 		return
 	}
 	type script struct {
@@ -289,6 +352,9 @@ func (h *handlers) listScripts(w http.ResponseWriter, r *http.Request, _ auth.Pr
 			cur, deployed := a.Current()
 			if !deployed {
 				continue // secrets set before the first deploy
+			}
+			if !inScope(scope, "", st, a.Name) {
+				continue
 			}
 			out = append(out, script{ID: a.Name, CreatedOn: a.CreatedOn, ModifiedOn: a.ModifiedOn, Etag: cur.ID})
 		}
@@ -307,11 +373,8 @@ type putSecretRequest struct {
 }
 
 func (h *handlers) scriptAccountOK(w http.ResponseWriter, r *http.Request) bool {
-	if r.PathValue("account_id") != h.account()["id"] {
-		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "Account not found")
-		return false
-	}
-	return true
+	_, ok := h.requestPool(w, r)
+	return ok
 }
 
 func (h *handlers) listSecrets(w http.ResponseWriter, r *http.Request, _ auth.Principal) {

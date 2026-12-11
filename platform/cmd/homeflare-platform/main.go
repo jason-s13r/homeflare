@@ -187,6 +187,7 @@ func run(log *slog.Logger) error {
 		Of:     runtimeOf,
 	}
 	deps := &api.Deps{
+		Pools:     pools,
 		Config:    cfg,
 		Store:     st,
 		Log:       log,

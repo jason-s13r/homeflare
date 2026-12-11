@@ -51,15 +51,22 @@ func registerKV(mux *http.ServeMux, d *api.Deps, h *handlers) {
 }
 
 func kvView(n store.KVNamespace) map[string]any {
-	return map[string]any{"id": n.ID, "title": n.Title, "supports_url_encoding": true, "homeflare_worker": n.App}
+	return map[string]any{"id": n.ID, "title": n.Title, "supports_url_encoding": true, "homeflare_worker": n.App, "homeflare_pool": n.Pool}
 }
 
 func (h *handlers) listKV(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	if !h.scriptAccountOK(w, r) {
+	scope, ok := h.requestPool(w, r)
+	if !ok {
 		return
 	}
 	var list []store.KVNamespace
-	h.d.Store.View(func(st store.State) { list = append(list, st.KV...) })
+	h.d.Store.View(func(st store.State) {
+		for _, n := range st.KV {
+			if inScope(scope, n.Pool, st, n.App) {
+				list = append(list, n)
+			}
+		}
+	})
 	sort.Slice(list, func(i, j int) bool { return list[i].Title < list[j].Title })
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	perPage, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
@@ -77,7 +84,8 @@ func (h *handlers) listKV(w http.ResponseWriter, r *http.Request, _ auth.Princip
 }
 
 func (h *handlers) createKV(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	if !h.scriptAccountOK(w, r) {
+	pool, ok := h.requestPool(w, r)
+	if !ok {
 		return
 	}
 	var req struct {
@@ -91,7 +99,7 @@ func (h *handlers) createKV(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "A namespace needs a title of at most 512 characters")
 		return
 	}
-	n := store.KVNamespace{ID: strings.ReplaceAll(newUUID(), "-", ""), Title: req.Title, CreatedOn: h.d.Now()}
+	n := store.KVNamespace{ID: strings.ReplaceAll(newUUID(), "-", ""), Title: req.Title, Pool: pool, CreatedOn: h.d.Now()}
 	err := h.d.Store.Update(func(st *store.State) error {
 		for _, x := range st.KV {
 			if x.Title == req.Title {

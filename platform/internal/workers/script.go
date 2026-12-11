@@ -286,23 +286,29 @@ func (b *Builder) Prepare(app string, prev store.App, st store.State, meta Metad
 					st.D1 = append(st.D1, db)
 				}
 			}
+			// In a pool, what the Worker binds is the pool's; otherwise the
+			// Worker's.
+			owner, pool := app, conv.pool
+			if pool != "" {
+				owner = ""
+			}
 			for _, id := range conv.d1 {
 				if db := st.FindD1(id); db != nil {
-					db.App = app
+					db.App, db.Pool = owner, pool
 				}
 			}
 			for _, name := range conv.r2 {
 				if bk := st.FindR2(name); bk != nil {
-					bk.App = app
+					bk.App, bk.Pool = owner, pool
 				} else {
-					st.R2 = append(st.R2, store.R2Bucket{Name: name, App: app, CreatedOn: now})
+					st.R2 = append(st.R2, store.R2Bucket{Name: name, App: owner, Pool: pool, CreatedOn: now})
 				}
 			}
 			for _, id := range conv.kv {
 				if ns := st.FindKV(id); ns != nil {
-					ns.App = app
+					ns.App, ns.Pool = owner, pool
 				} else {
-					st.KV = append(st.KV, store.KVNamespace{ID: id, Title: id, App: app, CreatedOn: now})
+					st.KV = append(st.KV, store.KVNamespace{ID: id, Title: id, App: owner, Pool: pool, CreatedOn: now})
 				}
 			}
 			for _, name := range conv.queues {
@@ -327,12 +333,37 @@ type converted struct {
 	kv            []string // namespace ids
 	queues        []string // queue names
 	newD1         []store.D1Database
+	// pool is the workerd pool the Worker runs in ("" for its own runtime):
+	// its D1, KV and R2 belong to the pool, for any of its Workers to bind.
+	pool string
+}
+
+// mayBind checks that app (in pool, or "" on its own runtime) may bind a
+// resource now held by resApp or resPool. A pool's Workers share its
+// resources; a Worker on its own runtime keeps its own. A resource nobody
+// holds goes to whoever binds it first; a Worker moving into a pool takes
+// its own along.
+func mayBind(what, label, app, pool, resApp, resPool string) error {
+	switch {
+	case pool != "" && (resPool == pool || resPool == "" && (resApp == "" || resApp == app)):
+		return nil
+	case pool == "" && resPool == "" && (resApp == "" || resApp == app):
+		return nil
+	case resPool != "" && pool == "":
+		return fmt.Errorf("%s %q belongs to the pool %q: move this Worker into it (runtime pool:%s) to bind it", what, label, resPool, resPool)
+	case resPool != "":
+		return fmt.Errorf("%s %q belongs to the pool %q, not this Worker's pool %q", what, label, resPool, pool)
+	}
+	return fmt.Errorf("%s %q belongs to the Worker %q; on Homeflare its data lives with that Worker", what, label, resApp)
 }
 
 var d1IDRe = regexp.MustCompile(`^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$`)
 
 func convertBindings(app string, prev store.App, st store.State, meta Metadata) (converted, error) {
 	c := converted{config: map[string]any{}, vars: map[string]store.Var{}, secrets: map[string]string{}}
+	if prev.Runtime == store.PoolRuntime {
+		c.pool = prev.Pool
+	}
 	keep := map[string]bool{}
 	for _, k := range meta.KeepBindings {
 		keep[k] = true
@@ -399,23 +430,27 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 				db = &store.D1Database{UUID: id, Name: id}
 				c.newD1 = append(c.newD1, *db)
 			}
-			if db.App != "" && db.App != app {
-				return c, fmt.Errorf("binding %q: D1 database %q belongs to the Worker %q; on Homeflare a database's data lives with one Worker", name, db.Name, db.App)
+			if err := mayBind("D1 database", db.Name, app, c.pool, db.App, db.Pool); err != nil {
+				return c, fmt.Errorf("binding %q: %w", name, err)
 			}
 			d1s = append(d1s, map[string]any{"binding": name, "database_name": db.Name, "database_id": db.UUID})
 			c.d1 = append(c.d1, db.UUID)
 			bd = map[string]any{"name": name, "type": "d1", "id": db.UUID}
 		case "r2_bucket":
 			bucket := str("bucket_name")
-			if bk := st.FindR2(bucket); bk != nil && bk.App != "" && bk.App != app {
-				return c, fmt.Errorf("binding %q: R2 bucket %q belongs to the Worker %q; on Homeflare a bucket's objects live with one Worker", name, bucket, bk.App)
+			if bk := st.FindR2(bucket); bk != nil {
+				if err := mayBind("R2 bucket", bucket, app, c.pool, bk.App, bk.Pool); err != nil {
+					return c, fmt.Errorf("binding %q: %w", name, err)
+				}
 			}
 			r2s = append(r2s, map[string]any{"binding": name, "bucket_name": bucket})
 			c.r2 = append(c.r2, bucket)
 		case "kv_namespace":
 			id := str("namespace_id")
-			if ns := st.FindKV(id); ns != nil && ns.App != "" && ns.App != app {
-				return c, fmt.Errorf("binding %q: KV namespace %q belongs to the Worker %q; on Homeflare a namespace lives with one Worker", name, ns.Title, ns.App)
+			if ns := st.FindKV(id); ns != nil {
+				if err := mayBind("KV namespace", ns.Title, app, c.pool, ns.App, ns.Pool); err != nil {
+					return c, fmt.Errorf("binding %q: %w", name, err)
+				}
 			}
 			kvs = append(kvs, map[string]any{"binding": name, "id": id})
 			c.kv = append(c.kv, id)

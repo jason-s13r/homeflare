@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"github.com/jason-s13r/homeflare/platform/internal/appmetrics"
 	"github.com/jason-s13r/homeflare/platform/internal/builds"
@@ -27,6 +28,12 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/workers"
 )
 
+// Pools reaches the resources of workerd pools.
+type Pools interface {
+	EnsurePool(ctx context.Context, pool string) error
+	Query(ctx context.Context, pool, database, sql string) ([]map[string]any, error)
+}
+
 // Deps are the platform services route handlers use.
 type Deps struct {
 	Config    config.Config
@@ -35,6 +42,7 @@ type Deps struct {
 	Deploy    *deploy.Service
 	Edge      *edge.Service
 	Workers   *workers.Builder   // script uploads (wrangler deploy)
+	Pools     Pools              // workerd pools; nil when they can't run
 	Telemetry *telemetry.Service // logs and tail; nil when off
 	Builds    *builds.Service    // git builds; nil when off
 	Podman    *podman.Client     // the user's Podman socket; nil when not mounted

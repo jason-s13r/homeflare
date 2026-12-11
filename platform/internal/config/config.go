@@ -41,6 +41,9 @@ type Config struct {
 	LogRetention    time.Duration // how long Worker logs are kept
 	AccessLogListen string        // where Caddy streams its access log (in the pod)
 	TelemetryURL    string        // OTLP base URL runtimes send to; "off" disables it
+	// NewAppRuntime is where Workers uploaded under Homeflare's own account
+	// start: "pool" (the pool "default"), "pool:<name>", "celld" or "workerd".
+	NewAppRuntime string
 
 	// Email: send_email bindings relayed to Cloudflare Email Sending.
 	Email          string // "cloudflare" turns the relay on; "" or "off" leaves send_email unsupported
@@ -89,7 +92,8 @@ func Load() (Config, error) {
 
 		AccessLogListen: getenv("HOMEFLARE_ACCESS_LOG_LISTEN", "127.0.0.1:8789"),
 		// Runtimes reach the platform by the pod's name on the homeflare network.
-		TelemetryURL: getenv("HOMEFLARE_TELEMETRY_URL", "http://homeflare:8787/otlp"),
+		TelemetryURL:  getenv("HOMEFLARE_TELEMETRY_URL", "http://homeflare:8787/otlp"),
+		NewAppRuntime: getenv("HOMEFLARE_NEW_APP_RUNTIME", "pool"),
 	}
 	c.Email = getenv("HOMEFLARE_EMAIL", "off")
 	c.EmailAPIToken = getenv("CF_EMAIL_API_TOKEN", c.CFAPIToken)
