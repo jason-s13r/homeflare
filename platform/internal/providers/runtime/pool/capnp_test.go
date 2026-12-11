@@ -206,3 +206,14 @@ func TestAppConfigDoor(t *testing.T) {
 		t.Error("a class name that isn't a JavaScript name")
 	}
 }
+
+// The apps' Cache API is the pool's shared cache.
+func TestCache(t *testing.T) {
+	if b := BaseConfig(Base{Bucket: "s3://b"}); !strings.Contains(b, `(name = "cache", cache = (path = "/data/cache"))`) {
+		t.Errorf("no cache service in\n%s", b)
+	}
+	text, err := AppConfig(App{Name: "a", Modules: []Module{{Name: "index.js", File: "index.js"}}, CompatibilityDate: "2026-01-01"})
+	if err != nil || !strings.Contains(text, `cacheApiOutbound = "cache"`) {
+		t.Errorf("no cacheApiOutbound (%v) in\n%s", err, text)
+	}
+}

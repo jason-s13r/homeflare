@@ -215,6 +215,9 @@ func BaseConfig(b Base) string {
 	w("      bindings = [(name = \"BLOBS\", service = \"r2-blobs\")])),\n")
 	w("    (name = \"r2-blobs\", bucket = (path = \"r2\")),\n")
 	w("    (name = \"do-storage\", disk = (path = \"/data/do\", writable = true)),\n")
+	// The apps' Cache API (caches.default, caches.open): one cache the
+	// instances share, an entry on one of them.
+	w("    (name = \"cache\", cache = (path = \"/data/cache\")),\n")
 	s.WriteString("  ],\n")
 	w("  sockets = [\n")
 	w("    (name = \"http\", address = \"*:%d\", http = (), service = \"router\"),\n", HTTPPort)
@@ -385,6 +388,7 @@ func AppConfig(a App) (string, error) {
 		w("    durableObjectStorage = (localDisk = \"do-storage\"),\n")
 	}
 	w("    globalOutbound = \"egress\",\n")
+	w("    cacheApiOutbound = \"cache\",\n")
 	// The tail Worker learns which app an event is from its props.
 	w("    tails = [(name = \"tail\", props = (json = %s))])),\n", str(jsonText(map[string]string{"app": a.Name})))
 	if a.Assets != "" {

@@ -59,7 +59,7 @@ func InstanceFile(s InstanceSpec) string {
 		w("Environment=%s=%s\n", k, s.Env[k])
 	}
 	w("Entrypoint=/bin/sh\n")
-	w("Exec=-c \"mkdir -p /data/do /data/kv-cache && exec /usr/local/bin/workerd serve --experimental /pool/base.capnp --cluster-advertise %s:%d\"\n", name, ClusterPort)
+	w("Exec=-c \"mkdir -p /data/do /data/kv-cache /data/cache && exec /usr/local/bin/workerd serve --experimental /pool/base.capnp --cluster-advertise %s:%d\"\n", name, ClusterPort)
 	// SIGTERM: keep serving through the shutdown delay while /ready says
 	// 503, then hand the Durable Objects to the other instances.
 	w("StopTimeout=40\n\n")
