@@ -1,3 +1,4 @@
+import { TierUsage } from "../components/tier-usage";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { Banner, Breadcrumbs, Button, Empty, Input, LayerCard, Loader, Table } from "@cloudflare/kumo";
@@ -164,6 +165,16 @@ export function KVNamespacePage({ id }: { id: string }) {
           </div>
         )}
       </LayerCard>
+      {ns && (ns.homeflare_pool || ns.homeflare_worker) && (
+        <div className="mt-6">
+          <TierUsage
+            title={ns.homeflare_pool ? `KV in the pool ${ns.homeflare_pool}: Workers Free usage` : `KV for ${ns.homeflare_worker}: Workers Free usage`}
+            pool={ns.homeflare_pool}
+            app={ns.homeflare_pool ? undefined : ns.homeflare_worker}
+            metrics={["kv_reads", "kv_writes", "kv_deletes", "kv_lists"]}
+          />
+        </div>
+      )}
     </>
   );
 }

@@ -432,6 +432,8 @@ export type MetricBucket = {
   errors: number;
   scheduled: number;
   p50_ms: number;
+  p90_ms: number;
+  p95_ms: number;
   p99_ms: number;
 };
 export type MetricTotals = {
@@ -440,6 +442,8 @@ export type MetricTotals = {
   scheduled: number;
   status_5xx: number;
   p50_ms: number;
+  p90_ms: number;
+  p95_ms: number;
   p99_ms: number;
 };
 export type Metrics = {
@@ -828,7 +832,7 @@ export type LogStats = {
   buckets: { t: number; events: number; errors: number }[];
   total: { events: number; errors: number };
   group_by?: string;
-  groups?: { key: string; events: number; errors: number; p50_ms: number; p99_ms: number }[];
+  groups?: { key: string; events: number; errors: number; p50_ms: number; p90_ms: number; p95_ms: number; p99_ms: number }[];
 };
 
 export type KVNamespace = { id: string; title: string; homeflare_worker?: string; homeflare_pool?: string };
@@ -939,7 +943,7 @@ export type R2Listing = {
   truncated: boolean;
 };
 /** One Durable Object's invocations in a range. */
-export type DOInvocation = { id: string; requests: number; errors: number; alarms: number; p50_ms: number; p99_ms: number; wall_ms: number; last: number };
+export type DOInvocation = { id: string; requests: number; errors: number; alarms: number; p50_ms: number; p90_ms: number; p99_ms: number; wall_ms: number; last: number };
 export type DOQueryResult = { columns: string[]; rows: unknown[][]; rows_read: number; rows_written: number; database_size: number; error?: string };
 export type DOKVList = { kv: [string, unknown][]; alarm: number | null; database_size: number | null; error?: string };
 

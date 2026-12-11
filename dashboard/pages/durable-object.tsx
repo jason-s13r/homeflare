@@ -1,3 +1,4 @@
+import { TierUsage } from "../components/tier-usage";
 import { useEffect, useState, type FormEvent } from "react";
 import { useLocation, useSearch } from "wouter";
 import { Banner, Breadcrumbs, Button, ClipboardText, Empty, Input, LayerCard, Loader, Select, Table, Tabs, Textarea } from "@cloudflare/kumo";
@@ -89,7 +90,7 @@ function Overview({ acct, nsId, app, cls, pool, onBrowse }: { acct: string; nsId
   const storedIds = new Set((stored.data ?? []).filter((o) => o.hasStoredData).map((o) => o.id));
   for (const r of rows) r.stored = storedIds.has(r.id);
   for (const o of stored.data ?? [])
-    if (!rows.some((r) => r.id === o.id)) rows.push({ id: o.id, requests: 0, errors: 0, alarms: 0, p50_ms: 0, p99_ms: 0, wall_ms: 0, last: 0, stored: o.hasStoredData });
+    if (!rows.some((r) => r.id === o.id)) rows.push({ id: o.id, requests: 0, errors: 0, alarms: 0, p50_ms: 0, p90_ms: 0, p99_ms: 0, wall_ms: 0, last: 0, stored: o.hasStoredData });
   const shown = rows.filter((r) => !filter || r.id.includes(filter.toLowerCase()));
   const sum = (f: (r: DOInvocation) => number) => (inv.data ?? []).reduce((a, r) => a + f(r), 0);
   const requests = sum((r) => r.requests);
@@ -125,6 +126,7 @@ function Overview({ acct, nsId, app, cls, pool, onBrowse }: { acct: string; nsId
                   <Table.Head className="text-right">Alarms</Table.Head>
                   <Table.Head className="text-right">Error rate</Table.Head>
                   <Table.Head className="text-right">p50</Table.Head>
+                  <Table.Head className="text-right">p90</Table.Head>
                   <Table.Head className="text-right">p99</Table.Head>
                   <Table.Head>Last active</Table.Head>
                   <Table.Head />
@@ -145,6 +147,7 @@ function Overview({ acct, nsId, app, cls, pool, onBrowse }: { acct: string; nsId
                       <Table.Cell className="whitespace-nowrap text-right tabular-nums">{r.alarms.toLocaleString()}</Table.Cell>
                       <Table.Cell className={`text-right tabular-nums ${r.errors ? "text-kumo-danger" : ""}`}>{n ? `${((r.errors / n) * 100).toFixed(0)}%` : "—"}</Table.Cell>
                       <Table.Cell className="whitespace-nowrap text-right tabular-nums">{r.wall_ms ? ms(r.p50_ms) : "—"}</Table.Cell>
+                      <Table.Cell className="whitespace-nowrap text-right tabular-nums">{r.wall_ms ? ms(r.p90_ms) : "—"}</Table.Cell>
                       <Table.Cell className="whitespace-nowrap text-right tabular-nums">{r.wall_ms ? ms(r.p99_ms) : "—"}</Table.Cell>
                       <Table.Cell className="whitespace-nowrap text-sm text-kumo-subtle" title={r.last ? fullDate(new Date(r.last).toISOString()) : undefined}>
                         {r.last ? ago(new Date(r.last).toISOString()) : "—"}
@@ -163,7 +166,8 @@ function Overview({ acct, nsId, app, cls, pool, onBrowse }: { acct: string; nsId
         </LayerCard>
         {shown.length > 200 && <p className="text-sm text-kumo-subtle">Showing 200 of {shown.length.toLocaleString()}: filter by ID to find others.</p>}
       </div>
-      <LayerCard className="h-fit">
+      <div className="flex h-fit flex-col gap-4">
+      <LayerCard>
         <LayerCard.Secondary>Namespace</LayerCard.Secondary>
         <LayerCard.Primary>
           <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-3 text-sm">
@@ -184,8 +188,19 @@ function Overview({ acct, nsId, app, cls, pool, onBrowse }: { acct: string; nsId
           </dl>
         </LayerCard.Primary>
       </LayerCard>
+      <DOUsage app={app} cls={cls} />
+      </div>
     </div>
   );
+}
+
+// DOUsage is the class's last 24 hours against Workers Free's Durable
+// Object requests (100,000 a day, alarms included), which the usage report
+// doesn't meter.
+function DOUsage({ app, cls }: { app: string; cls: string }) {
+  const day = useLoad(() => api.doInvocations(app, cls, 24), [app, cls]);
+  const n = (day.data ?? []).reduce((a, r) => a + r.requests + r.alarms, 0);
+  return <TierUsage title="Workers Free usage" metrics={[]} extra={day.data ? [{ label: "Durable Object requests", value: n, limit: 100_000, per: "day" }] : []} />;
 }
 
 function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "error" }) {

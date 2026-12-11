@@ -46,7 +46,11 @@ export const statusColors = (dark: boolean) => ({
   "5xx": "#dc3c3d",
 });
 export const seriesColors = {
+  // Percentiles, checked with the dataviz palette validator; legends show
+  // their values, as the lighter two are under 3:1 against light surfaces.
   p50: "#4290F0",
+  p90: "#00b894",
+  p95: "#f2a600",
   p99: "#E8649D",
   errors: "#dc3c3d",
   scheduled: "#4290F0",

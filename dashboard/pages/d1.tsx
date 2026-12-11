@@ -1,3 +1,4 @@
+import { TierUsage } from "../components/tier-usage";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "wouter";
 import { Badge, Banner, Breadcrumbs, Button, Empty, LayerCard, Loader, Table, Tabs, Textarea } from "@cloudflare/kumo";
@@ -127,6 +128,16 @@ export function D1DatabasePage({ id }: { id: string }) {
             {tab === "console" && <Console acct={acct} id={id} />}
           </div>
         </>
+      )}
+      {db.data && (db.data.homeflare_pool || db.data.homeflare_worker) && (
+        <div className="mt-6">
+          <TierUsage
+            title={db.data.homeflare_pool ? `D1 in the pool ${db.data.homeflare_pool}: Workers Free usage` : `D1 for ${db.data.homeflare_worker}: Workers Free usage`}
+            pool={db.data.homeflare_pool}
+            app={db.data.homeflare_pool ? undefined : db.data.homeflare_worker}
+            metrics={["d1_rows_read", "d1_rows_written"]}
+          />
+        </div>
       )}
     </>
   );

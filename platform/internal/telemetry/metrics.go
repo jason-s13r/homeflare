@@ -20,6 +20,8 @@ type Bucket struct {
 	Errors    int     `json:"errors"`    // invocations that threw
 	Scheduled int     `json:"scheduled"` // cron runs and alarms
 	P50Ms     float64 `json:"p50_ms"`
+	P90Ms     float64 `json:"p90_ms"`
+	P95Ms     float64 `json:"p95_ms"`
 	P99Ms     float64 `json:"p99_ms"`
 }
 
@@ -30,6 +32,8 @@ type Totals struct {
 	Scheduled int     `json:"scheduled"`
 	Status5xx int     `json:"status_5xx"`
 	P50Ms     float64 `json:"p50_ms"`
+	P90Ms     float64 `json:"p90_ms"`
+	P95Ms     float64 `json:"p95_ms"`
 	P99Ms     float64 `json:"p99_ms"`
 }
 
@@ -214,17 +218,18 @@ func (s *Service) MetricsAll(apps []string, span, step time.Duration) (Metrics, 
 	if len(apps) > 1 {
 		m.Apps = map[string]Totals{}
 		for app, t := range perApp {
-			t.P50Ms, t.P99Ms = quantile(perDurs[app], 0.5), quantile(perDurs[app], 0.99)
+			t.P50Ms, t.P90Ms, t.P95Ms, t.P99Ms = quantiles(perDurs[app])
 			m.Apps[app] = *t
 		}
 	}
 	for i := range m.Buckets {
-		m.Buckets[i].P50Ms, m.Buckets[i].P99Ms = quantile(durs[i], 0.5), quantile(durs[i], 0.99)
+		b := &m.Buckets[i]
+		b.P50Ms, b.P90Ms, b.P95Ms, b.P99Ms = quantiles(durs[i])
 	}
-	m.Totals.P50Ms, m.Totals.P99Ms = quantile(all, 0.5), quantile(all, 0.99)
+	m.Totals.P50Ms, m.Totals.P90Ms, m.Totals.P95Ms, m.Totals.P99Ms = quantiles(all)
 	m.Paths = topPaths(paths)
 	m.Exceptions = topExceptions(excs)
-	m.Previous.P50Ms, m.Previous.P99Ms = quantile(prev, 0.5), quantile(prev, 0.99)
+	m.Previous.P50Ms, m.Previous.P90Ms, m.Previous.P95Ms, m.Previous.P99Ms = quantiles(prev)
 	return m, err
 }
 
@@ -274,6 +279,11 @@ func addTotals(t *Totals, ev Event) {
 	if ev.Outcome == "exception" {
 		t.Errors++
 	}
+}
+
+// quantiles are the 50th, 90th, 95th and 99th percentiles of v.
+func quantiles(v []float64) (p50, p90, p95, p99 float64) {
+	return quantile(v, 0.5), quantile(v, 0.9), quantile(v, 0.95), quantile(v, 0.99)
 }
 
 func quantile(v []float64, q float64) float64 {

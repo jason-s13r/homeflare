@@ -12,6 +12,7 @@ type CellStat struct {
 	Errors   int     `json:"errors"`
 	Alarms   int     `json:"alarms"`
 	P50Ms    float64 `json:"p50_ms"`
+	P90Ms    float64 `json:"p90_ms"`
 	P99Ms    float64 `json:"p99_ms"`
 	WallMs   float64 `json:"wall_ms"` // summed
 	Last     int64   `json:"last"`    // unix milliseconds
@@ -54,7 +55,7 @@ func (s *Service) Cells(app, class string, since, until int64) ([]CellStat, erro
 	})
 	out := make([]CellStat, 0, len(by))
 	for _, st := range by {
-		st.P50Ms, st.P99Ms = quantile(st.durs, 0.5), quantile(st.durs, 0.99)
+		st.P50Ms, st.P90Ms, _, st.P99Ms = quantiles(st.durs)
 		out = append(out, *st)
 	}
 	sort.Slice(out, func(i, j int) bool {

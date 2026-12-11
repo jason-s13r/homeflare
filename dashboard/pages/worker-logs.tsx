@@ -780,6 +780,8 @@ function GroupTable(props: { field: GroupField; stats: LogStats; onWhere: (cond:
             <th className="py-1.5 pr-3 text-right font-medium">Events</th>
             <th className="py-1.5 pr-3 text-right font-medium">Failed</th>
             <th className="hidden py-1.5 pr-3 text-right font-medium sm:table-cell">p50</th>
+            <th className="hidden py-1.5 pr-3 text-right font-medium md:table-cell">p90</th>
+            <th className="hidden py-1.5 pr-3 text-right font-medium md:table-cell">p95</th>
             <th className="hidden py-1.5 pr-3 text-right font-medium sm:table-cell">p99</th>
             <th />
           </tr>
@@ -798,6 +800,8 @@ function GroupTable(props: { field: GroupField; stats: LogStats; onWhere: (cond:
               <td className="py-1.5 pr-3 text-right tabular-nums">{g.events.toLocaleString()}</td>
               <td className={`py-1.5 pr-3 text-right tabular-nums ${g.errors ? "text-kumo-danger" : "text-kumo-subtle"}`}>{g.errors.toLocaleString()}</td>
               <td className="hidden whitespace-nowrap py-1.5 pr-3 text-right tabular-nums text-kumo-subtle sm:table-cell">{formatMs(g.p50_ms)}</td>
+              <td className="hidden whitespace-nowrap py-1.5 pr-3 text-right tabular-nums text-kumo-subtle md:table-cell">{formatMs(g.p90_ms)}</td>
+              <td className="hidden whitespace-nowrap py-1.5 pr-3 text-right tabular-nums text-kumo-subtle md:table-cell">{formatMs(g.p95_ms)}</td>
               <td className="hidden whitespace-nowrap py-1.5 pr-3 text-right tabular-nums text-kumo-subtle sm:table-cell">{formatMs(g.p99_ms)}</td>
               <td className="whitespace-nowrap py-1 text-right">
                 <button type="button" className="rounded px-1.5 py-0.5 text-xs text-kumo-link hover:bg-kumo-tint" onClick={() => props.onWhere(`${props.field}=${g.key}`)} title="Only these">

@@ -94,6 +94,7 @@ export function AnalyticsPage() {
                       <Table.Head className="hidden text-right md:table-cell">
                         Median
                       </Table.Head>
+                      <Table.Head className="hidden text-right lg:table-cell">p95</Table.Head>
                       <Table.Head className="hidden text-right md:table-cell">
                         p99
                       </Table.Head>
@@ -128,6 +129,7 @@ export function AnalyticsPage() {
                         <Table.Cell className="hidden text-right tabular-nums md:table-cell">
                           {formatMs(t.p50_ms)}
                         </Table.Cell>
+                        <Table.Cell className="hidden text-right tabular-nums lg:table-cell">{formatMs(t.p95_ms)}</Table.Cell>
                         <Table.Cell className="hidden text-right tabular-nums md:table-cell">
                           {formatMs(t.p99_ms)}
                         </Table.Cell>

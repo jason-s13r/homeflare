@@ -1,3 +1,4 @@
+import { TierUsage } from "../components/tier-usage";
 import { Link } from "wouter";
 import { Empty, LayerCard } from "@cloudflare/kumo";
 import { ArrowRightIcon, StackIcon } from "@phosphor-icons/react";
@@ -66,6 +67,7 @@ export function OverviewTab({ app }: { app: App }) {
             <Empty size="sm" title="Not deployed yet" />
           )}
         </Card>
+        <TierUsage app={app.name} metrics={["requests", "d1_rows_read", "d1_rows_written", "kv_reads", "kv_writes", "kv_deletes", "kv_lists", "r2_class_a", "r2_class_b"]} />
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { TierUsage } from "../components/tier-usage";
 import { useState } from "react";
 import { Link } from "wouter";
 import {
@@ -101,6 +102,12 @@ export function Tiles({ m, service }: { m: Metrics; service?: boolean }) {
           goodWhenUp={false}
         />
         <StatTile
+          label="95th percentile"
+          value={formatMs(t.p95_ms)}
+          delta={change(t.p95_ms, p.p95_ms)}
+          goodWhenUp={false}
+        />
+        <StatTile
           label="99th percentile"
           value={formatMs(t.p99_ms)}
           delta={change(t.p99_ms, p.p99_ms)}
@@ -194,6 +201,11 @@ export function MetricsTab({
         </span>
       </div>
       {requests && <RequestMetrics {...props} range={range} />}
+      {requests && props.app && (
+        <div className="mt-4">
+          <TierUsage app={props.app.name} metrics={["requests", "d1_rows_read", "d1_rows_written", "kv_reads", "kv_writes", "kv_deletes", "kv_lists", "r2_class_a", "r2_class_b"]} />
+        </div>
+      )}
       {resources && (
         <>
           {requests && <h2 className="mb-3 mt-8 text-base font-semibold">Resources</h2>}
@@ -274,8 +286,10 @@ function RequestMetrics({
               color={seriesColors.p50}
               value={formatMs(m?.totals.p50_ms ?? 0)}
             />
+            <ChartLegend.SmallItem name="p90" color={seriesColors.p90} value={formatMs(m?.totals.p90_ms ?? 0)} />
+            <ChartLegend.SmallItem name="p95" color={seriesColors.p95} value={formatMs(m?.totals.p95_ms ?? 0)} />
             <ChartLegend.SmallItem
-              name="99th percentile"
+              name="p99"
               color={seriesColors.p99}
               value={formatMs(m?.totals.p99_ms ?? 0)}
             />
@@ -286,15 +300,13 @@ function RequestMetrics({
           {...common}
           data={[
             { name: "Median", color: seriesColors.p50, data: series("p50_ms") },
-            {
-              name: "99th percentile",
-              color: seriesColors.p99,
-              data: series("p99_ms"),
-            },
+            { name: "p90", color: seriesColors.p90, data: series("p90_ms") },
+            { name: "p95", color: seriesColors.p95, data: series("p95_ms") },
+            { name: "p99", color: seriesColors.p99, data: series("p99_ms") },
           ]}
           yAxisTickFormat={(v) => formatMs(v)}
           tooltipValueFormat={(v) => formatMs(v)}
-          ariaDescription="Median and 99th percentile request duration over time"
+          ariaDescription="Median, 90th, 95th and 99th percentile request duration over time"
         />
       </ChartCard>
 

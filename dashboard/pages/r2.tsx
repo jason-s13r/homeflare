@@ -1,3 +1,4 @@
+import { TierUsage } from "../components/tier-usage";
 import { useRef, useState, type ChangeEvent } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { Banner, Breadcrumbs, Button, Dialog, Empty, LayerCard, Loader, Table } from "@cloudflare/kumo";
@@ -224,6 +225,16 @@ export function R2BucketPage({ bucket }: { bucket: string }) {
             </div>
           )}
         </LayerCard>
+      )}
+      {info && (info.homeflare_pool || info.homeflare_worker) && (
+        <div className="mt-6">
+          <TierUsage
+            title={info.homeflare_pool ? `R2 in the pool ${info.homeflare_pool}: Workers Free usage` : `R2 for ${info.homeflare_worker}: Workers Free usage`}
+            pool={info.homeflare_pool}
+            app={info.homeflare_pool ? undefined : info.homeflare_worker}
+            metrics={["r2_class_a", "r2_class_b"]}
+          />
+        </div>
       )}
     </>
   );

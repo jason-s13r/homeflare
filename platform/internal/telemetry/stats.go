@@ -31,6 +31,8 @@ type Group struct {
 	Events int     `json:"events"`
 	Errors int     `json:"errors"`
 	P50Ms  float64 `json:"p50_ms"`
+	P90Ms  float64 `json:"p90_ms"`
+	P95Ms  float64 `json:"p95_ms"`
 	P99Ms  float64 `json:"p99_ms"`
 	durs   []float64
 }
@@ -173,7 +175,7 @@ func (s *Service) Stats(apps []string, f Filter, since, until int64, group strin
 	if group != "" {
 		st.Groups = make([]Group, 0, len(groups))
 		for _, g := range groups {
-			g.P50Ms, g.P99Ms = quantile(g.durs, 0.5), quantile(g.durs, 0.99)
+			g.P50Ms, g.P90Ms, g.P95Ms, g.P99Ms = quantiles(g.durs)
 			g.durs = nil
 			st.Groups = append(st.Groups, *g)
 		}
