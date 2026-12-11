@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -356,6 +357,44 @@ func run(log *slog.Logger) error {
 	mux.HandleFunc("POST /otlp/app/{app}/v1/traces", tel.HandleOTLP)
 	// Workers in workerd pools report through their pool's tail Worker.
 	mux.HandleFunc("POST /otlp/tail/{app}", tel.HandleTail)
+	// Their Secrets Store bindings read a secret's value now (with the
+	// app's token, and only one the app binds).
+	mux.HandleFunc("GET /runtime/secrets-store/{app}/{store}/{name}", func(w http.ResponseWriter, r *http.Request) {
+		app, storeID, name := r.PathValue("app"), r.PathValue("store"), r.PathValue("name")
+		token := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		if subtle.ConstantTimeCompare([]byte(token), []byte(tel.Token(app))) != 1 {
+			http.Error(w, "bad token for "+app, http.StatusUnauthorized)
+			return
+		}
+		var bound bool
+		var sealed []byte
+		st.View(func(s store.State) {
+			if a := s.FindApp(app); a != nil {
+				for _, b := range a.Bindings {
+					bound = bound || (b["type"] == "secrets_store_secret" && b["store_id"] == storeID && b["secret_name"] == name)
+				}
+			}
+			if sec := s.FindStoreSecret(storeID, name); sec != nil {
+				sealed = sec.Value.Ciphertext
+			}
+		})
+		switch {
+		case !bound:
+			http.Error(w, app+" doesn't bind the secret "+name+" of store "+storeID, http.StatusForbidden)
+			return
+		case sealed == nil:
+			http.Error(w, "the secret "+name+" isn't in store "+storeID, http.StatusNotFound)
+			return
+		}
+		v, err := cipher.Open(store.SecretStoreSealKey(storeID), name, sealed)
+		if err != nil {
+			http.Error(w, "the secret can't be read", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write([]byte(v))
+	})
 	// ... and their pool's meter sink posts usage counts.
 	mux.Handle("POST /otlp/usage/{pool}", usage.Ingest{
 		Store: deps.Usage,

@@ -256,6 +256,10 @@ func (s *Service) run(ctx context.Context, app, build, env, source string) (Resu
 	}
 	if s.Edge != nil && len(out.Routes) > 0 {
 		res.Warnings = append(res.Warnings, s.Edge.FromRoutes(ctx, app, out.Routes)...)
+	} else if s.Edge != nil && saved.Runtime == store.PoolRuntime && len(saved.Deployments) == 1 {
+		// A pool Worker's default domain is an edge rule (the wildcard
+		// assumes celld's runtime container): its first deploy adds it.
+		s.Edge.Apply(ctx)
 	}
 	return res, nil
 }

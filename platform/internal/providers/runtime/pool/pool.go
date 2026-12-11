@@ -233,9 +233,7 @@ func (r *Runtime) pool(app string) (Info, error) {
 }
 
 // unsupported are config keys a pool can't run yet, and why.
-var unsupported = map[string]string{
-	"secrets_store_secrets": "Secrets Store",
-}
+var unsupported = map[string]string{}
 
 // Deploy bundles the app, writes its deployment and publishes it to the
 // pool's bucket. The instances serve it once they restart (Ensure).
@@ -258,7 +256,7 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		Vars: req.Vars, QueueConsumers: req.QueueConsumers, JSONVars: true,
 		// The pool runs workerd's own rate limit Worker, and its own
 		// send_email binding to the relay.
-		Features: map[string]bool{"ratelimits": true, "send-email": true, "media": true}, Email: r.Email != nil, Media: r.Media != "",
+		Features: map[string]bool{"ratelimits": true, "send-email": true, "media": true, "secrets-store": true}, Email: r.Email != nil, Media: r.Media != "",
 		Containers: r.Containers != nil, ContainerApps: req.Containers,
 	})
 	if err != nil {
@@ -339,6 +337,10 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 	if r.Email != nil {
 		env := r.Email(req.App)
 		app.EmailURL, app.EmailToken = env["CELLD_EMAIL_URL"], env["CELLD_EMAIL_TOKEN"]
+	}
+	if u, err := url.Parse(r.Telemetry); err == nil && r.Telemetry != "" && r.Token != nil {
+		app.SecretsURL = u.Scheme + "://" + u.Host + "/runtime/secrets-store/" + url.PathEscape(req.App)
+		app.PlatformToken = r.Token(req.App)
 	}
 	if a, ok := conv.Config["assets"].(map[string]any); ok {
 		src, _ := a["directory"].(string)
@@ -602,6 +604,14 @@ func appFromConfig(name string, c map[string]any) (App, error) {
 			}
 		}
 		a.Emails = append(a.Emails, e)
+	}
+	for _, x := range list(c["secrets_store_secrets"]) {
+		m, _ := x.(map[string]any)
+		ref := SecretRef{Binding: str0(m["binding"]), StoreID: str0(m["store_id"]), Name: str0(m["secret_name"])}
+		if ref.Binding == "" || ref.StoreID == "" || ref.Name == "" {
+			return a, fmt.Errorf("secrets_store_secrets: each needs binding, store_id and secret_name")
+		}
+		a.SecretsStore = append(a.SecretsStore, ref)
 	}
 	for _, x := range list(c["worker_loaders"]) {
 		m, _ := x.(map[string]any)

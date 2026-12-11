@@ -3,6 +3,7 @@ package pool
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -315,8 +316,8 @@ func BaseConfig(b Base) string {
 	w("  ],\n")
 	w("  cluster = (bucket = %s, address = \"0.0.0.0:%d\"),\n", str(b.Bucket), ClusterPort)
 	// Bindings that wrap these modules: Email Sending and Media.
-	w("  extensions = [(modules = [(name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s)])],\n",
-		str(sendEmailModule), str(sendEmailJS), str(mediaModule), str(mediaJS))
+	w("  extensions = [(modules = [(name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s)])],\n",
+		str(sendEmailModule), str(sendEmailJS), str(mediaModule), str(mediaJS), str(secretsStoreModule), str(secretsStoreJS))
 	s.WriteString(");\n")
 	return s.String()
 }
@@ -375,6 +376,10 @@ type App struct {
 	Workflows []Workflow
 	// Loaders are Worker Loader bindings.
 	Loaders []string
+	// SecretsStore are Secrets Store bindings, read through the platform
+	// at SecretsURL/<store>/<name> with PlatformToken.
+	SecretsStore              []SecretRef
+	SecretsURL, PlatformToken string
 	// Containers are the Durable Object classes with a container, by
 	// class name; Engine is the pool's container engine socket and session
 	// (see the pool engine) when any is set.
@@ -546,6 +551,14 @@ func AppConfig(a App) (string, error) {
 		}
 		add(`(name = %s, wrapped = (moduleName = %s, innerBindings = [(name = "binding", text = %s), (name = "config", json = %s), (name = "relay", service = "email-relay"), (name = "url", text = %s), (name = "token", text = %s)]))`,
 			str(e.Name), str(sendEmailModule), str(e.Name), str(jsonText(cfg)), str(a.EmailURL), str(a.EmailToken))
+	}
+	if len(a.SecretsStore) > 0 && a.SecretsURL == "" {
+		return "", fmt.Errorf("secrets_store_secrets need the platform's address (telemetry on)")
+	}
+	for _, sr := range a.SecretsStore {
+		add(`(name = %s, wrapped = (moduleName = %s, innerBindings = [(name = "binding", text = %s), (name = "platform", service = "platform"), (name = "url", text = %s), (name = "token", text = %s)]))`,
+			str(sr.Binding), str(secretsStoreModule), str(sr.Binding),
+			str(a.SecretsURL+"/"+url.PathEscape(sr.StoreID)+"/"+url.PathEscape(sr.Name)), str(a.PlatformToken))
 	}
 	for _, m := range a.Media {
 		add(`(name = %s, wrapped = (moduleName = %s, innerBindings = [(name = "binding", text = %s), (name = "service", service = "media")]))`,

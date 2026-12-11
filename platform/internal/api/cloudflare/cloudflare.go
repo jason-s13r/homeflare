@@ -25,6 +25,7 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	registerRoutes(mux, d, h)
 	registerKV(mux, d, h)
 	registerQueues(mux, d, h)
+	registerSecretsStore(mux, d, h)
 	registerWorkflows(mux, d, h)
 	registerContainers(mux, d, h)
 	mux.HandleFunc("GET "+prefix+"/user/tokens/verify", h.verify)

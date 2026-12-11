@@ -116,6 +116,9 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 			out.Config[k] = v
 		case handled[k]:
 			// applied below or by the edge
+		case k == "secrets_store_secrets" && opt.Features["secrets-store"]:
+			// Read at run time from Homeflare's Secrets Store (workerd pools).
+			out.Config[k] = v
 		case k == "media" && opt.Media && opt.Features["media"]:
 			out.Config[k] = v
 		case k == "media" && opt.Media:

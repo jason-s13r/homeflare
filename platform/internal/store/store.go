@@ -32,6 +32,10 @@ type State struct {
 	// ContainerApps are Wrangler's container applications: an image for a
 	// Durable Object class of a Worker.
 	ContainerApps []ContainerApp `json:"container_apps,omitempty"`
+	// SecretStores and StoreSecrets are the Secrets Store: account-wide
+	// secrets that Workers bind by store and name.
+	SecretStores []SecretStore `json:"secret_stores,omitempty"`
+	StoreSecrets []StoreSecret `json:"store_secrets,omitempty"`
 	Sessions      []Session      `json:"sessions,omitempty"`
 	SetupHash     string         `json:"setup_hash,omitempty"`
 	// Builds are git builds, newest last, the latest few per app.
@@ -815,4 +819,39 @@ func (st *State) ReturnToApp(app string, moved []ResourceRef) {
 			}
 		}
 	}
+}
+
+// SecretStore is a Secrets Store store.
+type SecretStore struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	CreatedOn  time.Time `json:"created"`
+	ModifiedOn time.Time `json:"modified"`
+}
+
+// StoreSecret is a secret in a store. Its value is sealed (store id and
+// name bind it) and never read back over the API, only by a Worker that
+// binds it.
+type StoreSecret struct {
+	ID         string    `json:"id"`
+	StoreID    string    `json:"store_id"`
+	Name       string    `json:"name"`
+	Value      Secret    `json:"value"`
+	Scopes     []string  `json:"scopes,omitempty"`
+	Comment    string    `json:"comment,omitempty"`
+	CreatedOn  time.Time `json:"created"`
+	ModifiedOn time.Time `json:"modified"`
+}
+
+// SealKey is what a store secret's value is sealed under.
+func SecretStoreSealKey(storeID string) string { return "secrets-store:" + storeID }
+
+// FindStoreSecret finds the secret named name in the store id.
+func (s *State) FindStoreSecret(storeID, name string) *StoreSecret {
+	for i := range s.StoreSecrets {
+		if s.StoreSecrets[i].StoreID == storeID && s.StoreSecrets[i].Name == name {
+			return &s.StoreSecrets[i]
+		}
+	}
+	return nil
 }
