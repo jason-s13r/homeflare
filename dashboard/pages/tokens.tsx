@@ -4,19 +4,20 @@ import { KeyIcon, PlusIcon } from "@phosphor-icons/react";
 import { api, type Token } from "../api";
 import { ago, fullDate, notifyError, toasts, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
+import { WranglerSetup } from "../components/account-ids";
 
-export function TokensPage() {
+export function TokensPage({ domain }: { domain: string }) {
   const { data, error, loading, reload } = useLoad(api.tokens);
   const expired = (data ?? []).filter((t) => t.status === "expired");
   return (
     <>
       <PageHeader
         title="API Tokens"
-        description="Bearer tokens for Wrangler, CI and scripts. Set CLOUDFLARE_API_TOKEN to one, and CLOUDFLARE_API_BASE_URL to this Homeflare's API."
+        description="Bearer tokens for Wrangler, CI and scripts. Set CLOUDFLARE_API_TOKEN to one, CLOUDFLARE_API_BASE_URL to this Homeflare's API, and CLOUDFLARE_ACCOUNT_ID to an account ID from Pools."
         actions={
           <>
             {expired.length > 0 && <RemoveExpired tokens={expired} onDone={reload} />}
-            <CreateToken onDone={reload} />
+            <CreateToken domain={domain} onDone={reload} />
           </>
         }
       />
@@ -142,7 +143,7 @@ function RevokeToken({ token, onDone }: { token: Token; onDone: () => void }) {
   );
 }
 
-function CreateToken({ onDone }: { onDone: () => void }) {
+function CreateToken({ domain, onDone }: { domain: string; onDone: () => void }) {
   const groups = useLoad(api.permissionGroups);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -193,6 +194,10 @@ function CreateToken({ onDone }: { onDone: () => void }) {
           <div className="mt-4 flex flex-col gap-4">
             <Banner variant="alert">Copy it now: it won't be shown again.</Banner>
             <ClipboardText text={created.value ?? ""} size="base" />
+            <div>
+              <div className="mb-1 text-sm font-medium">Use it with Wrangler</div>
+              <WranglerSetup domain={domain} token={created.value} />
+            </div>
             <div className="flex justify-end">
               <Dialog.Close render={(p) => <Button {...p} variant="primary">Done</Button>} />
             </div>

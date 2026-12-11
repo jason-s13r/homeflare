@@ -114,7 +114,9 @@ export function App() {
             <Route path="/workers/:name/:tab?">
               {(p) => <WorkerPage key={p.name} name={decodeURIComponent(p.name)} tab={p.tab} />}
             </Route>
-            <Route path="/pools" component={PoolsPage} />
+            <Route path="/pools">
+              <PoolsPage domain={gate.domain} />
+            </Route>
             <Route path="/usage" component={UsagePage} />
             <Route path="/kv" component={KVPage} />
             <Route path="/kv/:id">{(p) => <KVNamespacePage id={p.id} />}</Route>
@@ -146,7 +148,9 @@ export function App() {
               {(p) => <S3BucketPage bucket={p.bucket} />}
             </Route>
             <Route path="/git-accounts" component={GitAccountsPage} />
-            <Route path="/tokens" component={TokensPage} />
+            <Route path="/tokens">
+              <TokensPage domain={gate.domain} />
+            </Route>
             <Route path="/about" component={AboutPage} />
             <Route>
               <Redirect to="/" />

@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "wouter";
-import { Badge, Banner, Button, Empty, Input, LayerCard, Loader, Select } from "@cloudflare/kumo";
+import { Badge, Banner, Button, ClipboardText, Empty, Input, LayerCard, Loader, Select } from "@cloudflare/kumo";
 import { CirclesThreeIcon, PlusIcon } from "@phosphor-icons/react";
 import { api, type Pool } from "../api";
 import { ago, fullDate, notifyError, toasts, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
+import { AccountIdTable, WranglerSetup } from "../components/account-ids";
 
 const kinds = { d1: "D1 database", kv: "KV namespace", r2: "R2 bucket" } as const;
 type Kind = keyof typeof kinds;
@@ -12,7 +13,7 @@ type Kind = keyof typeof kinds;
 // Pools are Homeflare's Cloudflare accounts: Workers in a pool share one
 // workerd cluster and its D1, KV and R2. The pool's id is the account id
 // Wrangler deploys with.
-export function PoolsPage() {
+export function PoolsPage({ domain }: { domain: string }) {
   const pools = useLoad(api.pools);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -37,6 +38,17 @@ export function PoolsPage() {
         description="Workers in a pool run together in a workerd cluster and share its D1 databases, KV namespaces and R2 buckets. A pool is what Cloudflare calls an account: deploy into one with its id as CLOUDFLARE_ACCOUNT_ID."
       />
       {pools.error && <Banner variant="error">{pools.error.message}</Banner>}
+      <h2 className="mb-2 text-base font-semibold">Account IDs</h2>
+      <LayerCard className="mb-4 p-0">
+        <AccountIdTable pools={pools.data} />
+      </LayerCard>
+      <LayerCard className="mb-8">
+        <LayerCard.Secondary>Deploy with Wrangler</LayerCard.Secondary>
+        <LayerCard.Primary>
+          <WranglerSetup domain={domain} />
+        </LayerCard.Primary>
+      </LayerCard>
+      <h2 className="mb-2 text-base font-semibold">Pools</h2>
       {pools.loading && !pools.data && <Loader />}
       {pools.data && pools.data.length === 0 && (
         <LayerCard>
@@ -112,8 +124,8 @@ function PoolCard({ pool, onChange }: { pool: Pool; onChange: () => void }) {
             <span>
               {pool.instances} instance{pool.instances === 1 ? "" : "s"} of {pool.runtime}
             </span>
-            <span title="The account id for Wrangler">
-              Account <code className="font-mono text-xs">{pool.id}</code>
+            <span className="flex items-center gap-1" title="The account id for Wrangler and the API">
+              Account ID <ClipboardText text={pool.id} size="sm" className="font-mono" />
             </span>
             <span title={fullDate(pool.created_on)}>created {ago(pool.created_on)}</span>
           </span>

@@ -1052,6 +1052,8 @@ export const api = {
 
   account: async (): Promise<Account> =>
     (await get<Account[]>("/client/v4/accounts"))[0],
+  /** Every account: Homeflare's own (the first) and one per pool. */
+  accounts: () => get<Account[]>("/client/v4/accounts"),
   putSecret: (accountId: string, app: string, name: string, text: string) =>
     request<{ name: string }>(
       "PUT",

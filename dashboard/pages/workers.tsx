@@ -1,20 +1,15 @@
 import { Link, useLocation } from "wouter";
-import { Badge, Banner, Button, CodeBlock, Empty, LayerCard, Loader, Table } from "@cloudflare/kumo";
+import { Badge, Banner, Button, Empty, LayerCard, Loader, Table } from "@cloudflare/kumo";
 import { CodeIcon, PlusIcon } from "@phosphor-icons/react";
 import { api, appUrls, type App } from "../api";
 import { ago, fullDate, short, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { RuntimeBadge } from "../components/runtime-badge";
 import { PoolTag } from "../components/pool-tag";
-
-const deployCommand = (domain: string, accountId: string) => `export CLOUDFLARE_API_BASE_URL=https://api.${domain}/client/v4
-export CLOUDFLARE_API_TOKEN=<an API token>
-export CLOUDFLARE_ACCOUNT_ID=${accountId}
-npx wrangler deploy`;
+import { WranglerSetup } from "../components/account-ids";
 
 export function WorkersPage({ domain }: { domain: string }) {
   const { data, error, loading } = useLoad(api.apps);
-  const account = useLoad(api.account);
   const all = (data ?? []).filter((a) => a.current || a.git);
   const apps = all.filter((a) => !a.archived);
   const archived = all.filter((a) => a.archived);
@@ -40,7 +35,7 @@ export function WorkersPage({ domain }: { domain: string }) {
               description="Create one here from a template or upload, or deploy a Wrangler project with Wrangler pointed at this Homeflare (make a token under API Tokens)."
               contents={
                 <div className="mt-2 w-full max-w-3xl text-left">
-                  <CodeBlock lang="bash" code={deployCommand(domain, account.data?.id ?? "<account id>")} />
+                  <WranglerSetup domain={domain} />
                 </div>
               }
             />
