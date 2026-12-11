@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { Link } from "wouter";
 import { Banner } from "@cloudflare/kumo";
 import {
-  ArrowSquareOutIcon,
   CubeIcon,
   FileCodeIcon,
   FolderIcon,
@@ -18,17 +17,18 @@ import {
 } from "@phosphor-icons/react";
 import { api, type ProcessKind } from "../api";
 import { ago, useLoad } from "../lib";
-import { Canvas } from "./canvas";
-import { Arrow, Down, HEADER_Y, Item, Node } from "./worker-diagram";
+import { Tree, type TreeNode } from "./tree";
+import { Status } from "./worker-diagram";
 
 const processPath = (kind: string, name: string, tab = "") =>
   `/processes/${kind}/${encodeURIComponent(name)}${tab ? `?tab=${tab}` : ""}`;
 
+const dotFor = (s: string) => (s === "running" || s === "active" ? "bg-kumo-success" : s === "exited" || s === "inactive" || s === "failed" ? "bg-kumo-danger" : "bg-kumo-warning");
+
 /**
- * A container or service unit at a glance, drawn like a Worker's Overview:
- * what reaches it (Homeflare hostnames, published ports) on the left, the
- * container in the middle with the systemd unit and pod it runs in below,
- * what it uses (mounts, environment, networks) on the right.
+ * A container or service unit as a tree: at first what reaches it, what
+ * runs it and what it uses, each opening to the hostnames, ports, mounts,
+ * environment names, networks and labels under it.
  */
 export function ProcessDiagram({ kind, name }: { kind: ProcessKind; name: string }) {
   const info = useLoad(() => api.processInspect(kind, name), [kind, name]);
@@ -36,240 +36,128 @@ export function ProcessDiagram({ kind, name }: { kind: ProcessKind; name: string
   const svcs = useLoad(api.services);
   if (info.error) return <Banner variant="error">{info.error.message}</Banner>;
   const d = info.data;
-  const c = d?.container;
-  const u = d?.unit;
+  if (!d) return <div className="h-40 animate-pulse rounded-lg bg-kumo-tint/40" />;
+  const c = d.container;
+  const u = d.unit;
   const me = list.data?.processes.find((p) => p.kind === kind && p.name === name);
   // Services routed here: by this process, or by its container or unit.
-  const routed = (svcs.data?.services ?? []).filter((s) =>
-    list.data?.processes.some(
-      (p) => p.services.includes(s.name) && (p.name === name || p.name === c?.name || p.name === u?.unit),
-    ) || me?.services.includes(s.name),
+  const routed = (svcs.data?.services ?? []).filter(
+    (s) => list.data?.processes.some((p) => p.services.includes(s.name) && (p.name === name || p.name === c?.name || p.name === u?.unit)) || me?.services.includes(s.name),
   );
-  const state = (s: string) => (s === "running" || s === "active" ? "bg-kumo-success" : s === "exited" || s === "inactive" || s === "failed" ? "bg-kumo-danger" : "bg-kumo-warning");
-
-  const inputs: { key: string; node: ReactNode }[] = [
-    {
-      key: "hosts",
-      node: (
-        <Node title="Hostnames" count={routed.length} href="/services">
-          {routed.map((s) => (
-            <Item key={s.name} icon={s.exposure === "public" ? GlobeHemisphereWestIcon : HouseIcon} label={s.exposure === "public" ? "Public" : "Internal"}>
-              <Link href={`/services/${encodeURIComponent(s.name)}`} className="truncate text-kumo-link hover:underline">
-                {s.name}
-              </Link>
-            </Item>
-          ))}
-        </Node>
-      ),
-    },
-    ...(c
-      ? [
-          {
-            key: "ports",
-            node: (
-              <Node title="Published ports" count={c.ports.length}>
-                {c.ports.map((p) => (
-                  <Item key={p.container_port + p.host_port} icon={PlugIcon} label={p.container_port}>
-                    <span className="truncate font-mono">
-                      {p.host_ip && p.host_ip !== "0.0.0.0" ? `${p.host_ip}:` : ":"}
-                      {p.host_port}
-                    </span>
-                  </Item>
-                ))}
-              </Node>
-            ),
-          },
-        ]
-      : []),
-  ];
-
-  const row = (label: string, value: ReactNode) => (
-    <div className="flex items-center justify-between gap-3 py-1 text-sm">
-      <span className="shrink-0 text-kumo-subtle">{label}</span>
-      <span className="min-w-0 truncate text-right">{value}</span>
-    </div>
-  );
-  const card = (icon: ReactNode, title: string, status: string | undefined, body: ReactNode, focus?: boolean) => (
-    <div data-focus={focus || undefined} className="overflow-hidden rounded-lg bg-kumo-base shadow-sm ring ring-kumo-line">
-      <div className="flex h-11 items-center gap-2 border-b border-kumo-line px-3 font-medium">
-        {icon}
-        <span className="truncate">{title}</span>
-        {status && (
-          <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs font-normal text-kumo-subtle">
-            <span className={`size-2 rounded-full ${state(status)}`} />
-            {status}
-          </span>
-        )}
-      </div>
-      <div className="px-3 py-2">{body}</div>
-    </div>
-  );
+  const status = (st: string) => <Status label={st} dot={dotFor(st.split(" ")[0])} />;
   const obs = (k: string, n: string) => (
     <span className="flex gap-2">
       <Link href={processPath(k, n, "output")} className="text-kumo-link hover:underline">Output</Link>
       <Link href={processPath(k, n, "resources")} className="text-kumo-link hover:underline">Resources</Link>
     </span>
   );
-
-  const middle: ReactNode[] = [];
-  if (c)
-    middle.push(
-      card(
-        <ShippingContainerIcon className="shrink-0" />,
-        c.name,
-        c.health ? `${c.state} · ${c.health}` : c.state,
-        <>
-          {row("Image", <span className="font-mono text-xs">{c.image}</span>)}
-          {c.command?.length ? row("Command", <span className="font-mono text-xs" title={c.command.join(" ")}>{c.command.join(" ")}</span>) : null}
-          {c.started_at && row("Started", ago(c.started_at))}
-          {row("Restarts", `${c.restarts}${c.restart_policy && c.restart_policy !== "no" ? ` · ${c.restart_policy}` : ""}`)}
-          {row("Observability", obs("container", c.name))}
-        </>,
-        true,
-      ),
-    );
-  if (u)
-    middle.push(
-      card(
-        <GearSixIcon className="shrink-0" />,
-        u.unit,
-        u.sub_state || u.active_state,
-        <>
-          {u.description && row("Description", u.description)}
-          {u.since ? row("Since", ago(new Date(u.since).toISOString())) : null}
-          {row("Restart", `${u.restart ?? "no"} · ${u.restarts} so far`)}
-          {d?.quadlet
-            ? row("Quadlet", <span className="font-mono text-xs" title={d.quadlet.path}>{d.quadlet.path.split("/").slice(-2).join("/")}</span>)
-            : u.fragment && row("Unit file", <span className="font-mono text-xs" title={u.fragment}>{u.fragment.split("/").pop()}</span>)}
-          {!c && row("Observability", obs("unit", u.unit))}
-        </>,
-        !c,
-      ),
-    );
-  if (c?.pod)
-    middle.push(
-      card(
-        <CubeIcon className="shrink-0" />,
-        `pod ${c.pod.name}`,
-        undefined,
-        <div className="-mx-3 divide-y divide-kumo-line">
-          {c.pod.containers.map((n) => {
-            const p = list.data?.processes.find((x) => x.kind === "container" && x.name === n);
-            return (
-              <div key={n} className="flex items-center gap-2 px-3 py-1.5 text-sm">
-                <span className={`size-2 shrink-0 rounded-full ${state(p?.state ?? "")}`} />
-                {n === c.name ? (
-                  <span className="truncate font-medium">{n}</span>
-                ) : (
-                  <Link href={processPath("container", n)} className="truncate text-kumo-link hover:underline">
-                    {n}
-                  </Link>
-                )}
-                {n.endsWith("-infra") && <span className="ml-auto text-xs text-kumo-subtle">holds the network</span>}
-              </div>
-            );
-          })}
-        </div>,
-      ),
-    );
-
-  const outputs: ReactNode[] = c
-    ? [
-        <Node key="mounts" title="Mounts" count={c.mounts.length}>
-          {c.mounts.map((m) => (
-            <div key={m.destination} className="px-3 py-2 text-sm">
-              <div className="flex items-center gap-2">
-                {m.type === "volume" ? <HardDriveIcon className="shrink-0 text-kumo-subtle" /> : <FolderIcon className="shrink-0 text-kumo-subtle" />}
-                <code className="min-w-0 truncate font-mono">{m.destination}</code>
-                <span className="ml-auto shrink-0 text-xs text-kumo-subtle">{m.rw ? "read-write" : "read-only"}</span>
-              </div>
-              <div className="truncate pl-6 font-mono text-xs text-kumo-subtle" title={m.source}>
-                ← {m.type === "volume" ? `volume ${m.name}` : m.source}
-              </div>
-            </div>
-          ))}
-        </Node>,
-        <Node key="env" title="Environment" count={c.env.length}>
-          <div className="px-3 py-2">
-            <div className="mb-1 text-xs text-kumo-subtle">Names only; values stay on the machine.</div>
-            <div className="flex flex-wrap gap-1">
-              {c.env.map((e) => (
-                <code key={e} className="rounded bg-kumo-tint px-1.5 py-0.5 font-mono text-xs">
-                  {e}
-                </code>
-              ))}
-            </div>
-          </div>
-        </Node>,
-        <Node key="net" title="Networks" count={c.networks.length}>
-          {c.networks.map((n) => (
-            <Item key={n.name} icon={NetworkIcon} label={n.ip}>
-              <span className="truncate">{n.name}</span>
-            </Item>
-          ))}
-        </Node>,
-        ...(c.labels && Object.keys(c.labels).length
-          ? [
-              <Node key="labels" title="Labels" count={Object.keys(c.labels).length}>
-                {Object.entries(c.labels).map(([k, v]) => (
-                  <Item key={k} icon={TextTIcon}>
-                    <span className="min-w-0 truncate font-mono text-xs" title={`${k}=${v}`}>
-                      {k}={v}
-                    </span>
-                  </Item>
-                ))}
-              </Node>,
-            ]
-          : []),
-      ]
-    : u
-      ? [
-          <Node key="exec" title="Runs" count={u.exec_start?.length ?? 0}>
-            {(u.exec_start ?? []).map((e) => (
-              <div key={e} className="break-all px-3 py-2 font-mono text-xs">
-                {e}
-              </div>
-            ))}
-          </Node>,
-          <Node key="deps" title="Depends on" count={(u.requires?.length ?? 0) + (u.after?.length ?? 0)}>
-            {[...(u.requires ?? []), ...(u.after ?? []).filter((x) => !u.requires?.includes(x))].map((x) => (
-              <Item key={x} icon={StackIcon} label={u.requires?.includes(x) ? "requires" : "after"}>
-                <span className="truncate font-mono text-xs">{x}</span>
-              </Item>
-            ))}
-          </Node>,
-        ]
-      : [];
-
-  if (!d) return <div className="h-64 animate-pulse rounded-lg bg-kumo-tint/40" />;
+  const kids: TreeNode[] = [];
+  if (routed.length) kids.push({
+    id: "hosts",
+    icon: GlobeHemisphereWestIcon,
+    title: "Hostnames",
+    note: String(routed.length),
+    href: "/services",
+    children: routed.map((h) => ({ id: `h:${h.name}`, icon: h.exposure === "public" ? GlobeHemisphereWestIcon : HouseIcon, title: h.name, href: `/services/${encodeURIComponent(h.name)}`, meta: h.exposure === "public" ? "Public" : "Internal" })),
+  });
+  if (c) {
+    kids.push({
+      id: "ports",
+      icon: PlugIcon,
+      title: "Published ports",
+      note: String(c.ports.length),
+      children: c.ports.map((p) => ({ id: `p:${p.container_port}:${p.host_port}`, icon: PlugIcon, title: <code className="font-mono">{(p.host_ip && p.host_ip !== "0.0.0.0" ? `${p.host_ip}:` : ":") + p.host_port}</code>, meta: `→ ${p.container_port}` })),
+    });
+    kids.push({
+      id: "mounts",
+      icon: HardDriveIcon,
+      title: "Mounts",
+      note: String(c.mounts.length),
+      children: c.mounts.map((m) => ({
+        id: `m:${m.destination}`,
+        icon: m.type === "volume" ? HardDriveIcon : FolderIcon,
+        title: <code className="font-mono">{m.destination}</code>,
+        meta: m.rw ? "read-write" : "read-only",
+        details: [["From", <code className="font-mono break-all">{m.type === "volume" ? `volume ${m.name}` : m.source}</code>]],
+      })),
+    });
+    kids.push({
+      id: "env",
+      icon: TextTIcon,
+      title: "Environment",
+      note: `${c.env.length} names; values stay on the machine`,
+      children: c.env.map((e) => ({ id: `e:${e}`, title: <code className="font-mono">{e}</code> })),
+    });
+    kids.push({
+      id: "nets",
+      icon: NetworkIcon,
+      title: "Networks",
+      note: String(c.networks.length),
+      children: c.networks.map((n) => ({ id: `n:${n.name}`, icon: NetworkIcon, title: n.name, meta: n.ip, details: n.aliases?.length ? [["Aliases", n.aliases.join(", ")]] : undefined })),
+    });
+    if (c.labels && Object.keys(c.labels).length)
+      kids.push({
+        id: "labels",
+        icon: TextTIcon,
+        title: "Labels",
+        note: String(Object.keys(c.labels).length),
+        children: Object.entries(c.labels).map(([k, v]) => ({ id: `l:${k}`, title: <code className="font-mono">{k}</code>, details: [["Value", <code className="font-mono break-all">{v}</code>]] })),
+      });
+    if (c.pod)
+      kids.push({
+        id: "pod",
+        icon: CubeIcon,
+        title: `pod ${c.pod.name}`,
+        note: String(c.pod.containers.length),
+        children: c.pod.containers.map((n) => {
+          const p = list.data?.processes.find((x) => x.kind === "container" && x.name === n);
+          return { id: `pc:${n}`, icon: ShippingContainerIcon, title: n, href: n === c.name ? undefined : processPath("container", n), note: n.endsWith("-infra") ? "holds the network" : undefined, meta: p ? status(p.state) : undefined };
+        }),
+      });
+  }
+  if (u) {
+    const deps = [...(u.requires ?? []), ...(u.after ?? []).filter((x) => !u.requires?.includes(x))];
+    kids.push({
+      id: "unit",
+      icon: GearSixIcon,
+      title: u.unit,
+      note: "systemd unit",
+      meta: status(u.sub_state || u.active_state),
+      href: c ? processPath("unit", u.unit) : undefined,
+      details: [
+        ...(u.description ? ([["Description", u.description]] as [string, ReactNode][]) : []),
+        ...(u.since ? ([["Since", ago(new Date(u.since).toISOString())]] as [string, ReactNode][]) : []),
+        ["Restart", `${u.restart ?? "no"} · ${u.restarts} so far`],
+        ...(d.quadlet ? ([["Quadlet", <code className="font-mono">{d.quadlet.path}</code>]] as [string, ReactNode][]) : u.fragment ? ([["Unit file", <code className="font-mono">{u.fragment}</code>]] as [string, ReactNode][]) : []),
+        ...(!c ? ([["Observability", obs("unit", u.unit)]] as [string, ReactNode][]) : []),
+      ],
+      children: [
+        ...(u.exec_start ?? []).map((e) => ({ id: `x:${e}`, icon: StackIcon, title: <code className="font-mono break-all whitespace-normal">{e}</code>, meta: "runs" })),
+        ...deps.map((x) => ({ id: `dep:${x}`, icon: StackIcon, title: <code className="font-mono">{x}</code>, meta: u.requires?.includes(x) ? "requires" : "after" })),
+      ],
+    });
+  }
+  const root: TreeNode = c
+    ? {
+        id: "root",
+        icon: ShippingContainerIcon,
+        title: c.name,
+        meta: status(c.health ? `${c.state} · ${c.health}` : c.state),
+        details: [
+          ["Image", <code className="font-mono break-all">{c.image}</code>],
+          ...(c.command?.length ? ([["Command", <code className="font-mono break-all">{c.command.join(" ")}</code>]] as [string, ReactNode][]) : []),
+          ...(c.started_at ? ([["Started", ago(c.started_at)]] as [string, ReactNode][]) : []),
+          ["Restarts", `${c.restarts}${c.restart_policy && c.restart_policy !== "no" ? ` · ${c.restart_policy}` : ""}`],
+          ["Observability", obs("container", c.name)],
+        ],
+        children: kids,
+      }
+    : { id: "root", icon: GearSixIcon, title: name, children: kids.filter((k) => k.id !== "unit").concat(kids.find((k) => k.id === "unit")?.children ?? []), details: kids.find((k) => k.id === "unit")?.details, meta: kids.find((k) => k.id === "unit")?.meta };
   return (
     <>
-      <Canvas label={`${name}: what reaches it, what runs it, and what it uses`}>
-        <div className="grid grid-cols-[17rem_2.5rem_20rem_2.5rem_19rem] items-start">
-          <div className="flex flex-col gap-3">
-            {inputs.map((n, i) => (
-              <div key={n.key} className="relative">
-                {n.node}
-                <span aria-hidden className={`absolute left-full w-5 border-t border-kumo-line ${HEADER_Y}`} />
-                {i < inputs.length - 1 && (
-                  <span aria-hidden className={`absolute left-[calc(100%+1.25rem)] h-[calc(100%+0.75rem)] border-l border-kumo-line ${HEADER_Y}`} />
-                )}
-              </div>
-            ))}
-          </div>
-          <Arrow />
-          <div className="flex flex-col">
-            {middle.map((m, i) => (
-              <div key={i}>
-                {i > 0 && <Down dashed={i > 1} />}
-                {m}
-              </div>
-            ))}
-          </div>
-          {outputs.length > 0 ? <Arrow /> : <div />}
-          <div className="flex flex-col gap-3">{outputs}</div>
-        </div>
-      </Canvas>
+      <div className="rounded-lg bg-kumo-base p-3 ring ring-kumo-line">
+        <Tree nodes={[root]} depth={1} label={`${name}: what reaches it, what runs it, and what it uses`} />
+      </div>
       {d.quadlet?.text && (
         <details className="mt-4 overflow-hidden rounded-lg bg-kumo-base ring ring-kumo-line">
           <summary className="flex cursor-pointer items-center gap-2 px-4 py-2.5 text-sm font-medium">
@@ -282,11 +170,6 @@ export function ProcessDiagram({ kind, name }: { kind: ProcessKind; name: string
         <Banner variant="default" className="mt-4">
           {Object.entries(d.errors).map(([k, v]) => `${k}: ${v}`).join(" · ")}
         </Banner>
-      )}
-      {c?.unit && kind === "container" && !u && (
-        <p className="mt-2 text-sm text-kumo-subtle">
-          Run by <Link href={processPath("unit", c.unit)} className="text-kumo-link hover:underline">{c.unit}<ArrowSquareOutIcon className="inline" /></Link>
-        </p>
       )}
     </>
   );

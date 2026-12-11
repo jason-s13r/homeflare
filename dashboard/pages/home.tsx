@@ -25,6 +25,7 @@ import {
   Sparkline,
 } from "../components/charts";
 import { useRecents } from "../components/recents";
+import { SystemTree } from "../components/system-tree";
 import { RuntimeBadge } from "../components/runtime-badge";
 import { ranges } from "./worker-metrics";
 import { BuildStatusBadge } from "./worker-builds";
@@ -210,6 +211,12 @@ export function HomePage() {
         </Column>
       </div>
 
+      {procs.data && (
+        <>
+          <h2 className="mt-10 mb-3 text-lg font-semibold">Homeflare</h2>
+          <SystemTree procs={procs.data} />
+        </>
+      )}
       <div className="mt-10 flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">Analytics</h2>
         <div className="flex items-center gap-2">
