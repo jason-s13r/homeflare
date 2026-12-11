@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
-import { Banner, Button, Checkbox, Dialog, Input } from "@cloudflare/kumo";
+import { Banner, Button, Checkbox, Dialog, Input, Select } from "@cloudflare/kumo";
 import { ArchiveIcon, ArrowClockwiseIcon, PlayIcon, StopIcon, TrashIcon } from "@phosphor-icons/react";
 import { api, type App } from "../api";
-import { notifyError, toasts } from "../lib";
+import { notifyError, toasts, useLoad } from "../lib";
 import { Section } from "./worker";
 
 type Action = "start" | "stop" | "restart" | "archive" | "unarchive";
@@ -117,51 +117,71 @@ export function SettingsTab({ app, onChange }: { app: App; onChange: () => void 
 const runtimes = {
   celld: "celld: Homeflare's default. Its data lives in the app's fleet bucket.",
   workerd: "workerd: Cloudflare's open-source runtime. Its data lives in a volume on this machine. No containers, Email Sending, service bindings, or Dashboard data browsers yet.",
+  pool: "A workerd pool: Workers of the pool run together in a workerd cluster and share its D1, KV and R2. No cron triggers, queues, workflows or containers yet.",
 } as const;
 
-// Moves the Worker between celld and workerd, deploying its current build on
-// the new one.
+const describe = (target: string) => (target.startsWith("pool:") ? runtimes.pool : runtimes[target as "celld" | "workerd"]);
+const label = (target: string) => (target.startsWith("pool:") ? `the pool ${target.slice(5)}` : target);
+
+// Moves the Worker between celld, workerd and the workerd pools, deploying
+// its current build on the new one.
 function RuntimeSection({ app, onChange }: { app: App; onChange: () => void }) {
-  const current = app.runtime_name ?? "celld";
-  const other = current === "celld" ? "workerd" : "celld";
+  const current = app.runtime_name === "pool" ? `pool:${app.pool}` : (app.runtime_name ?? "celld");
+  const pools = useLoad(api.pools);
+  const targets: Record<string, string> = { celld: "celld", workerd: "workerd" };
+  for (const p of pools.data ?? []) targets[`pool:${p.name}`] = `pool ${p.name}`;
+  if (!pools.data?.some((p) => p.name === "default")) targets["pool:default"] = "pool default (new)";
+  delete targets[current];
+  const [target, setTarget] = useState<string>();
+  const other = target ?? Object.keys(targets)[0];
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const move = async () => {
     setBusy(true);
     try {
       await api.setRuntime(app.name, other);
-      toasts.add({ title: `${app.name} runs on ${other}`, variant: "success" });
+      toasts.add({ title: `${app.name} runs on ${label(other)}`, variant: "success" });
       setOpen(false);
       onChange();
     } catch (e) {
-      notifyError(e, `Couldn't move ${app.name} to ${other}`);
+      notifyError(e, `Couldn't move ${app.name} to ${label(other)}`);
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Section title="Runtime" description={runtimes[current]}>
+    <Section title="Runtime" description={describe(current)}>
       <div className="p-4">
         <Dialog.Root open={open} onOpenChange={setOpen}>
-          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <span className="text-sm text-kumo-subtle">Runs on <b className="text-kumo-default">{current}</b>.</span>
-            <Button disabled={!app.current} onClick={() => setOpen(true)}>
-              Move to {other}
-            </Button>
+          <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+            <span className="text-sm text-kumo-subtle">
+              Runs on <b className="text-kumo-default">{label(current)}</b>.
+            </span>
+            <div className="flex items-end gap-2">
+              <Select label="Move to" className="w-52" items={targets} value={other} onValueChange={(v) => setTarget(String(v))} />
+              <Button disabled={!app.current || !other} onClick={() => setOpen(true)}>
+                Move
+              </Button>
+            </div>
           </div>
           <Dialog size="base" className="p-6">
-            <Dialog.Title className="mb-2 text-lg font-semibold">Move {app.name} to {other}?</Dialog.Title>
+            <Dialog.Title className="mb-2 text-lg font-semibold">
+              Move {app.name} to {label(other)}?
+            </Dialog.Title>
             <div className="flex flex-col gap-3 text-sm">
-              <p>{runtimes[other]}</p>
+              <p>{describe(other)}</p>
               <Banner variant="alert">
-                Each runtime keeps its own data. On {other} the Worker starts with empty Durable Objects, D1, KV and R2. Its {current} data stays, and moving back finds it again.
+                Data isn't copied. On {label(other)} the Worker starts with empty Durable Objects, and D1, KV and R2 that weren't already there. Its data on {label(current)} stays.
+                {current.startsWith("pool:") && " A pool's D1, KV and R2 stay with the pool: outside it, the Worker can't bind them."}
               </Banner>
-              <p className="text-kumo-subtle">The current deployment is deployed on {other}. If that fails, the Worker stays on {current}.</p>
+              <p className="text-kumo-subtle">
+                The current deployment is deployed on {label(other)}. If that fails, the Worker goes back to {label(current)}.
+              </p>
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <Button onClick={() => setOpen(false)}>Cancel</Button>
               <Button variant="primary" loading={busy} onClick={move}>
-                Move to {other}
+                Move
               </Button>
             </div>
           </Dialog>

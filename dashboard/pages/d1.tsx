@@ -5,6 +5,7 @@ import { CaretLeftIcon, CaretRightIcon, DatabaseIcon, PlayIcon, TableIcon } from
 import { api, type D1Result } from "../api";
 import { ago, fullDate, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
+import { PoolTag } from "../components/pool-tag";
 
 export function useAccountId() {
   return useLoad(api.account).data?.id;
@@ -17,7 +18,7 @@ export function D1Page() {
     <>
       <PageHeader
         title="D1 SQL databases"
-        description="Created by wrangler d1 create, or on first deploy. Each database lives with the Worker that binds it."
+        description="Created by wrangler d1 create, on first deploy, or in a pool (Pools). A pool's database is shared by its Workers; any other lives with the Worker that binds it."
       />
       {error && <Banner variant="error">{error.message}</Banner>}
       {(loading || !acct) && !data && <Loader />}
@@ -48,7 +49,7 @@ export function D1Page() {
                     </Link>
                   </Table.Cell>
                   <Table.Cell>
-                    <WorkerLink name={db.homeflare_worker} />
+                    {db.homeflare_pool ? <PoolTag pool={db.homeflare_pool} /> : <WorkerLink name={db.homeflare_worker} />}
                   </Table.Cell>
                   <Table.Cell className="font-mono text-xs text-kumo-subtle">{db.uuid}</Table.Cell>
                   <Table.Cell title={fullDate(db.created_at)} className="text-sm text-kumo-subtle">
@@ -98,14 +99,14 @@ export function D1DatabasePage({ id }: { id: string }) {
             <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span className="font-mono text-xs">{db.data.uuid}</span>
               <span>
-                Worker: <WorkerLink name={db.data.homeflare_worker} />
+                {db.data.homeflare_pool ? <PoolTag pool={db.data.homeflare_pool} /> : <>Worker: <WorkerLink name={db.data.homeflare_worker} /></>}
               </span>
             </span>
           )
         }
       />
       {db.error && <Banner variant="error">{db.error.message}</Banner>}
-      {db.data && !db.data.homeflare_worker && (
+      {db.data && !db.data.homeflare_worker && !db.data.homeflare_pool && (
         <Banner variant="default">No Worker binds this database yet, so it has no data. Bind it in a Wrangler config and deploy.</Banner>
       )}
       {acct && db.data?.homeflare_worker && (

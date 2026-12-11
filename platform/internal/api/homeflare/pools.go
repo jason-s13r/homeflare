@@ -1,0 +1,88 @@
+package homeflare
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/jason-s13r/homeflare/platform/internal/api"
+	"github.com/jason-s13r/homeflare/platform/internal/auth"
+	"github.com/jason-s13r/homeflare/platform/internal/deploy"
+	"github.com/jason-s13r/homeflare/platform/internal/store"
+)
+
+func registerPools(mux *http.ServeMux, d *api.Deps, h *handlers) {
+	mux.HandleFunc("GET "+prefix+"/pools", d.Require(auth.WorkersScriptsRead, h.listPools))
+	mux.HandleFunc("POST "+prefix+"/pools", d.Require(auth.WorkersScriptsEdit, h.createPool))
+}
+
+// poolView is a pool (a Cloudflare account) and what's in it.
+type poolView struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Runtime   string    `json:"runtime"`
+	Instances int       `json:"instances"`
+	CreatedOn time.Time `json:"created_on"`
+	Apps      []string  `json:"apps"`
+	D1        []string  `json:"d1"`
+	KV        []string  `json:"kv"`
+	R2        []string  `json:"r2"`
+}
+
+func (h *handlers) listPools(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	out := []poolView{}
+	h.d.Store.View(func(st store.State) {
+		for _, p := range st.Pools {
+			v := poolView{ID: p.ID, Name: p.Name, Runtime: p.Runtime, Instances: p.InstanceCount(), CreatedOn: p.CreatedOn,
+				Apps: []string{}, D1: []string{}, KV: []string{}, R2: []string{}}
+			for _, a := range st.PoolApps(p.Name) {
+				if a.Runtime == store.PoolRuntime {
+					v.Apps = append(v.Apps, a.Name)
+				}
+			}
+			for _, d := range st.D1 {
+				if d.Pool == p.Name {
+					v.D1 = append(v.D1, d.Name)
+				}
+			}
+			for _, n := range st.KV {
+				if n.Pool == p.Name {
+					v.KV = append(v.KV, n.Title)
+				}
+			}
+			for _, b := range st.R2 {
+				if b.Pool == p.Name {
+					v.R2 = append(v.R2, b.Name)
+				}
+			}
+			out = append(out, v)
+		}
+	})
+	api.OK(w, http.StatusOK, out)
+}
+
+// createPool: POST /pools {"name": "shop"} — a workerd pool, empty until a
+// Worker is moved or deployed into it.
+func (h *handlers) createPool(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if !api.DecodeJSON(w, r, &req) {
+		return
+	}
+	if err := h.d.Deploy.EnsurePoolRecord(req.Name); err != nil {
+		status := http.StatusInternalServerError
+		if _, ok := err.(deploy.UserError); ok {
+			status = http.StatusBadRequest
+		}
+		api.Fail(w, status, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	var v *store.Pool
+	h.d.Store.View(func(st store.State) {
+		if p := st.FindPool(req.Name); p != nil {
+			cp := *p
+			v = &cp
+		}
+	})
+	api.OK(w, http.StatusOK, v)
+}

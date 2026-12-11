@@ -4,11 +4,13 @@ import (
 	"context"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/api"
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/pool"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 )
 
@@ -49,6 +51,26 @@ func (h *handlers) runtimeInfo(w http.ResponseWriter, r *http.Request, _ auth.Pr
 	}
 	if st, err := h.d.Runtime.Status(ctx, name); err == nil {
 		out["status"] = st
+	}
+	if app.Runtime == store.PoolRuntime {
+		// A pool: its instances' units, its data in the pool's bucket.
+		var p store.Pool
+		h.d.Store.View(func(st store.State) {
+			if x := st.FindPool(app.Pool); x != nil {
+				p = *x
+			}
+		})
+		units := []string{}
+		for n := 1; n <= p.InstanceCount(); n++ {
+			units = append(units, pool.Instance(p.Name, n)+".service")
+		}
+		out["pool"] = app.Pool
+		out["units"] = units
+		out["unit"] = strings.Join(units, ", ")
+		out["bucket"] = "s3://" + pool.Bucket(p.Name)
+		out["bucket_scope"] = "the pool's bucket"
+		api.OK(w, http.StatusOK, out)
+		return
 	}
 	if app.RuntimeName() != "celld" {
 		// workerd: one process, its data in a volume on this machine.

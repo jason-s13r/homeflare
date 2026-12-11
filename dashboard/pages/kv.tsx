@@ -6,6 +6,7 @@ import { api, type KVKey } from "../api";
 import { useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { useAccountId, WorkerLink } from "./d1";
+import { PoolTag } from "../components/pool-tag";
 
 export function KVPage() {
   const acct = useAccountId();
@@ -44,7 +45,7 @@ export function KVPage() {
                     </Link>
                   </Table.Cell>
                   <Table.Cell>
-                    <WorkerLink name={n.homeflare_worker} />
+                    {n.homeflare_pool ? <PoolTag pool={n.homeflare_pool} /> : <WorkerLink name={n.homeflare_worker} />}
                   </Table.Cell>
                   <Table.Cell className="font-mono text-xs text-kumo-subtle">{n.id}</Table.Cell>
                 </Table.Row>
@@ -106,6 +107,11 @@ export function KVNamespacePage({ id }: { id: string }) {
             {ns?.homeflare_worker && (
               <>
                 Lives with <WorkerLink name={ns.homeflare_worker} />.
+              </>
+            )}
+            {ns?.homeflare_pool && (
+              <>
+                Shared by the Workers of <PoolTag pool={ns.homeflare_pool} />
               </>
             )}
           </span>

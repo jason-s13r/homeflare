@@ -5,6 +5,7 @@ import { api, appUrls, type App } from "../api";
 import { ago, fullDate, short, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { RuntimeBadge } from "../components/runtime-badge";
+import { PoolTag } from "../components/pool-tag";
 
 const deployCommand = (domain: string, accountId: string) => `export CLOUDFLARE_API_BASE_URL=https://api.${domain}/client/v4
 export CLOUDFLARE_API_TOKEN=<an API token>
@@ -21,7 +22,7 @@ export function WorkersPage({ domain }: { domain: string }) {
 
   return (
     <>
-      <PageHeader title="Workers" description="Apps running on this Homeflare. Each one is its own celld fleet."
+      <PageHeader title="Workers" description="Apps running on this Homeflare: each on celld, on workerd, or in a workerd pool with others."
         actions={
           <Button variant="primary" icon={PlusIcon} onClick={() => navigate("/workers/new")}>
             Create
@@ -91,6 +92,7 @@ function WorkerRow({ app }: { app: App }) {
         <Link href={`/workers/${app.name}`} className="font-medium text-kumo-link hover:underline">
           {app.name}
         </Link>
+        <PoolTag pool={app.pool} />
         {app.current?.env && (
           <Badge variant="outline" className="ml-2">
             {app.current.env}

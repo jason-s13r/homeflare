@@ -414,8 +414,10 @@ export type App = {
   git?: { repo: string; branch: string };
   stopped: boolean;
   archived: boolean;
-  /** What runs it: celld (the default) or workerd. */
-  runtime_name?: "celld" | "workerd";
+  /** What runs it: celld (the default), workerd, or a workerd pool. */
+  runtime_name?: "celld" | "workerd" | "pool";
+  /** The workerd pool it runs in (runtime_name pool). */
+  pool?: string;
 };
 
 export type MetricBucket = {
@@ -820,7 +822,7 @@ export type LogStats = {
   groups?: { key: string; events: number; errors: number; p50_ms: number; p99_ms: number }[];
 };
 
-export type KVNamespace = { id: string; title: string; homeflare_worker?: string };
+export type KVNamespace = { id: string; title: string; homeflare_worker?: string; homeflare_pool?: string };
 export type KVKey = { name: string; expiration?: number; metadata?: unknown };
 export type Workflow = { id: string; name: string; script_name: string; class_name: string; created_on: string; modified_on: string };
 
@@ -851,6 +853,7 @@ export type D1Database = {
   name: string;
   created_at: string;
   homeflare_worker?: string;
+  homeflare_pool?: string;
   num_tables?: number;
 };
 export type D1Result = {
@@ -862,6 +865,42 @@ export type R2Bucket = {
   name: string;
   creation_date: string;
   homeflare_worker?: string;
+  homeflare_pool?: string;
+};
+
+/** A workerd pool: Homeflare's equivalent of a Cloudflare account. */
+export type Pool = {
+  id: string;
+  name: string;
+  runtime: string;
+  instances: number;
+  created_on: string;
+  apps: string[];
+  d1: string[];
+  kv: string[];
+  r2: string[];
+};
+
+export type UsageMetric = { today: number; month: number; projected: number; max_day: number; top?: { app: string; value: number }[] };
+export type UsageVerdict = { tier: string; fits: boolean; worst?: string; percent: number; over?: string[]; cost_usd?: number };
+export type UsageTier = {
+  name: string;
+  plan: string;
+  price_usd: number;
+  daily?: Record<string, number>;
+  monthly?: Record<string, number>;
+  unlimited: boolean;
+  note?: string;
+};
+export type UsageReport = {
+  month: string;
+  today: string;
+  days_elapsed: number;
+  days_in_month: number;
+  tiers_as_of: string;
+  tiers: UsageTier[];
+  groups: { pool: string; apps: string[]; metrics: Record<string, UsageMetric>; verdicts: UsageVerdict[] }[];
+  metered: string;
 };
 export type R2Object = {
   key: string;
@@ -924,8 +963,10 @@ export type RuntimeStore = {
   objects: number;
 };
 export type RuntimeInfo = {
-  /** celld (a fleet, data in its bucket) or workerd (one process, data in a volume). */
-  runtime?: "celld" | "workerd";
+  /** celld (a fleet, data in its bucket), workerd (one process, data in a volume) or pool. */
+  runtime?: "celld" | "workerd" | "pool";
+  /** The pool, for runtime pool. */
+  pool?: string;
   bucket?: string;
   bucket_scope?: string;
   /** workerd: its version and what its volume holds. */
@@ -1208,7 +1249,21 @@ export const api = {
       "POST",
       `/homeflare/v1/apps/${encodeURIComponent(app)}/${action}`,
     ).then((r) => r.result),
-  setRuntime: (app: string, runtime: "celld" | "workerd") =>
+  pools: () => get<Pool[]>("/homeflare/v1/pools"),
+  createPool: (name: string) => request<Pool>("POST", "/homeflare/v1/pools", { name }).then((r) => r.result),
+  usage: (month?: string) => get<UsageReport>(`/homeflare/v1/usage${month ? `?month=${month}` : ""}`),
+  /** Creates a D1 database, KV namespace or R2 bucket in an account (a pool's id: the pool's). */
+  createStore: (acct: string, kind: "d1" | "kv" | "r2", name: string) =>
+    request<unknown>(
+      "POST",
+      kind === "d1"
+        ? `/client/v4/accounts/${acct}/d1/database`
+        : kind === "kv"
+          ? `/client/v4/accounts/${acct}/storage/kv/namespaces`
+          : `/client/v4/accounts/${acct}/r2/buckets`,
+      kind === "kv" ? { title: name } : { name },
+    ).then((r) => r.result),
+  setRuntime: (app: string, runtime: string) =>
     request<App>(
       "POST",
       `/homeflare/v1/apps/${encodeURIComponent(app)}/runtime`,

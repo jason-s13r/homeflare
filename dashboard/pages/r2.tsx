@@ -6,6 +6,7 @@ import { api, type R2Listing, type R2Object } from "../api";
 import { ago, fullDate, notifyError, toasts, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { useAccountId, WorkerLink } from "./d1";
+import { PoolTag } from "../components/pool-tag";
 
 export function R2Page() {
   const acct = useAccountId();
@@ -44,7 +45,7 @@ export function R2Page() {
                     </Link>
                   </Table.Cell>
                   <Table.Cell>
-                    <WorkerLink name={b.homeflare_worker} />
+                    {b.homeflare_pool ? <PoolTag pool={b.homeflare_pool} /> : <WorkerLink name={b.homeflare_worker} />}
                   </Table.Cell>
                   <Table.Cell title={fullDate(b.creation_date)} className="text-sm text-kumo-subtle">
                     {ago(b.creation_date)}
@@ -154,12 +155,12 @@ export function R2BucketPage({ bucket }: { bucket: string }) {
         description={
           info && (
             <span>
-              Worker: <WorkerLink name={info.homeflare_worker} />
+              {info.homeflare_pool ? <PoolTag pool={info.homeflare_pool} /> : <>Worker: <WorkerLink name={info.homeflare_worker} /></>}
             </span>
           )
         }
         actions={
-          info?.homeflare_worker && (
+          (info?.homeflare_worker || info?.homeflare_pool) && (
             <>
               <input ref={fileInput} type="file" multiple hidden onChange={upload} />
               <Button variant="primary" icon={UploadSimpleIcon} loading={uploading > 0} onClick={() => fileInput.current?.click()}>
@@ -170,7 +171,7 @@ export function R2BucketPage({ bucket }: { bucket: string }) {
         }
       />
       {(listing.error || buckets.error) && <Banner variant="error">{(listing.error ?? buckets.error)!.message}</Banner>}
-      {info && !info.homeflare_worker && (
+      {info && !info.homeflare_worker && !info.homeflare_pool && (
         <Banner variant="default">No Worker binds this bucket yet, so it has nowhere to keep objects. Bind it in a Wrangler config and deploy.</Banner>
       )}
       {listing.loading && !listing.data && <Loader />}

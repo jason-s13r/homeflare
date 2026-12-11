@@ -38,6 +38,7 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	registerVars(mux, d, h)
 	registerLogs(mux, d, h)
 	registerUsage(mux, d, h)
+	registerPools(mux, d, h)
 	registerIssues(mux, d, h)
 	registerRuntime(mux, d, h)
 	registerQueues(mux, d, h)
@@ -253,8 +254,10 @@ type appView struct {
 	Git      *appGit  `json:"git,omitempty"`
 	Stopped  bool     `json:"stopped"`
 	Archived bool     `json:"archived"`
-	// RuntimeName is what runs it: celld or workerd.
+	// RuntimeName is what runs it: celld, workerd or pool.
 	RuntimeName string `json:"runtime_name"`
+	// Pool is the workerd pool it runs in (runtime pool).
+	Pool string `json:"pool,omitempty"`
 }
 
 // appGit is the connected repository, in brief.
@@ -337,7 +340,7 @@ func (h *handlers) appView(r *http.Request, a store.App) appView {
 		Name: a.Name, CreatedOn: a.CreatedOn, ModifiedOn: a.ModifiedOn,
 		URL: "https://" + a.Name + "." + h.d.Config.Domain, DefaultDomain: !a.NoDefaultDomain,
 		Deployments: a.Deployments, Secrets: []string{}, Domains: h.domains(a.Name),
-		Vars: deploy.ListVars(a), RuntimeName: a.RuntimeName(),
+		Vars: deploy.ListVars(a), RuntimeName: a.RuntimeName(), Pool: poolOf(a),
 	}
 	v.Crons, v.Consumes = []string{}, []string{}
 	if a.Crons != nil {
@@ -467,4 +470,11 @@ func deployMessages(res deploy.Result) []api.Message {
 		msgs = append(msgs, api.Message{Code: 10101, Message: warn})
 	}
 	return msgs
+}
+
+func poolOf(a store.App) string {
+	if a.Runtime == store.PoolRuntime {
+		return a.Pool
+	}
+	return ""
 }

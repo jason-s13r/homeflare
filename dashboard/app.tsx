@@ -34,6 +34,8 @@ import { QueueDetailPage, QueuesPage } from "./pages/queues";
 import { MediaPage } from "./pages/media";
 import { ContainersPage } from "./pages/containers";
 import { StoragePage } from "./pages/storage";
+import { PoolsPage } from "./pages/pools";
+import { UsagePage } from "./pages/usage";
 
 type Gate =
   | { kind: "loading" }
@@ -112,6 +114,8 @@ export function App() {
             <Route path="/workers/:name/:tab?">
               {(p) => <WorkerPage key={p.name} name={decodeURIComponent(p.name)} tab={p.tab} />}
             </Route>
+            <Route path="/pools" component={PoolsPage} />
+            <Route path="/usage" component={UsagePage} />
             <Route path="/kv" component={KVPage} />
             <Route path="/kv/:id">{(p) => <KVNamespacePage id={p.id} />}</Route>
             <Route path="/workflows" component={WorkflowsPage} />

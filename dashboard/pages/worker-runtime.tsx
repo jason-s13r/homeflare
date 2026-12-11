@@ -108,6 +108,35 @@ export function RuntimeTab({ app, onChange }: { app: App; onChange: () => void }
   if (rt.runtime === "workerd") {
     return <WorkerdRuntime app={app} rt={rt} reload={reload} onChange={onChange} />;
   }
+  if (rt.runtime === "pool") {
+    return (
+      <>
+        <PowerSection app={app} onChange={() => { onChange(); reload(); }} />
+        <Card title="Pool" description="This Worker runs in a workerd pool, with the pool's other Workers. Their D1, KV and R2 are the pool's.">
+          <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-2 px-4 py-3 text-sm md:grid-cols-[10rem_1fr]">
+            <dt className="text-kumo-subtle">Pool</dt>
+            <dd>
+              <Link href={`/pools#${encodeURIComponent(rt.pool ?? "")}`} className="text-kumo-link hover:underline">
+                {rt.pool}
+              </Link>
+            </dd>
+            <dt className="text-kumo-subtle">systemd units</dt>
+            <dd className="font-mono">
+              {rt.unit} {rt.status && <span className="font-sans text-kumo-subtle">({rt.status.state})</span>}
+            </dd>
+            {rt.runtime_version && (
+              <>
+                <dt className="text-kumo-subtle">Deployment</dt>
+                <dd className="font-mono">{rt.runtime_version}</dd>
+              </>
+            )}
+            <dt className="text-kumo-subtle">Storage</dt>
+            <dd className="break-all font-mono">{rt.bucket}</dd>
+          </dl>
+        </Card>
+      </>
+    );
+  }
   return (
     <>
       <PowerSection app={app} onChange={() => { onChange(); reload(); }} />
