@@ -36,6 +36,9 @@ const classesFile = "classes.json"
 // runs.
 const cronsFile = "crons.json"
 
+// schedulesFile holds a deployment's Workflow schedules: name to crons.
+const schedulesFile = "schedules.json"
+
 // queuesFile holds the queues a deployment consumes, which the base config
 // delivers.
 const queuesFile = "queues.json"

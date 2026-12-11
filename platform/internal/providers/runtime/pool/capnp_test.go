@@ -348,3 +348,26 @@ func TestSendEmail(t *testing.T) {
 		t.Errorf("binding:\n%s", text)
 	}
 }
+
+// A Workflow's schedules start instances through the app's bridge, from
+// the app's cron Worker.
+func TestWorkflowSchedules(t *testing.T) {
+	cfg, err := AppConfig(App{Name: "app", Modules: []Module{{Name: "index.js", File: "index.js"}}, Workflows: []Workflow{{Binding: "WF", Name: "nightly", ClassName: "Nightly", Schedules: []string{"0 3 * * *"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`(name = "app-schedules", worker`, `(name = "nightly", wrapped = (moduleName = "cloudflare-internal:workflows-api"`} {
+		if !strings.Contains(cfg, want) {
+			t.Errorf("app config lacks %s", want)
+		}
+	}
+	base := BaseConfig(Base{Bucket: "s3://b", Schedules: map[string]map[string][]string{"app": {"nightly": {"0 3 * * *"}}}})
+	for _, want := range []string{`(name = "app-cron", worker`, `(name = "workflow:nightly", service = (name = "app-schedules"`, `\"workflow:nightly\":[\"0 3 * * *\"]`} {
+		if !strings.Contains(base, want) {
+			t.Errorf("base config lacks %s", want)
+		}
+	}
+	if strings.Contains(base, `\"app\":`) {
+		t.Error("an app without crons is called on the Workflow's schedule")
+	}
+}

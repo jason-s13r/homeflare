@@ -686,6 +686,10 @@ func newPools(cfg config.Config, st *store.Store, tel *telemetry.Service, pm *po
 		pr.Email = relay.Env
 	}
 	pr.Media = os.Getenv("CELLD_MEDIA_URL")
+	pr.Schedules = func(app string) (out map[string][]string) {
+		st.View(func(s store.State) { out = s.WorkflowSchedules(app) })
+		return out
+	}
 	if dir := os.Getenv("HOMEFLARE_QUADLET_DIR"); dir != "" {
 		units := pool.SystemdUnits{QuadletDir: dir}
 		if pm != nil {

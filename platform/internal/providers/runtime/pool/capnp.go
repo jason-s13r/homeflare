@@ -97,6 +97,10 @@ type Base struct {
 	// Crons are each app's cron expressions. workerd arms the cron Workers
 	// of the base config only, so each app's is here, calling the app.
 	Crons map[string][]string
+	// Schedules are each app's Workflow schedules: Workflow name to cron
+	// expressions. The app's cron Worker starts an instance through the
+	// app's schedule bridge (<app>-schedules).
+	Schedules map[string]map[string][]string
 }
 
 // BaseConfig is base.capnp: identical on every instance of the pool.
@@ -266,9 +270,26 @@ func BaseConfig(b Base) string {
 	w("        (name = \"CONSUMERS\", json = %s)])),\n", str(jsonText(consumers)))
 	// Each schedule is a Durable Object whose alarm runs it, so an
 	// occurrence runs once in the cluster, however many instances.
-	for _, app := range sortedKeys(b.Crons) {
-		if len(b.Crons[app]) == 0 {
+	timed := map[string]bool{}
+	for app, c := range b.Crons {
+		timed[app] = timed[app] || len(c) > 0
+	}
+	for app, sc := range b.Schedules {
+		timed[app] = timed[app] || len(sc) > 0
+	}
+	for _, app := range sortedKeys(timed) {
+		if !timed[app] {
 			continue
+		}
+		crons := map[string][]string{}
+		if len(b.Crons[app]) > 0 {
+			crons["app"] = b.Crons[app]
+		}
+		var extra []string
+		for _, wf := range sortedKeys(b.Schedules[app]) {
+			crons["workflow:"+wf] = b.Schedules[app][wf]
+			extra = append(extra, fmt.Sprintf("        (name = %s, service = (name = %s, props = (json = %s))),\n",
+				str("workflow:"+wf), str(app+"-schedules"), str(jsonText(map[string]string{"workflow": wf}))))
 		}
 		w("    (name = %s, worker = (\n", str(app+"-cron"))
 		w("      modules = [(name = \"cron.js\", bundled = \"/workerd/cron.js\")],\n")
@@ -278,7 +299,10 @@ func BaseConfig(b Base) string {
 		w("      durableObjectStorage = (localDisk = \"do-storage\"),\n")
 		w("      bindings = [\n")
 		w("        (name = \"SCHEDULE\", durableObjectNamespace = \"Schedule\"),\n")
-		w("        (name = \"CRONS\", json = %s),\n", str(jsonText(map[string][]string{"app": b.Crons[app]})))
+		w("        (name = \"CRONS\", json = %s),\n", str(jsonText(crons)))
+		for _, l := range extra {
+			s.WriteString(l)
+		}
 		w("        (name = \"app\", service = %s)])),\n", str(app))
 	}
 	// The apps' Cache API (caches.default, caches.open): one cache the
@@ -378,6 +402,9 @@ type ServiceBinding struct{ Name, Service, Entrypoint string }
 type Workflow struct {
 	Binding, Name, ClassName, Script string
 	Settings                         map[string]any // steps, retention
+	// Schedules are cron expressions that each start an instance (an own
+	// Workflow's only).
+	Schedules []string
 }
 
 // own is whether the Workflow is the app's (its engine runs it).
@@ -647,6 +674,28 @@ func AppConfig(a App) (string, error) {
 		}
 		w("      (name = \"WORKFLOWS\", json = %s)])),\n", str(jsonText(settings)))
 	}
+	// The schedule bridge: the app's cron Worker calls its scheduled() with
+	// the Workflow named in props, which starts an instance. Every own
+	// Workflow is bound, as schedules can come apart from the config
+	// (Wrangler sends them with the Workflow, after the Worker).
+	var scheduled []Workflow
+	for _, wf := range a.Workflows {
+		if wf.own(a.Name) {
+			scheduled = append(scheduled, wf)
+		}
+	}
+	if len(scheduled) > 0 {
+		w("  (name = %s, worker = (\n", str(a.Name+"-schedules"))
+		w("    modules = [(name = \"schedules.js\", esModule = %s)],\n", str(schedulesJS))
+		w("    compatibilityDate = \"2026-01-01\",\n")
+		w("    bindings = [\n")
+		var bl []string
+		for _, wf := range scheduled {
+			bl = append(bl, fmt.Sprintf(`      (name = %s, wrapped = (moduleName = "cloudflare-internal:workflows-api", innerBindings = [(name = "fetcher", service = (name = %s, entrypoint = "WorkflowBinding", props = (json = %s)))]))`,
+				str(wf.Name), str(a.Name+"-workflows"), str(jsonText(map[string]string{"workflow": wf.Name}))))
+		}
+		w("%s])),\n", strings.Join(bl, ",\n"))
+	}
 	if len(a.RateLimits) > 0 {
 		// Counts are in each instance's memory: a limit holds per instance.
 		w("  (name = %s, worker = (\n", str(a.Name+"-ratelimit"))
@@ -680,3 +729,15 @@ func preserveNonRetryable(a App) bool {
 	return has("workflows_preserve_non_retryable_error_message") ||
 		(a.CompatibilityDate >= "2026-05-14" && !has("workflows_replace_non_retryable_error_message"))
 }
+
+// schedulesJS starts a Workflow's instance for each of its schedules'
+// occurrences. The instance's params say which: { scheduledTime, cron }.
+const schedulesJS = `// Written by the Homeflare platform.
+import { WorkerEntrypoint } from "cloudflare:workers";
+export default class extends WorkerEntrypoint {
+  async scheduled(controller) {
+    const workflow = this.env[this.ctx.props.workflow];
+    await workflow.create({ params: { scheduledTime: controller.scheduledTime, cron: controller.cron } });
+  }
+}
+`

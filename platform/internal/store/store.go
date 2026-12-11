@@ -522,6 +522,23 @@ type Workflow struct {
 	VersionID  string    `json:"version_id"`
 	CreatedOn  time.Time `json:"created_on"`
 	ModifiedOn time.Time `json:"modified_on"`
+	// Schedules are cron expressions that each start an instance (workerd
+	// pools only).
+	Schedules []string `json:"schedules,omitempty"`
+}
+
+// WorkflowSchedules are app's Workflows' schedules, by Workflow name.
+func (s *State) WorkflowSchedules(app string) map[string][]string {
+	var out map[string][]string
+	for _, w := range s.Workflows {
+		if w.App == app && len(w.Schedules) > 0 {
+			if out == nil {
+				out = map[string][]string{}
+			}
+			out[w.Name] = append([]string(nil), w.Schedules...)
+		}
+	}
+	return out
 }
 
 // ContainerApp is a Cloudflare container application (`wrangler deploy` with

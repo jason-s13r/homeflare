@@ -116,9 +116,25 @@ func (h *handlers) putWorkflow(w http.ResponseWriter, r *http.Request, _ auth.Pr
 		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "script_name and class_name are required.")
 		return
 	}
+	var crons []string
+	for _, sc := range req.Schedules {
+		if c, _ := sc["cron"].(string); c != "" {
+			crons = append(crons, c)
+		}
+	}
 	if len(req.Schedules) > 0 {
-		api.Fail(w, http.StatusBadRequest, api.CodeUnsupported, fmt.Sprintf("Workflow %s has schedules; celld doesn't run scheduled Workflows. Start it from a Cron Trigger with the binding instead.", name))
-		return
+		// A pool runs them (from the Worker's config, through its cron
+		// Worker); celld doesn't.
+		inPool := false
+		h.d.Store.View(func(st store.State) {
+			if a := st.FindApp(req.ScriptName); a != nil {
+				inPool = a.Runtime == store.PoolRuntime
+			}
+		})
+		if !inPool {
+			api.Fail(w, http.StatusBadRequest, api.CodeUnsupported, fmt.Sprintf("Workflow %s has schedules; celld doesn't run scheduled Workflows. Start it from a Cron Trigger with the binding instead, or run the Worker in a workerd pool.", name))
+			return
+		}
 	}
 	if req.Jurisdiction != "" {
 		api.Fail(w, http.StatusBadRequest, api.CodeUnsupported, "Homeflare has no jurisdictions; leave jurisdiction unset.")
@@ -128,6 +144,7 @@ func (h *handlers) putWorkflow(w http.ResponseWriter, r *http.Request, _ auth.Pr
 		out      store.Workflow
 		failure  string
 		notFound bool
+		resched  string // the pool to refresh: its cron Workers changed
 	)
 	now := h.d.Now()
 	err := h.d.Store.Update(func(st *store.State) error {
@@ -135,13 +152,17 @@ func (h *handlers) putWorkflow(w http.ResponseWriter, r *http.Request, _ auth.Pr
 			notFound = true
 			return nil
 		}
+		a := st.FindApp(req.ScriptName)
 		p := st.FindWorkflow(name)
 		if p == nil {
 			st.Workflows = append(st.Workflows, store.Workflow{
 				ID: auth.NewID(), Name: name, App: req.ScriptName, ClassName: req.ClassName,
-				VersionID: auth.NewID(), CreatedOn: now, ModifiedOn: now,
+				VersionID: auth.NewID(), CreatedOn: now, ModifiedOn: now, Schedules: crons,
 			})
 			out = st.Workflows[len(st.Workflows)-1]
+			if len(crons) > 0 {
+				resched = a.Pool
+			}
 			return nil
 		}
 		if p.App != req.ScriptName {
@@ -151,10 +172,21 @@ func (h *handlers) putWorkflow(w http.ResponseWriter, r *http.Request, _ auth.Pr
 		if p.ClassName != req.ClassName {
 			p.ClassName, p.VersionID = req.ClassName, auth.NewID()
 		}
+		if !slices.Equal(p.Schedules, crons) {
+			p.Schedules = crons
+			if a.Runtime == store.PoolRuntime {
+				resched = a.Pool
+			}
+		}
 		p.ModifiedOn = now
 		out = *p
 		return nil
 	})
+	if err == nil && failure == "" && resched != "" && h.d.Deploy != nil && h.d.Deploy.Pools != nil {
+		if perr := h.d.Deploy.Pools.EnsurePool(r.Context(), resched); perr != nil {
+			err = fmt.Errorf("schedule Workflow %s in pool %s: %w", name, resched, perr)
+		}
+	}
 	switch {
 	case err != nil:
 		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())

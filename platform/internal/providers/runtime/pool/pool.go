@@ -53,6 +53,9 @@ type Runtime struct {
 	// Volume is the platform's data volume and Subdir Root's path in it.
 	Volume, Subdir string
 	Image          string // the runtime image, with workerd
+	// Schedules are an app's Workflow schedules (by Workflow name), which
+	// Wrangler sends apart from the Worker's config.
+	Schedules func(app string) map[string][]string
 	// Containers is the pools' container engine; nil: no containers.
 	Containers *Containers
 	Workerd    string // workerd, for `workerd deploy`
@@ -381,6 +384,18 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 			return runtime.DeployResult{}, err
 		}
 	}
+	schedules := map[string][]string{}
+	for _, wf := range app.Workflows {
+		if wf.own(app.Name) && len(wf.Schedules) > 0 {
+			schedules[wf.Name] = wf.Schedules
+		}
+	}
+	if len(schedules) > 0 {
+		sb, _ := json.Marshal(schedules)
+		if err := os.WriteFile(filepath.Join(dir, schedulesFile), sb, 0o644); err != nil {
+			return runtime.DeployResult{}, err
+		}
+	}
 	if len(app.Crons) > 0 {
 		cr, _ := json.Marshal(app.Crons)
 		if err := os.WriteFile(filepath.Join(dir, cronsFile), cr, 0o644); err != nil {
@@ -596,10 +611,18 @@ func appFromConfig(name string, c map[string]any) (App, error) {
 	}
 	for _, x := range list(c["workflows"]) {
 		m, _ := x.(map[string]any)
-		if m["schedules"] != nil {
-			return a, fmt.Errorf("workflows: %s: schedules aren't supported", str0(m["name"]))
-		}
 		wf := Workflow{Binding: str0(m["binding"]), Name: str0(m["name"]), ClassName: str0(m["class_name"]), Script: str0(m["script_name"]), Settings: map[string]any{}}
+		switch v := m["schedules"].(type) {
+		case string:
+			wf.Schedules = []string{v}
+		case []any:
+			for _, x := range v {
+				wf.Schedules = append(wf.Schedules, str0(x))
+			}
+		}
+		if len(wf.Schedules) > 0 && !wf.own(name) {
+			return a, fmt.Errorf("workflows: %s: schedules belong in the Worker that defines it (%s)", wf.Name, wf.Script)
+		}
 		if l, ok := m["limits"].(map[string]any); ok && l["steps"] != nil {
 			wf.Settings["steps"] = l["steps"]
 		}
@@ -804,6 +827,21 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 				}
 				base.Crons[app] = crons
 			}
+		}
+		sc := map[string][]string{}
+		if b, err := os.ReadFile(filepath.Join(cur, schedulesFile)); err == nil {
+			_ = json.Unmarshal(b, &sc)
+		}
+		if r.Schedules != nil {
+			for wf, crons := range r.Schedules(app) {
+				sc[wf] = crons
+			}
+		}
+		if len(sc) > 0 {
+			if base.Schedules == nil {
+				base.Schedules = map[string]map[string][]string{}
+			}
+			base.Schedules[app] = sc
 		}
 		if r.Token != nil {
 			base.Tokens[app] = r.Token(app)
