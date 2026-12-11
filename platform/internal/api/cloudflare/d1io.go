@@ -108,8 +108,8 @@ func transferURL(r *http.Request, token string) string {
 // a holding Worker while no Worker binds it (db.App is set to that Worker).
 func (h *handlers) boundD1(w http.ResponseWriter, r *http.Request) (store.D1Database, bool) {
 	db, ok := h.findD1(w, r)
-	if !ok {
-		return db, false
+	if !ok || db.Pool != "" {
+		return db, ok
 	}
 	owner, err := h.d1Owner(r.Context(), db)
 	if err != nil {
@@ -158,7 +158,12 @@ func (h *handlers) importD1(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		}
 		sql, _ := os.ReadFile(tr.path)
 		start := time.Now()
-		_, err := h.d.Deploy.D1ExecuteFile(r.Context(), db.App, db.Name, tr.path)
+		var err error
+		if db.Pool != "" {
+			_, err = h.poolQuery(r.Context(), db, string(sql))
+		} else {
+			_, err = h.d.Deploy.D1ExecuteFile(r.Context(), db.App, db.Name, tr.path)
+		}
 		os.Remove(tr.path)
 		if err != nil {
 			api.OK(w, http.StatusOK, map[string]any{
@@ -250,6 +255,9 @@ func (h *handlers) exportD1(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		return
 	}
 	query := func(sql string) ([]map[string]any, error) {
+		if db.Pool != "" {
+			return h.poolQuery(r.Context(), db, sql)
+		}
 		return h.d.Deploy.D1Execute(r.Context(), db.App, db.Name, sql)
 	}
 	err = writeDump(f, query, req.DumpOptions.Tables, !req.DumpOptions.NoSchema, !req.DumpOptions.NoData)
