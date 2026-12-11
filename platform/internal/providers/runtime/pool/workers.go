@@ -61,7 +61,7 @@ export default {
 const adminJS = `// Written by the Homeflare platform.
 // STORES maps the pool's KV namespace ids and R2 bucket names to bindings.
 const binding = (env, kind, id) => {
-  const name = JSON.parse(env.STORES)[kind]?.[id];
+  const name = env.STORES[kind]?.[id];
   if (!name) throw Object.assign(new Error(kind + " " + id + " isn't in this pool"), { status: 404 });
   return env[name];
 };
