@@ -86,6 +86,9 @@ type Base struct {
 	Usage, UsageToken string
 	// Door is the key the admin Worker sends to the apps' doors (App.Door).
 	Door string
+	// Crons are each app's cron expressions. workerd arms the cron Workers
+	// of the base config only, so each app's is here, calling the app.
+	Crons map[string][]string
 }
 
 // BaseConfig is base.capnp: identical on every instance of the pool.
@@ -215,6 +218,23 @@ func BaseConfig(b Base) string {
 	w("      bindings = [(name = \"BLOBS\", service = \"r2-blobs\")])),\n")
 	w("    (name = \"r2-blobs\", bucket = (path = \"r2\")),\n")
 	w("    (name = \"do-storage\", disk = (path = \"/data/do\", writable = true)),\n")
+	// Each schedule is a Durable Object whose alarm runs it, so an
+	// occurrence runs once in the cluster, however many instances.
+	for _, app := range sortedKeys(b.Crons) {
+		if len(b.Crons[app]) == 0 {
+			continue
+		}
+		w("    (name = %s, worker = (\n", str(app+"-cron"))
+		w("      modules = [(name = \"cron.js\", bundled = \"/workerd/cron.js\")],\n")
+		w("      compatibilityDate = \"2026-01-01\",\n")
+		w("      compatibilityFlags = [\"service_binding_extra_handlers\"],\n")
+		w("      durableObjectNamespaces = [(className = \"Schedule\", uniqueKey = %s, enableSql = true)],\n", str(UniqueKey(app, "cron-Schedule")))
+		w("      durableObjectStorage = (localDisk = \"do-storage\"),\n")
+		w("      bindings = [\n")
+		w("        (name = \"SCHEDULE\", durableObjectNamespace = \"Schedule\"),\n")
+		w("        (name = \"CRONS\", json = %s),\n", str(jsonText(map[string][]string{"app": b.Crons[app]})))
+		w("        (name = \"app\", service = %s)])),\n", str(app))
+	}
 	// The apps' Cache API (caches.default, caches.open): one cache the
 	// instances share, an entry on one of them.
 	w("    (name = \"cache\", cache = (path = \"/data/cache\")),\n")
@@ -266,12 +286,28 @@ type App struct {
 	Assets        string
 	AssetsConfig  map[string]any
 	AssetsBinding string
+	// Services are service bindings to Workers of the same pool (or the
+	// app itself); RateLimits the app's rate limits; Crons its cron
+	// triggers' expressions, which the base config runs (CronsFile).
+	Services   []ServiceBinding
+	RateLimits []RateLimit
+	Crons      []string
 	// Door, when set, puts doorJS in front of the app's main module: the
 	// admin Worker's way to import and export the app's Durable Objects.
 	Door string
 }
 
 type Binding struct{ Name, ID string }
+
+// ServiceBinding binds a Worker of the pool (Service), at an entrypoint.
+type ServiceBinding struct{ Name, Service, Entrypoint string }
+
+// RateLimit is a rate limit binding: Namespace's counts, Limit calls per
+// Period seconds (10 or 60).
+type RateLimit struct {
+	Name, Namespace string
+	Limit, Period   int
+}
 
 // DOBinding binds a class of this app, or (Script) of another app of the pool.
 type DOBinding struct{ Name, Class, Script string }
@@ -341,6 +377,17 @@ func AppConfig(a App) (string, error) {
 	if a.Assets != "" && a.AssetsBinding != "" {
 		add(`(name = %s, service = (name = %s, entrypoint = "AssetWorker"))`, str(a.AssetsBinding), str(a.Name+"-assets"))
 	}
+	for _, sb := range a.Services {
+		if sb.Entrypoint != "" {
+			add("(name = %s, service = (name = %s, entrypoint = %s))", str(sb.Name), str(sb.Service), str(sb.Entrypoint))
+		} else {
+			add("(name = %s, service = %s)", str(sb.Name), str(sb.Service))
+		}
+	}
+	for _, rl := range a.RateLimits {
+		add(`(name = %s, service = (name = %s, entrypoint = "RateLimit", props = (json = %s)))`, str(rl.Name), str(a.Name+"-ratelimit"),
+			str(jsonText(map[string]any{"namespace": rl.Namespace, "limit": rl.Limit, "period": rl.Period})))
+	}
 	door := a.Door != "" && (a.Modules[0].Kind == "" || a.Modules[0].Kind == "esModule")
 	if door {
 		for _, c := range a.Classes {
@@ -401,6 +448,12 @@ func AppConfig(a App) (string, error) {
 	}
 	for _, m := range meters {
 		s.WriteString(m)
+	}
+	if len(a.RateLimits) > 0 {
+		// Counts are in each instance's memory: a limit holds per instance.
+		w("  (name = %s, worker = (\n", str(a.Name+"-ratelimit"))
+		w("    modules = [(name = \"ratelimit.js\", bundled = \"/workerd/ratelimit.js\")],\n")
+		w("    compatibilityDate = \"2026-01-01\")),\n")
 	}
 	s.WriteString("]);\n")
 	return s.String(), nil

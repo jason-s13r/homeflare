@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -206,15 +207,12 @@ func (r *Runtime) pool(app string) (Info, error) {
 
 // unsupported are config keys a pool can't run yet, and why.
 var unsupported = map[string]string{
-	"services":              "Service bindings",
 	"queues":                "Queues",
 	"workflows":             "Workflows",
-	"triggers":              "Cron Triggers",
 	"worker_loaders":        "Worker Loaders",
 	"containers":            "Containers",
 	"send_email":            "Email Sending",
 	"media":                 "Media Transformations",
-	"ratelimits":            "Rate limiting",
 	"secrets_store_secrets": "Secrets Store",
 	"define":                "define",
 	"rules":                 "module rules",
@@ -239,6 +237,8 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		Name: req.App, Secrets: req.Secrets, Crons: req.Crons,
 		VersionID: req.VersionID, VersionTag: req.VersionTag, VersionTime: req.VersionTime,
 		Vars: req.Vars, QueueConsumers: req.QueueConsumers, JSONVars: true,
+		// The pool runs workerd's own rate limit Worker.
+		Features: map[string]bool{"ratelimits": true},
 	})
 	if err != nil {
 		return runtime.DeployResult{}, err
@@ -246,9 +246,6 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 	var bad []string
 	for k := range conv.Config {
 		if what, ok := unsupported[k]; ok {
-			if k == "triggers" && isEmptyTriggers(conv.Config[k]) {
-				continue
-			}
 			bad = append(bad, fmt.Sprintf("%q (%s)", k, what))
 		}
 	}
@@ -281,6 +278,11 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		return runtime.DeployResult{}, err
 	}
 	app.Modules = mods
+	for _, sb := range app.Services {
+		if sb.Service != req.App && !slices.Contains(info.Apps, sb.Service) {
+			return runtime.DeployResult{}, fmt.Errorf("%w: the service binding %s: %q isn't a Worker of the pool %s (pool Workers bind only each other)", ErrUnsupported, sb.Name, sb.Service, pool)
+		}
+	}
 	k, err := r.keys(ctx, pool)
 	if err != nil {
 		return runtime.DeployResult{}, err
@@ -309,6 +311,12 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 	if err := os.WriteFile(filepath.Join(dir, classesFile), cb, 0o644); err != nil {
 		return runtime.DeployResult{}, err
 	}
+	if len(app.Crons) > 0 {
+		cr, _ := json.Marshal(app.Crons)
+		if err := os.WriteFile(filepath.Join(dir, cronsFile), cr, 0o644); err != nil {
+			return runtime.DeployResult{}, err
+		}
+	}
 	capnp := filepath.Join(dir, "app.capnp")
 	if err := os.WriteFile(capnp, []byte(text), 0o600); err != nil {
 		return runtime.DeployResult{}, err
@@ -333,15 +341,6 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 	prune(appDir, version, prev)
 	r.markDirty(pool)
 	return runtime.DeployResult{RuntimeVersion: version, Routes: conv.Routes, Warnings: conv.Warnings}, nil
-}
-
-func isEmptyTriggers(v any) bool {
-	m, ok := v.(map[string]any)
-	if !ok {
-		return false
-	}
-	crons, _ := m["crons"].([]any)
-	return len(crons) == 0 && len(m) <= 1
 }
 
 // sanitize keeps a version id usable as a directory name.
@@ -455,6 +454,34 @@ func appFromConfig(name string, c map[string]any) (App, error) {
 		for _, b := range list(do["bindings"]) {
 			m, _ := b.(map[string]any)
 			a.DOs = append(a.DOs, DOBinding{Name: str0(m["name"]), Class: str0(m["class_name"]), Script: str0(m["script_name"])})
+		}
+	}
+	for _, sv := range list(c["services"]) {
+		m, _ := sv.(map[string]any)
+		a.Services = append(a.Services, ServiceBinding{Name: str0(m["binding"]), Service: str0(m["service"]), Entrypoint: str0(m["entrypoint"])})
+	}
+	for _, r := range list(c["ratelimits"]) {
+		m, _ := r.(map[string]any)
+		simple, _ := m["simple"].(map[string]any)
+		limit, _ := simple["limit"].(float64)
+		period, _ := simple["period"].(float64)
+		if period != 10 && period != 60 {
+			return a, fmt.Errorf("ratelimits: %s: simple.period must be 10 or 60", str0(m["name"]))
+		}
+		a.RateLimits = append(a.RateLimits, RateLimit{Name: str0(m["name"]), Namespace: fmt.Sprint(m["namespace_id"]), Limit: int(limit), Period: int(period)})
+	}
+	if t, ok := c["triggers"].(map[string]any); ok {
+		// The stored crons arrive as []string, a project's as []any.
+		crons, _ := t["crons"].([]string)
+		for _, e := range list(t["crons"]) {
+			if s, ok := e.(string); ok {
+				crons = append(crons, s)
+			}
+		}
+		for _, s := range crons {
+			if s != "" {
+				a.Crons = append(a.Crons, s)
+			}
 		}
 	}
 	classes, err := doClasses(c)
@@ -624,6 +651,15 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 		}
 		_, err := os.Stat(filepath.Join(cur, "assets"))
 		base.Routes = append(base.Routes, Route{App: app, Assets: err == nil})
+		if b, err := os.ReadFile(filepath.Join(cur, cronsFile)); err == nil {
+			var crons []string
+			if json.Unmarshal(b, &crons) == nil && len(crons) > 0 {
+				if base.Crons == nil {
+					base.Crons = map[string][]string{}
+				}
+				base.Crons[app] = crons
+			}
+		}
 		if r.Token != nil {
 			base.Tokens[app] = r.Token(app)
 		}

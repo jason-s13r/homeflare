@@ -382,7 +382,7 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 
 	var (
 		dos, d1s, r2s, kvs, workflows, producers []map[string]any
-		ratelimits, emails                       []map[string]any
+		ratelimits, emails, services             []map[string]any
 		unsupported                              []string
 	)
 	for _, raw := range meta.Bindings {
@@ -478,6 +478,14 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 			// Rate Limiting: counted on each node by jason-s13r/celld; the
 			// conversion refuses it for a celld without the binding.
 			ratelimits = append(ratelimits, map[string]any{"name": name, "namespace_id": bd["namespace_id"], "simple": bd["simple"]})
+		case "service":
+			// Service bindings: Workers of the same pool bind each other;
+			// the runtime's conversion refuses them elsewhere.
+			sv := map[string]any{"binding": name, "service": bd["service"]}
+			if ep, ok := bd["entrypoint"].(string); ok && ep != "" {
+				sv["entrypoint"] = ep
+			}
+			services = append(services, sv)
 		case "send_email":
 			// Email Sending: relayed to Cloudflare when HOMEFLARE_EMAIL is
 			// on; the conversion refuses it otherwise.
@@ -520,6 +528,7 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 	set("kv_namespaces", kvs)
 	set("workflows", workflows)
 	set("ratelimits", ratelimits)
+	set("services", services)
 	set("send_email", emails)
 	if len(producers) > 0 {
 		c.config["queues"] = map[string]any{"producers": producers}

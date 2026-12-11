@@ -32,6 +32,10 @@ func NamespaceHash(uniqueKey string) string {
 // app.capnp, for listing the objects.
 const classesFile = "classes.json"
 
+// cronsFile holds a deployment's cron expressions, which the base config
+// runs.
+const cronsFile = "crons.json"
+
 var capnpClass = regexp.MustCompile(`\(className = "([^"]+)", uniqueKey = "([^"]+)"`)
 
 // classes are the app's current classes, each with its uniqueKey.

@@ -217,3 +217,40 @@ func TestCache(t *testing.T) {
 		t.Errorf("no cacheApiOutbound (%v) in\n%s", err, text)
 	}
 }
+
+// Service bindings, rate limits and cron triggers: bindings to the pool's
+// Workers, and the bundled rate limit and cron Workers in the deployment.
+func TestAppConfigServicesLimitsCrons(t *testing.T) {
+	a := App{
+		Name: "shop", Modules: []Module{{Name: "index.js", File: "index.js"}}, CompatibilityDate: "2026-01-01",
+		Services:   []ServiceBinding{{Name: "AUTH", Service: "auth"}, {Name: "ADMIN", Service: "auth", Entrypoint: "Admin"}},
+		RateLimits: []RateLimit{{Name: "LIMIT", Namespace: "1001", Limit: 100, Period: 60}},
+		Crons:      []string{"*/5 * * * *"},
+	}
+	text, err := AppConfig(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`(name = "AUTH", service = "auth")`,
+		`(name = "ADMIN", service = (name = "auth", entrypoint = "Admin"))`,
+		`(name = "LIMIT", service = (name = "shop-ratelimit", entrypoint = "RateLimit", props = (json = "{\"limit\":100,\"namespace\":\"1001\",\"period\":60}")))`,
+		`(name = "shop-ratelimit", worker = (`, `bundled = "/workerd/ratelimit.js"`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %s in\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "cron.js") {
+		t.Error("a cron Worker in the deployment: workerd arms only the base config's")
+	}
+	base := BaseConfig(Base{Bucket: "s3://b", Crons: map[string][]string{"shop": a.Crons}})
+	for _, want := range []string{
+		`(name = "shop-cron", worker = (`, `bundled = "/workerd/cron.js"`,
+		`uniqueKey = "shop-cron-Schedule"`, `(name = "CRONS", json = "{\"app\":[\"*/5 * * * *\"]}")`, `(name = "app", service = "shop")`,
+	} {
+		if !strings.Contains(base, want) {
+			t.Errorf("missing %s in the base config", want)
+		}
+	}
+}
