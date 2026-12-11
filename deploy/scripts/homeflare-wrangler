@@ -16,7 +16,10 @@
 # The API token: a Homeflare API token (Dashboard -> API tokens), from
 # CLOUDFLARE_API_TOKEN or ~/.config/homeflare/wrangler.env:
 #   CLOUDFLARE_API_TOKEN=...
-# CLOUDFLARE_ACCOUNT_ID is optional: Homeflare has one account.
+# CLOUDFLARE_ACCOUNT_ID picks where Workers deploy: a pool's account, or a
+# Worker's own (the Pools page lists them). Homeflare's original account ID
+# still works: it reaches every Worker, and new ones go to the default
+# runtime (HOMEFLARE_NEW_APP_RUNTIME).
 #
 # With HOMEFLARE_CONTAINERS=on it also mounts your Podman socket (the image's
 # `docker` is podman-remote on it) and sets CLOUDFLARE_CONTAINER_REGISTRY to

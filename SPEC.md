@@ -6,7 +6,7 @@ Homeflare runs [celld](https://celld.dev) behind a Cloudflare-compatible API and
 - Audience: personal use first, plausible as FOSS later.
 - Scope v1: everything celld supports — Workers, Durable Objects, KV, Queues, D1, R2, Workflows, Cron Triggers, static assets, Dynamic Workers, and Containers (experimental in celld). Scope grows as celld's does.
 - Positioning: self-hosted replacement platform + dashboard. Hybrid with real Cloudflare possible later, not a v1 goal.
-- One installation = one home = one account. A second home is a second installation.
+- One installation = one home. Its accounts (in Cloudflare's API sense) are its pools and its Workers outside a pool; a second home is a second installation.
 
 ## Principles
 - Start with the simplest approach that works; use celld's own mechanisms where they exist.
@@ -25,6 +25,16 @@ celld runs **one application per fleet**. A fleet is the set of celld nodes shar
 - Multi-node later: every node runs `homeflare-runtime-<app>` for every app, and each node's internal listener must be reachable by the other nodes (needs per-app host ports or an overlay; designed when the second node arrives).
 
 Verified locally with celld v0.6.3: two apps in one bucket under different prefixes, each served by its own celld, routed by hostname through Caddy.
+
+## Pools (workerd)
+celld's fleet per app costs a process per Worker, so Workers can instead run in a pool: stock workerd in cluster mode, many Workers per process.
+
+- A pool has N instances (`homeflare-pool-<pool>-<n>`, Quadlet units written by the platform), its own network and its own bucket (`homeflare-pool-<pool>`) with a key limited to it. Durable Objects, D1, KV and R2 live there.
+- The platform generates the pool's workerd config: a router, each app's services, and Homeflare's extensions (Email Sending, Media, Secrets Store, cron, Queues, Workflows, rate limits) as bundled modules. No workerd patches.
+- A deploy restarts the pool's instances one at a time.
+- Containers go through an engine proxy in each instance: it sizes and admits containers and fences them off the LAN and the instance's own ports.
+- Accounts: a pool's ID (or name) as `account_id` scopes the API to the pool; a Worker outside a pool has its own account ID, derived from its name. Homeflare's original account ID still works, unlisted, and sees everything.
+- New Workers go to `HOMEFLARE_NEW_APP_RUNTIME` (pool `default`) unless their account or the Dashboard picks.
 
 ## Tech choices
 - Platform (control plane): Go. Fits alongside Caddy, cloudflared and Podman; single static binary. Talks to celld through its CLI and bucket (the stable boundary). celld itself is Rust; its internal crates aren't reused because of the workerd merge. Deno ruled out (runtime development ends ~Oct 2027).

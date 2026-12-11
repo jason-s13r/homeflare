@@ -2,7 +2,7 @@
 
 The Cloudflare-style PaaS for the lazy homelab. 😄
 
-Homeflare runs Wrangler projects on your own machine with [celld](https://celld.dev): Workers, Durable Objects, KV, Queues, D1, R2, Workflows, Cron Triggers and static assets, behind Caddy with real TLS. `wrangler deploy` works against its Cloudflare-compatible API, and there's a Dashboard.
+Homeflare runs Wrangler projects on your own machine: Workers, Durable Objects, KV, Queues, D1, R2, Workflows, Cron Triggers, Containers and static assets, behind Caddy with real TLS. `wrangler deploy` works against its Cloudflare-compatible API, and there's a Dashboard.
 
 ![Workers list](docs/dashboard-workers.png)
 
@@ -11,13 +11,19 @@ Homeflare runs Wrangler projects on your own machine with [celld](https://celld.
 ```
 browser ──▶ homeflare pod
              ├─ homeflare-caddy        *.<domain>, wildcard TLS
-             │     ├─▶ homeflare-runtime-<app>   one celld per Worker, beside the pod
+             │     ├─▶ homeflare-pool-<pool>-<n> workerd instances of a pool, many Workers each
+             │     ├─▶ homeflare-runtime-<app>   or one celld fleet per Worker
              │     └─▶ platform                  api.<domain>, dash.<domain>
              ├─ homeflare-platform     API, Dashboard, deploys, builds, logs
              └─ homeflare-cloudflared  optional: public domains through a Cloudflare Tunnel
 ```
 
-Everything runs as rootless Podman Quadlets in `~/.config/containers/systemd/homeflare/`. Each Worker is its own celld fleet, stored in S3 (RustFS in the pod, or a bucket), and is served at `https://<app>.<domain>`. [SPEC.md](SPEC.md) has the full design.
+Everything runs as rootless Podman Quadlets in `~/.config/containers/systemd/homeflare/`. Every Worker is served at `https://<app>.<domain>`, and runs in one of two ways:
+
+- **In a pool** (the default): stock [workerd](https://github.com/cloudflare/workerd) in cluster mode, shared by the pool's Workers, which also share its D1, KV and R2. Data is in the pool's bucket.
+- **On [celld](https://celld.dev)**: a fleet of its own, with its data in its own bucket prefix. (Or a workerd process of its own, with its data in a volume.)
+
+Storage is S3: RustFS in the pod, or a bucket. A Worker moves between the two in Settings → Runtime; its data doesn't move with it. [SPEC.md](SPEC.md) has the design.
 
 ## Requirements
 
@@ -51,22 +57,20 @@ Then open `https://dash.<domain>` and sign up with the setup token from `journal
 
 ## Deploy a Worker
 
-**With Wrangler**, as you would to Cloudflare. A shell function keeps plain `wrangler` talking to Cloudflare:
+**With Wrangler**, as you would to Cloudflare, pointed at Homeflare:
 
 ```sh
-hf() {
-  CLOUDFLARE_API_BASE_URL=https://api.<domain>/client/v4 \
-  CLOUDFLARE_API_TOKEN="$(cat ~/.config/homeflare/wrangler-token)" \
-  CLOUDFLARE_ACCOUNT_ID=<Homeflare's account id, on the API Tokens page> \
-  "$@"
-}
-
-hf wrangler deploy
-hf wrangler d1 migrations apply my-db --remote
-hf wrangler tail my-worker
+export CLOUDFLARE_API_BASE_URL=https://api.<domain>/client/v4
+export CLOUDFLARE_API_TOKEN=<a token from API Tokens>
+export CLOUDFLARE_ACCOUNT_ID=<an account ID from Pools>
+npx wrangler deploy
 ```
 
-`deploy`, `versions`, `rollback`, `secret`, `tail`, `d1`, `kv` and `r2` work. Bindings: Durable Objects, D1, R2, KV, Queues, Workflows, Rate Limiting, Email Sending, Media Transformations, version metadata, vars, secrets and static assets; others are refused by name.
+`homeflare-wrangler` (installed into `~/.local/bin`) does the same without Node on the host, reading the token and account from `~/.config/homeflare/wrangler.env`.
+
+Accounts: each pool is one, and so is each Worker outside a pool. A pool's name also works as its account ID, and a new name creates the pool (`CLOUDFLARE_ACCOUNT_ID=shop`). The Pools page lists every account ID.
+
+`deploy`, `versions`, `rollback`, `secret`, `secrets-store`, `tail`, `d1`, `kv` and `r2` work. Bindings: Durable Objects, D1, R2, KV, Queues, Workflows, Rate Limiting, Email Sending, Media Transformations, Containers, version metadata, vars, secrets and static assets. Pools add Secrets Store, Worker Loaders and Workflow schedules. Others are refused by name.
 
 **From git**: connect a repository in the Dashboard (Create → Import a repository). Pushes build and deploy like Cloudflare's Workers Builds, found by polling or a webhook. A static site needs no Wrangler config.
 
@@ -76,20 +80,24 @@ Every deployment keeps its build, so any can be rolled back to. Variables and se
 
 ## What else it does
 
-- **Dashboard**: Workers with their metrics, logs, deployments, builds, domains, settings and an editor; D1, R2, Durable Objects, Queues and S3 browsers; account-wide logs and analytics; API tokens.
+- **Dashboard**: pools and their accounts; Workers with their metrics, logs, deployments, builds, domains, settings and an editor; D1, R2, Durable Objects, Queues and S3 browsers; account-wide logs and analytics; API tokens.
 - **Logs**: every request, cron run and alarm with its console output and trace, live in the Dashboard or `wrangler tail`. Kept 7 days.
 - **Custom domains**: internal (on your network) or public (through the Cloudflare Tunnel). Homeflare writes Caddy's config, the DNS record and the tunnel route.
 - **Services and routes**: Homeflare hostnames for things that aren't Workers (`jellyfin.<domain>` → a port on this machine), and redirects or path routes in front of any hostname.
 - **Processes**: CPU, memory and output of every container and user service on the machine.
 - **DNS** (`HOMEFLARE_DNS=on`): a resolver for your LAN and tailnet that answers for Homeflare's names.
 - **Media** (`HOMEFLARE_MEDIA=on`): ffmpeg for the `media` binding.
-- **Backups** (`HOMEFLARE_BACKUP_BUCKET`): a daily rclone mirror of every fleet and the platform's state.
+- **Containers** (`HOMEFLARE_CONTAINERS=on`): Durable Object containers on rootless Podman, sized by instance type, fenced off the LAN.
+- **Usage**: each pool's month measured against Cloudflare's Workers plans, as a guide for moving there.
+- **Backups** (`HOMEFLARE_BACKUP_BUCKET`): a daily rclone mirror of every bucket and the platform's state.
 
 ![A Worker's metrics](docs/dashboard-metrics.png)
 
 ## Differences from Cloudflare
 
-- A D1 database, R2 bucket, KV namespace or queue belongs to the one Worker that binds it, and reaching its data (`d1 execute --remote`, `kv key get`, …) needs that Worker running.
+- In a pool, D1, KV and R2 belong to the pool, and only its Workers can bind them. Service bindings, queue consumers and Workflow bindings reach only Workers in the same pool.
+- On celld, a D1 database, R2 bucket, KV namespace or queue belongs to the one Worker that binds it, and reaching its data (`d1 execute --remote`, `kv key get`, …) needs that Worker running.
+- Workers AI, Vectorize, Hyperdrive, Browser Rendering, Analytics Engine, Images and dispatch namespaces aren't available.
 - Path and wildcard routes aren't served; routes map whole hostnames. Routes from a config become custom domains and stay when they leave it.
 - D1 results list columns alphabetically. `vars` are strings (others become JSON text).
 - A queue has one consumer, and no pull consumers.
@@ -99,9 +107,9 @@ Every deployment keeps its build, so any can be rolled back to. Variables and se
 ## Day-to-day
 
 ```sh
-systemctl --user status homeflare-platform homeflare-caddy 'homeflare-runtime@*'
-journalctl --user -u homeflare-runtime@hello -f   # an app's celld (Worker logs: the Logs tab)
-systemctl --user restart homeflare-runtime@hello
+systemctl --user status homeflare-platform homeflare-caddy 'homeflare-pool-*' 'homeflare-runtime@*'
+journalctl --user -u homeflare-pool-default-1 -f  # a pool instance (Worker logs: the Logs tab)
+journalctl --user -u homeflare-runtime@hello -f   # a celld app
 ./deploy/scripts/install.sh                       # after a pull, or a homeflare.env change
 ```
 
@@ -120,4 +128,4 @@ Homeflare is versioned as one project: the platform and the Dashboard ship toget
 
 ## License
 
-[Unlicense](LICENSE). celld is Apache-2.0, by Deno Land Inc.
+[Unlicense](LICENSE). celld is Apache-2.0, by Deno Land Inc.; workerd is Apache-2.0, by Cloudflare.
