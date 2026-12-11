@@ -276,7 +276,7 @@ type bindingView struct {
 	Name   string `json:"name"`
 	Type   string `json:"type"`
 	Target string `json:"target,omitempty"` // the database, bucket, namespace or class it points at
-	ID     string `json:"id,omitempty"`     // the target's id, where its page needs one (KV)
+	ID     string `json:"id,omitempty"`     // the target's id, where its page needs one (D1, KV, Durable Object)
 }
 
 func bindingViews(st store.State, a store.App) []bindingView {
@@ -289,6 +289,7 @@ func bindingViews(st store.State, a store.App) []bindingView {
 			continue // shown under Variables and Secrets
 		case "d1":
 			v.Target = str("id")
+			v.ID = v.Target
 			if db := st.FindD1(v.Target); db != nil {
 				v.Target = db.Name
 			}
@@ -302,6 +303,11 @@ func bindingViews(st store.State, a store.App) []bindingView {
 			}
 		case "durable_object_namespace":
 			v.Target = str("class_name")
+			owner := str("script_name")
+			if owner == "" {
+				owner = a.Name
+			}
+			v.ID = store.DONamespaceID(owner, v.Target)
 		case "queue":
 			v.Target = str("queue_name")
 		case "workflow":

@@ -5,8 +5,6 @@ package cloudflare
 // Object namespaces. Both read the owning Worker's fleet through the runtime.
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io"
 	"mime"
@@ -281,10 +279,7 @@ func (h *handlers) deleteObject(w http.ResponseWriter, r *http.Request, _ auth.P
 
 // Durable Object namespaces: one per (Worker, class).
 
-func namespaceID(app, class string) string {
-	sum := sha256.Sum256([]byte("homeflare-do:" + app + ":" + class))
-	return hex.EncodeToString(sum[:16])
-}
+func namespaceID(app, class string) string { return store.DONamespaceID(app, class) }
 
 type namespace struct{ App, Class string }
 

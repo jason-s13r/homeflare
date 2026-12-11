@@ -864,3 +864,10 @@ func FleetAccountID(app string) string {
 	sum := sha256.Sum256([]byte("homeflare-fleet:" + app))
 	return hex.EncodeToString(sum[:16])
 }
+
+// DONamespaceID is the id of the Durable Object namespace of a Worker's
+// class: one per (Worker, class).
+func DONamespaceID(app, class string) string {
+	sum := sha256.Sum256([]byte("homeflare-do:" + app + ":" + class))
+	return hex.EncodeToString(sum[:16])
+}

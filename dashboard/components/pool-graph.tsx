@@ -80,19 +80,23 @@ export function PoolGraph({ name }: { name: string }) {
   ]);
   const instances = (procs.data?.processes ?? []).filter((p) => p.homeflare && new RegExp(`^homeflare-pool-${name}-\\d+$`).test(p.name));
   const stores = pool.d1.length + pool.kv.length + pool.r2.length;
+  // A database's or namespace's page, through a Worker's binding to it.
+  const idOf = (type: string, name: string) => workers.flatMap((a) => a.bindings).find((b) => b.type === type && b.target === name && b.id)?.id;
+  const d1Href = (n: string) => (idOf("d1", n) ? `/d1/${idOf("d1", n)}` : "/d1");
+  const kvHref = (n: string) => (idOf("kv_namespace", n) ? `/kv/${idOf("kv_namespace", n)}` : "/kv");
   const right: ReactNode[] = [
     <Card key="data" title="Data" count={stores}>
       {pool.d1.length > 0 && (
         <Section label="D1 databases">
           {pool.d1.map((n) => (
-            <Item key={n} icon={DatabaseIcon} href="/d1">{n}</Item>
+            <Item key={n} icon={DatabaseIcon} href={d1Href(n)}>{n}</Item>
           ))}
         </Section>
       )}
       {pool.kv.length > 0 && (
         <Section label="KV namespaces">
           {pool.kv.map((n) => (
-            <Item key={n} icon={KeyIcon} href="/kv">{n}</Item>
+            <Item key={n} icon={KeyIcon} href={kvHref(n)}>{n}</Item>
           ))}
         </Section>
       )}

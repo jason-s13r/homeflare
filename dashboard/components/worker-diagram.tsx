@@ -23,10 +23,10 @@ import { bytes } from "../pages/r2";
 import { Card, Diagram, GraphCanvas, Item, Rows, Section, Status, plural } from "./graph";
 
 export const bindingKinds: Record<string, { label: string; icon: React.ElementType; href?: (target: string, id?: string) => string }> = {
-  d1: { label: "D1 database", icon: DatabaseIcon, href: () => "/d1" },
+  d1: { label: "D1 database", icon: DatabaseIcon, href: (_, id) => (id ? `/d1/${id}` : "/d1") },
   r2_bucket: { label: "R2 bucket", icon: PackageIcon, href: (t) => `/r2/${t}` },
   kv_namespace: { label: "KV namespace", icon: KeyIcon, href: (_, id) => (id ? `/kv/${id}` : "/kv") },
-  durable_object_namespace: { label: "Durable Object", icon: CubeIcon, href: () => "/durable-objects" },
+  durable_object_namespace: { label: "Durable Object", icon: CubeIcon, href: (_, id) => (id ? `/durable-objects/${id}` : "/durable-objects") },
   queue: { label: "Queue", icon: StackIcon, href: (t) => `/queues/${encodeURIComponent(t)}` },
   media: { label: "Media Transformations", icon: FilmStripIcon, href: () => "/media" },
   workflow: { label: "Workflow", icon: FlowArrowIcon, href: () => "/workflows" },
@@ -171,6 +171,13 @@ export function WorkerGraph({ app, focus }: { app: App; focus?: boolean }) {
   return <Diagram left={left} center={center} right={right} />;
 }
 
+// doHref is a class's page, through the Worker's binding to it (which
+// carries the namespace's id), else the list.
+function doHref(app: App, cls: string) {
+  const b = app.bindings.find((b) => b.type === "durable_object_namespace" && b.target === cls && b.id);
+  return b ? `/durable-objects/${b.id}` : "/durable-objects";
+}
+
 // RuntimeCard is where the Worker runs: its workerd pool, or its own celld
 // pool with the storage it keeps its data in.
 function RuntimeCard({ app, rt, error }: { app: App; rt?: RuntimeInfo; error?: Error }) {
@@ -179,7 +186,7 @@ function RuntimeCard({ app, rt, error }: { app: App; rt?: RuntimeInfo; error?: E
   const doSection = dos.length > 0 && (
     <Section label="Durable Objects">
       {dos.map((d) => (
-        <Item key={d.class} icon={CubeIcon} href="/durable-objects" label={plural(d.instances, "object")}>{d.class}</Item>
+        <Item key={d.class} icon={CubeIcon} href={doHref(app, d.class)} label={plural(d.instances, "object")}>{d.class}</Item>
       ))}
     </Section>
   );
