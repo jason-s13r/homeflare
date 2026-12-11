@@ -13,6 +13,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/providers/podman"
 	"github.com/jason-s13r/homeflare/platform/internal/registry"
 	"github.com/jason-s13r/homeflare/platform/internal/resources"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -37,6 +38,10 @@ type Pools interface {
 	KV() runtime.KV
 	Storage() runtime.Storage
 	FlushMeters(ctx context.Context, pool string)
+	// Door imports or exports one Durable Object of a pool app (op
+	// "import" or "export"; the object by name, or else by id), answering
+	// the status and JSON body of the app's door.
+	Door(ctx context.Context, pool, app, class, op, name, id string, body io.Reader) (int, []byte, error)
 }
 
 // Deps are the platform services route handlers use.

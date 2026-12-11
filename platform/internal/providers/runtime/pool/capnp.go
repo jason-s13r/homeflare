@@ -84,6 +84,8 @@ type Base struct {
 	// Usage is where the meter sink posts the pool's counts, with
 	// UsageToken. Empty: counts stay in the instance.
 	Usage, UsageToken string
+	// Door is the key the admin Worker sends to the apps' doors (App.Door).
+	Door string
 }
 
 // BaseConfig is base.capnp: identical on every instance of the pool.
@@ -102,6 +104,15 @@ func BaseConfig(b Base) string {
 		routerBindings = append(routerBindings, fmt.Sprintf("(name = %s, service = %s)", str(binding), str(target)))
 	}
 	routerBindings = append(routerBindings, fmt.Sprintf("(name = \"ROUTES\", json = %s)", str(jsonText(table))))
+	// The admin Worker reaches each app's Worker itself (never its assets),
+	// for the door to its Durable Objects.
+	apps := map[string]string{}
+	var adminApps []string
+	for i, r := range routes {
+		binding := fmt.Sprintf("WORKER_%d", i)
+		apps[r.App] = binding
+		adminApps = append(adminApps, fmt.Sprintf("        (name = %s, service = %s),\n", str(binding), str(r.App)))
+	}
 
 	tailBindings := []string{fmt.Sprintf("(name = \"URL\", text = %s)", str(b.Telemetry))}
 	tokens := b.Tokens
@@ -173,6 +184,11 @@ func BaseConfig(b Base) string {
 		stores["r2"][bucket] = name
 		w("        (name = %s, r2Bucket = (name = \"r2\", props = (json = %s))),\n", str(name), str(jsonText(map[string]string{"bucket": bucket})))
 	}
+	for _, line := range adminApps {
+		s.WriteString(line)
+	}
+	w("        (name = \"APPS\", json = %s),\n", str(jsonText(apps)))
+	w("        (name = \"DOOR\", text = %s),\n", str(b.Door))
 	w("        (name = \"SINK\", service = \"meter-sink\"),\n")
 	w("        (name = \"STORES\", json = %s)])),\n", str(jsonText(stores)))
 	w("    (name = \"d1\", worker = (\n")
@@ -247,6 +263,9 @@ type App struct {
 	Assets        string
 	AssetsConfig  map[string]any
 	AssetsBinding string
+	// Door, when set, puts doorJS in front of the app's main module: the
+	// admin Worker's way to import and export the app's Durable Objects.
+	Door string
 }
 
 type Binding struct{ Name, ID string }
@@ -319,6 +338,16 @@ func AppConfig(a App) (string, error) {
 	if a.Assets != "" && a.AssetsBinding != "" {
 		add(`(name = %s, service = (name = %s, entrypoint = "AssetWorker"))`, str(a.AssetsBinding), str(a.Name+"-assets"))
 	}
+	door := a.Door != "" && (a.Modules[0].Kind == "" || a.Modules[0].Kind == "esModule")
+	if door {
+		for _, c := range a.Classes {
+			if !jsIdent.MatchString(c.Name) {
+				return "", fmt.Errorf("durable object class %q isn't a JavaScript name", c.Name)
+			}
+			add("(name = %s, durableObjectNamespace = %s)", str(doorBinding+c.Name), str(c.Name))
+		}
+		add("(name = %s, text = %s)", str(doorBinding), str(a.Door))
+	}
 
 	var s strings.Builder
 	w := func(f string, args ...any) { fmt.Fprintf(&s, f, args...) }
@@ -327,6 +356,9 @@ func AppConfig(a App) (string, error) {
 	s.WriteString("const app :Workerd.Config = (services = [\n")
 	w("  (name = %s, worker = (\n", str(a.Name))
 	var mods []string
+	if door {
+		mods = append(mods, fmt.Sprintf("(name = %s, esModule = %s)", str(doorModule), str(DoorModule(a.Modules[0].Name, a.Classes))))
+	}
 	for _, m := range a.Modules {
 		kind := m.Kind
 		if kind == "" {

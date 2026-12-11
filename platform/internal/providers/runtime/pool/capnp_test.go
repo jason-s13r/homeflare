@@ -167,3 +167,42 @@ export default {
   },
 };
 `
+
+func TestAppConfigDoor(t *testing.T) {
+	a := App{
+		Name: "game", Modules: []Module{{Name: "index.js", File: "index.js"}}, CompatibilityDate: "2026-01-01",
+		Classes: []DOClass{{Name: "Room", Key: "Room", SQL: true}}, Door: "k3y",
+	}
+	text, err := AppConfig(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`modules = [(name = "__homeflare_door.js", esModule = `,
+		`(name = "index.js", esModule = embed "index.js")`,
+		`(name = "__HOMEFLARE_DOORRoom", durableObjectNamespace = "Room")`,
+		`(name = "__HOMEFLARE_DOOR", text = "k3y")`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %s in\n%s", want, text)
+		}
+	}
+	m := DoorModule("index.js", a.Classes)
+	for _, want := range []string{`import * as app from "./index.js";`, `export * from "./index.js";`, "export class Room extends app.Room {"} {
+		if !strings.Contains(m, want) {
+			t.Errorf("missing %s in the door", want)
+		}
+	}
+	// Without the key, or with a main module that isn't an ES module, there's no door.
+	a.Door = ""
+	if text, _ := AppConfig(a); strings.Contains(text, "__homeflare_door") {
+		t.Error("a door without a key")
+	}
+	a.Door, a.Modules[0].Kind = "k3y", "commonJsModule"
+	if text, _ := AppConfig(a); strings.Contains(text, "__homeflare_door") {
+		t.Error("a door in front of a CommonJS module")
+	}
+	if _, err := AppConfig(App{Name: "x", Modules: []Module{{Name: "index.js", File: "index.js"}}, Classes: []DOClass{{Name: "a-b"}}, Door: "k"}); err == nil {
+		t.Error("a class name that isn't a JavaScript name")
+	}
+}

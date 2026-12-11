@@ -39,6 +39,7 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	registerLogs(mux, d, h)
 	registerUsage(mux, d, h)
 	registerPools(mux, d, h)
+	registerDoor(mux, d, h)
 	registerIssues(mux, d, h)
 	registerRuntime(mux, d, h)
 	registerQueues(mux, d, h)

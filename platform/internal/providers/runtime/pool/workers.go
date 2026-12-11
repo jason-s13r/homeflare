@@ -78,6 +78,14 @@ export default {
     const key = rest.join("/");
     const q = (k) => url.searchParams.get(k) ?? undefined;
     try {
+      // door/<app>/<Class>/<import|export>?name=|id=: the app's door to
+      // its Durable Objects (the platform's doorJS in front of its code).
+      if (kind === "door" && id && op) {
+        const worker = env[env.APPS[id]];
+        if (!worker) return Response.json({ error: "No Worker " + JSON.stringify(id) + " in this pool" }, { status: 404 });
+        const headers = new Headers({ "x-homeflare-door": env.DOOR, "content-type": "application/json" });
+        return worker.fetch(new Request("https://door` + doorPath + `" + encodeURIComponent(op) + "/" + encodeURIComponent(key) + url.search, { method: request.method, headers, body: request.body }));
+      }
       if (kind === "d1" && id && request.method === "POST") {
         const db = env.D1.get(env.D1.idFromName(id));
         const body = await request.json();

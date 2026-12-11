@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -106,7 +107,10 @@ func Bucket(pool string) string { return "homeflare-pool-" + pool }
 
 // keys are a pool's secrets, kept outside the directory its instances mount.
 type keys struct {
-	Cluster   string `json:"cluster"`
+	Cluster string `json:"cluster"`
+	// Door is the key between the admin Worker and the door each app's
+	// deployment has to its Durable Objects (see doorJS).
+	Door      string `json:"door,omitempty"`
 	AccessKey string `json:"access_key,omitempty"`
 	SecretKey string `json:"secret_key,omitempty"`
 }
@@ -133,6 +137,13 @@ func (r *Runtime) keys(ctx context.Context, pool string) (keys, error) {
 			return k, err
 		}
 		k.Cluster, changed = hex.EncodeToString(buf), true
+	}
+	if k.Door == "" {
+		buf := make([]byte, 32)
+		if _, err := rand.Read(buf); err != nil {
+			return k, err
+		}
+		k.Door, changed = hex.EncodeToString(buf), true
 	}
 	if k.AccessKey == "" && r.S3 != nil {
 		key, secret, err := r.S3.CreateAccessKey(ctx, s3.NewKey{
@@ -270,6 +281,11 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		return runtime.DeployResult{}, err
 	}
 	app.Modules = mods
+	k, err := r.keys(ctx, pool)
+	if err != nil {
+		return runtime.DeployResult{}, err
+	}
+	app.Door = k.Door
 	if a, ok := conv.Config["assets"].(map[string]any); ok {
 		src, _ := a["directory"].(string)
 		if src != "" {
@@ -588,7 +604,7 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "apps"), 0o755); err != nil {
 		return false, err
 	}
-	base := Base{Bucket: "s3://" + Bucket(pool), Telemetry: r.Telemetry, Tokens: map[string]string{}, KV: info.KV, R2: info.R2}
+	base := Base{Bucket: "s3://" + Bucket(pool), Telemetry: r.Telemetry, Tokens: map[string]string{}, KV: info.KV, R2: info.R2, Door: k.Door}
 	if r.Usage != "" && r.Token != nil {
 		base.Usage = strings.TrimSuffix(r.Usage, "/") + "/" + pool
 		base.UsageToken = r.Token(UsageSubject(pool))
@@ -956,6 +972,33 @@ func urlPart(s string) string {
 
 // UsageSubject is what a pool's usage token is made for (Token's argument).
 func UsageSubject(pool string) string { return "pool:" + pool }
+
+// Door sends an import or export to the app's door (see DoorModule) through
+// the admin Worker.
+func (r *Runtime) Door(ctx context.Context, pool, app, class, op, name, id string, body io.Reader) (int, []byte, error) {
+	q := url.Values{}
+	if name != "" {
+		q.Set("name", name)
+	} else {
+		q.Set("id", id)
+	}
+	method := http.MethodGet
+	if op == "import" {
+		method = http.MethodPost
+	}
+	u := adminURL(pool) + "/door/" + urlPart(app) + "/" + urlPart(class) + "/" + urlPart(op) + "?" + q.Encode()
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	if err != nil {
+		return 0, nil, err
+	}
+	res, err := r.client().Do(req)
+	if err != nil {
+		return 0, nil, fmt.Errorf("the pool's admin Worker: %w", err)
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(res.Body)
+	return res.StatusCode, b, err
+}
 
 // FlushMeters asks the pool's meter sink to post what it has counted, so a
 // report is current. A pool that isn't running has nothing to post.
