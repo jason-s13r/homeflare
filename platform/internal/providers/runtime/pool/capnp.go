@@ -331,6 +331,9 @@ type App struct {
 	// config delivers (queuesFile).
 	Producers []Binding
 	Consumers []QueueConsumer
+	// Workflows are the app's Workflow bindings: its own Workflows (Script
+	// empty or the app), which its engine runs, or another pool Worker's.
+	Workflows []Workflow
 	// Door, when set, puts doorJS in front of the app's main module: the
 	// admin Worker's way to import and export the app's Durable Objects.
 	Door string
@@ -340,6 +343,16 @@ type Binding struct{ Name, ID string }
 
 // ServiceBinding binds a Worker of the pool (Service), at an entrypoint.
 type ServiceBinding struct{ Name, Service, Entrypoint string }
+
+// Workflow is a Workflow binding. Workflow names are the pool's, as an
+// account's are on Cloudflare: workerd keys each one's instances by name.
+type Workflow struct {
+	Binding, Name, ClassName, Script string
+	Settings                         map[string]any // steps, retention
+}
+
+// own is whether the Workflow is the app's (its engine runs it).
+func (w Workflow) own(app string) bool { return w.Script == "" || w.Script == app }
 
 // QueueConsumer is a queue the app's queue() handler consumes, with the
 // queues Worker's settings (maxBatchSize and so on).
@@ -436,6 +449,14 @@ func AppConfig(a App) (string, error) {
 			add("(name = %s, service = %s)", str(sb.Name), str(sb.Service))
 		}
 	}
+	for _, wf := range a.Workflows {
+		script := a.Name
+		if !wf.own(a.Name) {
+			script = wf.Script
+		}
+		add(`(name = %s, wrapped = (moduleName = "cloudflare-internal:workflows-api", innerBindings = [(name = "fetcher", service = (name = %s, entrypoint = "WorkflowBinding", props = (json = %s)))]))`,
+			str(wf.Binding), str(script+"-workflows"), str(jsonText(map[string]string{"workflow": wf.Name})))
+	}
 	for _, q := range a.Producers {
 		add("(name = %s, queue = (name = \"queues\", props = (json = %s)))", str(q.Name), str(jsonText(map[string]string{"queue": q.ID})))
 	}
@@ -489,6 +510,20 @@ func AppConfig(a App) (string, error) {
 		w("    durableObjectNamespaces = [%s],\n", strings.Join(ns, ", "))
 		w("    durableObjectStorage = (localDisk = \"do-storage\"),\n")
 	}
+	var own []Workflow
+	for _, wf := range a.Workflows {
+		if wf.own(a.Name) {
+			own = append(own, wf)
+		}
+	}
+	if len(own) > 0 {
+		var list []string
+		for _, wf := range own {
+			list = append(list, fmt.Sprintf(`(className = %s, name = %s, bindingService = (name = %s, entrypoint = "WorkflowBinding", props = (json = %s)))`,
+				str(wf.ClassName), str(wf.Name), str(a.Name+"-workflows"), str(jsonText(map[string]string{"workflow": wf.Name}))))
+		}
+		w("    workflowsEngine = (actorClass = (name = %s, entrypoint = \"Engine\"), workflows = [%s]),\n", str(a.Name+"-workflows"), strings.Join(list, ", "))
+	}
 	w("    globalOutbound = \"egress\",\n")
 	w("    cacheApiOutbound = \"cache\",\n")
 	// The tail Worker learns which app an event is from its props.
@@ -503,6 +538,33 @@ func AppConfig(a App) (string, error) {
 	}
 	for _, m := range meters {
 		s.WriteString(m)
+	}
+	if len(own) > 0 {
+		// The engine: each Workflow's instances are Durable Objects, keyed
+		// by its name, in the cluster's storage.
+		settings := map[string]any{}
+		var bs []string
+		for _, wf := range own {
+			cfg := wf.Settings
+			if cfg == nil {
+				cfg = map[string]any{}
+			}
+			settings[wf.Name] = cfg
+			bs = append(bs, fmt.Sprintf("      (name = %s, durableObjectNamespace = (className = %s, serviceName = %s)),\n",
+				str("workflow:"+wf.Name), str("miniflare-workflows-"+wf.Name), str(a.Name)))
+		}
+		w("  (name = %s, worker = (\n", str(a.Name+"-workflows"))
+		w("    modules = [(name = \"workflows.js\", bundled = \"/workerd/workflows.js\")],\n")
+		w("    compatibilityDate = \"2026-01-01\",\n")
+		if preserveNonRetryable(a) {
+			w("    compatibilityFlags = [\"workflows_preserve_non_retryable_error_message\"],\n")
+		}
+		w("    durableObjectStorage = (localDisk = \"do-storage\"),\n")
+		w("    bindings = [\n")
+		for _, l := range bs {
+			s.WriteString(l)
+		}
+		w("      (name = \"WORKFLOWS\", json = %s)])),\n", str(jsonText(settings)))
 	}
 	if len(a.RateLimits) > 0 {
 		// Counts are in each instance's memory: a limit holds per instance.
@@ -527,4 +589,13 @@ func sorted(in []string) []string {
 	out := append([]string(nil), in...)
 	sort.Strings(out)
 	return slices.Compact(out)
+}
+
+// preserveNonRetryable is whether the engine reports a step's
+// NonRetryableError as the app's compatibility settings ask, as
+// workerd's wrangler conversion decides.
+func preserveNonRetryable(a App) bool {
+	has := func(f string) bool { return slices.Contains(a.CompatibilityFlags, f) }
+	return has("workflows_preserve_non_retryable_error_message") ||
+		(a.CompatibilityDate >= "2026-05-14" && !has("workflows_replace_non_retryable_error_message"))
 }

@@ -207,7 +207,6 @@ func (r *Runtime) pool(app string) (Info, error) {
 
 // unsupported are config keys a pool can't run yet, and why.
 var unsupported = map[string]string{
-	"workflows":             "Workflows",
 	"worker_loaders":        "Worker Loaders",
 	"containers":            "Containers",
 	"send_email":            "Email Sending",
@@ -288,6 +287,11 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 					return runtime.DeployResult{}, fmt.Errorf("%w: the queue %s already has a consumer, the Worker %s", ErrUnsupported, qc.Queue, other)
 				}
 			}
+		}
+	}
+	for _, wf := range app.Workflows {
+		if !wf.own(req.App) && !slices.Contains(info.Apps, wf.Script) {
+			return runtime.DeployResult{}, fmt.Errorf("%w: the Workflow binding %s: %q isn't a Worker of the pool %s", ErrUnsupported, wf.Binding, wf.Script, pool)
 		}
 	}
 	for _, sb := range app.Services {
@@ -520,6 +524,20 @@ func appFromConfig(name string, c map[string]any) (App, error) {
 				a.Consumers = append(a.Consumers, qc)
 			}
 		}
+	}
+	for _, x := range list(c["workflows"]) {
+		m, _ := x.(map[string]any)
+		if m["schedules"] != nil {
+			return a, fmt.Errorf("workflows: %s: schedules aren't supported", str0(m["name"]))
+		}
+		wf := Workflow{Binding: str0(m["binding"]), Name: str0(m["name"]), ClassName: str0(m["class_name"]), Script: str0(m["script_name"]), Settings: map[string]any{}}
+		if l, ok := m["limits"].(map[string]any); ok && l["steps"] != nil {
+			wf.Settings["steps"] = l["steps"]
+		}
+		if r, ok := m["default_retention"].(map[string]any); ok {
+			wf.Settings["retention"] = map[string]any{"success": r["success_retention"], "error": r["error_retention"]}
+		}
+		a.Workflows = append(a.Workflows, wf)
 	}
 	if t, ok := c["triggers"].(map[string]any); ok {
 		// The stored crons arrive as []string, a project's as []any.

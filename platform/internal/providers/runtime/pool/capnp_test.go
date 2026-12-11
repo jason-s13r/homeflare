@@ -284,3 +284,36 @@ func TestQueues(t *testing.T) {
 		t.Error("a pull consumer")
 	}
 }
+
+// Workflows: the app's own run on its engine in the deployment; a binding to
+// another pool Worker's goes to that Worker's engine.
+func TestWorkflows(t *testing.T) {
+	a, err := appFromConfig("shop", map[string]any{"compatibility_date": "2026-10-01", "workflows": []any{
+		map[string]any{"binding": "ORDERS", "name": "orders", "class_name": "OrderFlow", "limits": map[string]any{"steps": float64(50)}},
+		map[string]any{"binding": "MAIL", "name": "mail", "class_name": "MailFlow", "script_name": "mailer"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Modules = []Module{{Name: "index.js", File: "index.js"}}
+	text, err := AppConfig(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`(name = "ORDERS", wrapped = (moduleName = "cloudflare-internal:workflows-api", innerBindings = [(name = "fetcher", service = (name = "shop-workflows", entrypoint = "WorkflowBinding", props = (json = "{\"workflow\":\"orders\"}")))]))`,
+		`service = (name = "mailer-workflows", entrypoint = "WorkflowBinding"`,
+		`workflowsEngine = (actorClass = (name = "shop-workflows", entrypoint = "Engine"), workflows = [(className = "OrderFlow", name = "orders"`,
+		`(name = "shop-workflows", worker = (`, `bundled = "/workerd/workflows.js"`,
+		`compatibilityFlags = ["workflows_preserve_non_retryable_error_message"]`,
+		`(name = "workflow:orders", durableObjectNamespace = (className = "miniflare-workflows-orders", serviceName = "shop"))`,
+		`(name = "WORKFLOWS", json = "{\"orders\":{\"steps\":50}}")`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %s in\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, `"workflow:mail"`) {
+		t.Error("another Worker's Workflow on this engine")
+	}
+}
