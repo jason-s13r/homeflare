@@ -53,6 +53,11 @@ env_files=()
 while [ "${1:-}" = --env-file ]; do
 	[ -f "${2:-}" ] || { echo "homeflare-wrangler: no env file ${2:-}" >&2; exit 2; }
 	env_files+=(--env-file "$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")")
+	# An env file's account (a pool's id) wins over wrangler.env's: the
+	# -e below would otherwise override it, and the Worker would land in
+	# the default pool.
+	file_account="$(sed -n 's/^CLOUDFLARE_ACCOUNT_ID=//p' "$2" | tail -n 1)"
+	[ -z "$file_account" ] || CLOUDFLARE_ACCOUNT_ID="$file_account"
 	shift 2
 done
 

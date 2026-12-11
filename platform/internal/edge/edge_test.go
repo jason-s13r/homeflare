@@ -281,3 +281,17 @@ func TestArchivedAppDomainsOffline(t *testing.T) {
 		t.Errorf("archived: routes %v tunnel %v listed %d", p.routes, in.hosts, len(s.List("hello")))
 	}
 }
+
+// A Worker without a default domain whose custom domain is that same name
+// is served there, not refused by the default domain's rule.
+func TestDefaultDomainRuleSkipsOwnHostname(t *testing.T) {
+	s := &Service{Domain: "hf.example"}
+	st := store.State{
+		Apps:      []store.App{{Name: "git", NoDefaultDomain: true}, {Name: "off", NoDefaultDomain: true}},
+		Hostnames: []store.Hostname{{Name: "git.hf.example", App: "git"}},
+	}
+	rules := s.defaultDomainRules(st)
+	if len(rules) != 1 || rules[0].Host != "off.hf.example" {
+		t.Fatalf("rules: %+v", rules)
+	}
+}

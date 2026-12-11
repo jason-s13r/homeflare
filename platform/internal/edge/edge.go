@@ -363,7 +363,16 @@ func (s *Service) defaultDomainRules(st store.State) []proxy.Rule {
 	if s.Domain == "" {
 		return nil
 	}
+	// A hostname of its own that is also a default domain (a Worker named
+	// for it) is served as that hostname, not as a default domain.
+	own := map[string]bool{}
+	for _, h := range st.Hostnames {
+		own[strings.ToLower(h.Name)] = true
+	}
 	for _, a := range st.Apps {
+		if own[strings.ToLower(a.Name+"."+s.Domain)] {
+			continue
+		}
 		if a.NoDefaultDomain {
 			out = append(out, proxy.Rule{Host: a.Name + "." + s.Domain, Path: "*", NotFound: true})
 			continue
