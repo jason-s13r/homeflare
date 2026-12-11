@@ -27,6 +27,15 @@ command -v podman >/dev/null || die "podman is required"
 podman_major="$(podman version --format '{{.Client.Version}}' | cut -d. -f1)"
 [ "$podman_major" -ge 5 ] || die "Podman 5.0+ is required for Quadlet templates (found $podman_major.x)"
 
+# What the services ran on before this install, so that only those it changes
+# restart (see 4. Start): a unit with its drop-ins, and homeflare.env.
+unit_sum() { { cat "$QUADLET_DIR/$1" "$QUADLET_DIR/$1.d"/*.conf 2>/dev/null || true; } | sha256sum; }
+declare -A unit_before
+for u in homeflare.pod homeflare.network homeflare-rustfs.container homeflare-platform.container homeflare-caddy.container homeflare-cloudflared.container; do
+  unit_before[$u]="$(unit_sum "$u")"
+done
+env_before="$(sha256sum < "$HOMEFLARE_ENV_FILE" 2>/dev/null || true)"
+
 # 1. Config
 mkdir -p "$HOMEFLARE_CONFIG_DIR"
 if [ ! -f "$HOMEFLARE_ENV_FILE" ]; then
@@ -409,11 +418,42 @@ systemctl --user enable --now podman.socket
 # instead of a unit; podman-restart.service starts them again at boot.
 systemctl --user enable podman-restart.service 2>/dev/null || warn "podman-restart.service isn't available: containers made in the Dashboard won't start at boot"
 systemctl --user daemon-reload
-systemctl --user stop homeflare-platform.service homeflare-caddy.service homeflare-cloudflared.service homeflare-rustfs.service 2>/dev/null || true
-systemctl --user restart homeflare-pod.service
-[ "$storage" = rustfs ] && systemctl --user start homeflare-rustfs.service
-systemctl --user start homeflare-platform.service homeflare-caddy.service
-[ "$with_tunnel" = 1 ] && systemctl --user start homeflare-cloudflared.service
+# Restart only what this install changed. Restarting RustFS halts every
+# Worker until storage answers again (their leases live in it), and Caddy and
+# cloudflared carry all of Homeflare's traffic, so an install that only brings
+# a new platform restarts the platform alone.
+changed() { # service unit: whether the service must (re)start
+  local svc="$1" unit="$2" img want ran
+  systemctl --user is-active --quiet "$svc.service" || return 0
+  [ "$(unit_sum "$unit")" = "${unit_before[$unit]}" ] || return 0
+  [ "$(sha256sum < "$HOMEFLARE_ENV_FILE")" = "$env_before" ] || return 0
+  img="$(sed -n 's/^Image=//p' "$QUADLET_DIR/$unit" | tail -n 1)"
+  want="$(podman image inspect --format '{{.Id}}' "$img" 2>/dev/null || true)"
+  ran="$(podman inspect --format '{{.Image}}' "$svc" 2>/dev/null || true)"
+  [ -n "$want" ] && [ "$want" != "$ran" ] && return 0
+  return 1
+}
+services=()
+[ "$storage" = rustfs ] && services+=(homeflare-rustfs)
+services+=(homeflare-platform homeflare-caddy)
+[ "$with_tunnel" = 1 ] && services+=(homeflare-cloudflared)
+if ! systemctl --user is-active --quiet homeflare-pod.service ||
+  [ "$(unit_sum homeflare.pod)" != "${unit_before[homeflare.pod]}" ] ||
+  [ "$(unit_sum homeflare.network)" != "${unit_before[homeflare.network]}" ]; then
+  info "Restarting the homeflare pod"
+  systemctl --user stop homeflare-platform.service homeflare-caddy.service homeflare-cloudflared.service homeflare-rustfs.service 2>/dev/null || true
+  systemctl --user restart homeflare-pod.service
+  for svc in "${services[@]}"; do systemctl --user start "$svc.service"; done
+else
+  [ "$storage" = rustfs ] || systemctl --user stop homeflare-rustfs.service 2>/dev/null || true
+  [ "$with_tunnel" = 1 ] || systemctl --user stop homeflare-cloudflared.service 2>/dev/null || true
+  for svc in "${services[@]}"; do
+    if changed "$svc" "$svc.container"; then
+      info "Restarting $svc"
+      systemctl --user restart "$svc.service"
+    fi
+  done
+fi
 if [ "$media" = on ]; then
   systemctl --user restart homeflare-media.service
 else
