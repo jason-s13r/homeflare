@@ -66,7 +66,10 @@ func (h *handlers) usageReport(w http.ResponseWriter, r *http.Request, _ auth.Pr
 		return
 	}
 	if len(outside) > 0 {
-		groups["homeflare"] = outside
+		// Each celld Worker is a pool of its own, named after it.
+		for _, app := range outside {
+			groups[app] = []string{app}
+		}
 		if h.d.Telemetry != nil {
 			start, _ := time.Parse("2006-01", month)
 			for _, app := range outside {

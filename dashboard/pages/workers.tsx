@@ -1,3 +1,4 @@
+import { TierUsage } from "../components/tier-usage";
 import { Link, useLocation } from "wouter";
 import { Badge, Banner, Button, Empty, LayerCard, Loader, Table } from "@cloudflare/kumo";
 import { CodeIcon, PlusIcon } from "@phosphor-icons/react";
@@ -17,13 +18,16 @@ export function WorkersPage({ domain }: { domain: string }) {
 
   return (
     <>
-      <PageHeader title="Workers" description="Apps running on this Homeflare: each on celld, on workerd, or in a workerd pool with others."
+      <PageHeader title="Workers" description="Apps running on this Homeflare, each in a pool: a workerd pool shared with others, or a celld pool of its own."
         actions={
           <Button variant="primary" icon={PlusIcon} onClick={() => navigate("/workers/new")}>
             Create
           </Button>
         }
       />
+      <div className="mb-6">
+        <TierUsage all metrics={["requests"]} title="Workers Free usage, all of Homeflare" />
+      </div>
       {error && <Banner variant="error">{error.message}</Banner>}
       {loading && !data && <Loader />}
       {data && all.length === 0 && (

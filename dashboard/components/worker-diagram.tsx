@@ -8,7 +8,6 @@ import {
   DatabaseIcon,
   FilmStripIcon,
   GlobeHemisphereWestIcon,
-  HardDrivesIcon,
   HouseIcon,
   CpuIcon,
   KeyIcon,
@@ -185,7 +184,13 @@ function runsIn(app: App, rt?: RuntimeInfo, error?: Error): TreeNode {
     href: workerPath(app.name, "runtime"),
     note: rt ? plural(live.length, "node") : error ? error.message : "asking celld…",
     meta: rss ? bytes(rss) : undefined,
-    details: rt ? [["Cells", `${sum("resident_cells")} in memory of ${Math.max(sum("owned_cells"), dos)}`]] : undefined,
+    details: rt
+      ? [
+          ["Cells", `${sum("resident_cells")} in memory of ${Math.max(sum("owned_cells"), dos)}`],
+          ["Storage", <a href={`/storage?app=${encodeURIComponent(app.name)}`} className="font-mono text-kumo-link hover:underline">{rt.bucket}</a>],
+          ...(rt.bucket_scope ? ([["Bucket", rt.bucket_scope]] as [string, string][]) : []),
+        ]
+      : undefined,
     children: [
       ...live.map((n) => ({
         id: `n:${n.id}`,
@@ -196,13 +201,6 @@ function runsIn(app: App, rt?: RuntimeInfo, error?: Error): TreeNode {
         details: Object.entries(n.stats ?? {}).map(([k, v]) => [k.replaceAll("_", " "), v] as [string, string]),
       })),
       ...(dos ? [doNode] : []),
-      {
-        id: "storage",
-        icon: HardDrivesIcon,
-        title: "Fleet storage",
-        href: `/storage?app=${encodeURIComponent(app.name)}`,
-        details: rt ? [["Bucket", <code className="font-mono">{rt.bucket}</code>], ["Scope", rt.bucket_scope ?? "—"]] : undefined,
-      },
     ],
   };
 }

@@ -22,6 +22,7 @@ func registerDoor(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	// run inside it.
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/durable-objects/{class}/kv", d.Require(auth.WorkersScriptsRead, h.door))
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/durable-objects/{class}/invocations", d.Require(auth.WorkersScriptsRead, h.cellStats))
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/durable-objects-invocations", d.Require(auth.WorkersScriptsRead, h.classStats))
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/durable-objects/{class}/query", d.Require(auth.WorkersScriptsEdit, h.door))
 }
 
@@ -88,4 +89,20 @@ func (h *handlers) cellStats(w http.ResponseWriter, r *http.Request, _ auth.Prin
 		return
 	}
 	api.OK(w, http.StatusOK, cells)
+}
+
+// classStats is each of an app's Durable Object classes' invocations in the
+// last ?hours= (24 by default).
+func (h *handlers) classStats(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	hours, _ := strconv.Atoi(r.URL.Query().Get("hours"))
+	if hours <= 0 || hours > 24*31 {
+		hours = 24
+	}
+	until := time.Now().UnixMilli()
+	out, err := h.d.Telemetry.Classes(r.PathValue("app"), until-int64(hours)*3600_000, until)
+	if err != nil {
+		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, out)
 }

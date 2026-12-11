@@ -20,6 +20,9 @@ export function KVPage() {
         description="Created here, by wrangler kv namespace create, or on first deploy. In a workerd pool a namespace is shared by the pool's Workers; otherwise its keys live with the celld Worker that binds it."
         actions={<CreateStore kind="kv" onDone={reload} />}
       />
+      <div className="mb-6">
+        <TierUsage all metrics={["kv_reads", "kv_writes", "kv_deletes", "kv_lists"]} title="Workers Free usage, all of Homeflare" />
+      </div>
       {error && <Banner variant="error">{error.message}</Banner>}
       {(loading || !acct) && !data && <Loader />}
       {data && data.length === 0 && (

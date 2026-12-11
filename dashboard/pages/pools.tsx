@@ -1,3 +1,5 @@
+import { TierUsage } from "../components/tier-usage";
+import type { UsageReport } from "../api";
 import { useState, type FormEvent } from "react";
 import { Link } from "wouter";
 import { Badge, Banner, Button, ClipboardText, Dialog, Input, LayerCard, Loader, Table } from "@cloudflare/kumo";
@@ -14,6 +16,7 @@ import { poolNameError } from "../components/runtime-picker";
 // pool's id is the account id Wrangler deploys with.
 export function PoolsPage({ domain }: { domain: string }) {
   const pools = useLoad(api.pools);
+  const usage = useLoad(() => api.usage());
   const list = [...(pools.data ?? [])].sort((a, b) => Number(!!a.worker) - Number(!!b.worker) || a.name.localeCompare(b.name));
   return (
     <>
@@ -33,6 +36,7 @@ export function PoolsPage({ domain }: { domain: string }) {
                 <Table.Head>Runtime</Table.Head>
                 <Table.Head>Status</Table.Head>
                 <Table.Head>Workers</Table.Head>
+                <Table.Head>Requests today</Table.Head>
                 <Table.Head>Account ID</Table.Head>
                 <Table.Head>Created</Table.Head>
                 <Table.Head />
@@ -58,6 +62,9 @@ export function PoolsPage({ domain }: { domain: string }) {
                   </Table.Cell>
                   <Table.Cell className="text-sm">{p.apps.length}</Table.Cell>
                   <Table.Cell>
+                    <TodayRequests report={usage.data} pool={p.name} />
+                  </Table.Cell>
+                  <Table.Cell>
                     <ClipboardText text={p.id} size="sm" className="font-mono" />
                   </Table.Cell>
                   <Table.Cell title={fullDate(p.created_on)} className="whitespace-nowrap text-sm text-kumo-subtle">
@@ -72,6 +79,9 @@ export function PoolsPage({ domain }: { domain: string }) {
           </Table>
         </LayerCard>
       )}
+      <div className="mb-6">
+        <TierUsage all title="Workers Free usage, all of Homeflare" />
+      </div>
       <LayerCard>
         <LayerCard.Secondary>Deploy with Wrangler</LayerCard.Secondary>
         <LayerCard.Primary>
@@ -187,5 +197,22 @@ function DeletePool({ pool, onDone }: { pool: Pool; onDone: () => void }) {
         </div>
       </Dialog>
     </Dialog.Root>
+  );
+}
+
+// TodayRequests is a pool's requests today against Workers Free's 100,000.
+function TodayRequests({ report, pool }: { report?: UsageReport; pool: string }) {
+  const n = report?.groups.find((g) => g.pool === pool)?.metrics.requests?.today;
+  const limit = report?.tiers.find((t) => t.name === "min")?.daily?.requests ?? 100_000;
+  if (n === undefined) return <span className="text-kumo-subtle">—</span>;
+  const pct = (n / limit) * 100;
+  const tone = pct >= 100 ? "bg-kumo-danger" : pct >= 70 ? "bg-kumo-warning" : "bg-kumo-success";
+  return (
+    <div className="flex w-28 flex-col gap-1" title={`${n.toLocaleString()} of Workers Free's ${limit.toLocaleString()} a day`}>
+      <span className="text-sm tabular-nums">{n.toLocaleString()}</span>
+      <div className="h-1 w-full overflow-hidden rounded-full bg-kumo-tint">
+        <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.min(100, Math.max(n > 0 ? 3 : 0, pct))}%` }} />
+      </div>
+    </div>
   );
 }

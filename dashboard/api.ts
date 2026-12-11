@@ -1204,6 +1204,8 @@ export const api = {
       `/client/v4/accounts/${acct}/workers/durable_objects/namespaces/${enc(id)}/objects`,
     ),
 
+  doClassInvocations: (app: string, hours = 24) =>
+    get<{ class: string; requests: number; alarms: number; errors: number }[]>(`/homeflare/v1/apps/${encodeURIComponent(app)}/durable-objects-invocations?hours=${hours}`),
   doInvocations: (app: string, cls: string, hours = 24) =>
     get<DOInvocation[]>(`/homeflare/v1/apps/${enc(app)}/durable-objects/${enc(cls)}/invocations?hours=${hours}`),
   doQuery: (app: string, cls: string, id: string, sql: string, limit = 1000) =>

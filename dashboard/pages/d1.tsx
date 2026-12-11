@@ -23,6 +23,9 @@ export function D1Page() {
         description="Created here, by wrangler d1 create, or on first deploy. In a workerd pool a database is shared by the pool's Workers; otherwise it lives with the celld Worker that binds it."
         actions={<CreateStore kind="d1" onDone={reload} />}
       />
+      <div className="mb-6">
+        <TierUsage all metrics={["d1_rows_read", "d1_rows_written"]} title="Workers Free usage, all of Homeflare" />
+      </div>
       {error && <Banner variant="error">{error.message}</Banner>}
       {(loading || !acct) && !data && <Loader />}
       {data && data.length === 0 && (

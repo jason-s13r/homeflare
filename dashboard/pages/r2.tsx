@@ -20,6 +20,9 @@ export function R2Page() {
         description="Created here, by wrangler r2 bucket create, or on first deploy. In a workerd pool a bucket is shared by the pool's Workers; otherwise its objects live with the celld Worker that binds it."
         actions={<CreateStore kind="r2" onDone={reload} />}
       />
+      <div className="mb-6">
+        <TierUsage all metrics={["r2_class_a", "r2_class_b"]} title="Workers Free usage, all of Homeflare" />
+      </div>
       {error && <Banner variant="error">{error.message}</Banner>}
       {(loading || !acct) && !data && <Loader />}
       {data && data.length === 0 && (

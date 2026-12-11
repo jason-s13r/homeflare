@@ -1,3 +1,4 @@
+import { TierUsage } from "../components/tier-usage";
 import { Fragment, useState } from "react";
 import { Link } from "wouter";
 import { Banner, Empty, LayerCard, Loader, Table } from "@cloudflare/kumo";
@@ -17,6 +18,7 @@ export function DurableObjectsPage() {
   return (
     <>
       <PageHeader title="Durable Objects" description="Each Worker's Durable Object classes and their stored instances: in the Worker's fleet bucket on celld, in the pool's bucket in a pool." />
+      {data && data.length > 0 && <DOUsage list={data} />}
       {error && <Banner variant="error">{error.message}</Banner>}
       {(loading || !acct) && !data && <Loader />}
       {data && data.length === 0 && (
@@ -91,6 +93,19 @@ function Instances({ acct, ns }: { acct: string; ns: DONamespace }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+// DOUsage is every class's last 24 hours against Workers Free's Durable
+// Object requests (100,000 a day, alarms included).
+function DOUsage({ list }: { list: DONamespace[] }) {
+  const apps = [...new Set(list.map((n) => n.script))];
+  const day = useLoad(() => Promise.all(apps.map((a) => api.doClassInvocations(a, 24).catch(() => []))), [apps.join(",")]);
+  const n = (day.data ?? []).flat().reduce((a, r) => a + r.requests + r.alarms, 0);
+  return (
+    <div className="mb-6">
+      <TierUsage title="Workers Free usage, all of Homeflare" metrics={["requests"]} all extra={day.data ? [{ label: "Durable Object requests (24 h)", value: n, limit: 100_000, per: "day" }] : []} />
     </div>
   );
 }
