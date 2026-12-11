@@ -3,6 +3,7 @@ package pool
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -77,6 +78,9 @@ type Base struct {
 	// (Hosts); everything else goes to the public Internet only.
 	Edge  string
 	Hosts []string
+	// KV and R2 are the pool's namespace ids and bucket names, which the
+	// admin Worker binds for the Dashboard's KV editor and R2 browser.
+	KV, R2 []string
 }
 
 // BaseConfig is base.capnp: identical on every instance of the pool.
@@ -146,7 +150,18 @@ func BaseConfig(b Base) string {
 	w("      compatibilityDate = \"2026-01-01\",\n")
 	w("      bindings = [\n")
 	w("        (name = \"D1\", durableObjectNamespace = (serviceName = \"d1\", className = \"D1Database\")),\n")
-	w("        (name = \"R2\", service = \"r2-blobs\")])),\n")
+	stores := map[string]map[string]string{"kv": {}, "r2": {}}
+	for i, id := range sorted(b.KV) {
+		name := fmt.Sprintf("KV_%d", i)
+		stores["kv"][id] = name
+		w("        (name = %s, kvNamespace = (name = \"kv\", props = (json = %s))),\n", str(name), str(jsonText(map[string]string{"namespace": id})))
+	}
+	for i, bucket := range sorted(b.R2) {
+		name := fmt.Sprintf("R2_%d", i)
+		stores["r2"][bucket] = name
+		w("        (name = %s, r2Bucket = (name = \"r2\", props = (json = %s))),\n", str(name), str(jsonText(map[string]string{"bucket": bucket})))
+	}
+	w("        (name = \"STORES\", json = %s)])),\n", str(jsonText(stores)))
 	w("    (name = \"d1\", worker = (\n")
 	w("      modules = [(name = \"d1.js\", bundled = \"/workerd/d1.js\")],\n")
 	w("      compatibilityDate = \"2026-01-01\",\n")
@@ -329,4 +344,10 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+func sorted(in []string) []string {
+	out := append([]string(nil), in...)
+	sort.Strings(out)
+	return slices.Compact(out)
 }

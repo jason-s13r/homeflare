@@ -59,10 +59,23 @@ export default {
 // Dashboard's console, wrangler d1 execute, migrations) and R2 objects. It
 // listens on the admin port, which only the platform reaches.
 const adminJS = `// Written by the Homeflare platform.
+// STORES maps the pool's KV namespace ids and R2 bucket names to bindings.
+const binding = (env, kind, id) => {
+  const name = JSON.parse(env.STORES)[kind]?.[id];
+  if (!name) throw Object.assign(new Error(kind + " " + id + " isn't in this pool"), { status: 404 });
+  return env[name];
+};
+const r2Object = (o) => ({
+  key: o.key, size: o.size, etag: o.etag, uploaded: o.uploaded.getTime(),
+  http_metadata: o.httpMetadata ? Object.fromEntries(Object.entries(o.httpMetadata).map(([k, v]) => [k, String(v)])) : undefined,
+  custom_metadata: o.customMetadata,
+});
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const [kind, id, op, ...rest] = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    const key = rest.join("/");
+    const q = (k) => url.searchParams.get(k) ?? undefined;
     try {
       if (kind === "d1" && id && request.method === "POST") {
         const db = env.D1.get(env.D1.idFromName(id));
@@ -70,14 +83,62 @@ export default {
         if (op === "query") return Response.json(await db.run(body.queries, false));
         if (op === "dump") return Response.json(await db.dump(!!body.noSchema, !!body.noData, ...(body.tables ?? [])));
       }
+      if (kind === "kv" && id) {
+        const kv = binding(env, "kv", id);
+        if (op === "list") {
+          const r = await kv.list({ prefix: q("prefix"), cursor: q("cursor"), limit: Number(q("limit") ?? 1000) });
+          return Response.json({ keys: r.keys, cursor: r.list_complete ? "" : r.cursor });
+        }
+        if (op === "get") {
+          const r = await kv.getWithMetadata(key, { type: "stream" });
+          if (r.value === null) return new Response("not found", { status: 404 });
+          return new Response(r.value);
+        }
+        if (op === "put" && request.method === "POST") {
+          for (const p of await request.json()) {
+            const value = p.base64 ? Uint8Array.from(atob(p.value), (c) => c.charCodeAt(0)) : p.value;
+            await kv.put(p.key, value, { expiration: p.expiration || undefined, expirationTtl: p.expiration_ttl || undefined, metadata: p.metadata ?? undefined });
+          }
+          return new Response(null, { status: 204 });
+        }
+        if (op === "delete" && request.method === "POST") {
+          for (const k of (await request.json()).keys) await kv.delete(k);
+          return new Response(null, { status: 204 });
+        }
+      }
       if (kind === "r2" && id) {
-        // The bucket service's own HTTP API, under <bucket>/.
-        const path = [id, op, ...rest].filter((p) => p !== undefined).map(encodeURIComponent).join("/");
-        return env.R2.fetch(new Request("http://r2/" + path + url.search, request));
+        const r2 = binding(env, "r2", id);
+        if (op === "list") {
+          const r = await r2.list({ prefix: q("prefix"), cursor: q("cursor"), startAfter: q("after"), limit: Number(q("limit") ?? 1000), include: ["httpMetadata", "customMetadata"] });
+          return Response.json({ objects: r.objects.map(r2Object), cursor: r.truncated ? r.cursor : "" });
+        }
+        if (op === "head") {
+          const o = await r2.head(key);
+          return o ? Response.json(r2Object(o)) : new Response("not found", { status: 404 });
+        }
+        if (op === "get") {
+          const o = await r2.get(key);
+          return o ? new Response(o.body) : new Response("not found", { status: 404 });
+        }
+        if (op === "put" && request.method === "PUT") {
+          const h = request.headers, meta = h.get("x-custom-metadata");
+          const httpMetadata = {};
+          for (const [k, n] of [["contentType", "content-type"], ["contentLanguage", "content-language"], ["contentDisposition", "content-disposition"], ["contentEncoding", "x-object-encoding"], ["cacheControl", "cache-control"]]) {
+            if (h.get(n)) httpMetadata[k] = h.get(n);
+          }
+          const len = Number(h.get("content-length") ?? 0);
+          const body = len > 0 ? request.body.pipeThrough(new FixedLengthStream(len)) : await request.arrayBuffer();
+          await r2.put(key, body, { httpMetadata, customMetadata: meta ? JSON.parse(meta) : undefined });
+          return new Response(null, { status: 204 });
+        }
+        if (op === "delete" && request.method === "POST") {
+          await r2.delete((await request.json()).keys);
+          return new Response(null, { status: 204 });
+        }
       }
       if (kind === "ready") return new Response("ok");
     } catch (e) {
-      return Response.json({ error: String(e?.message ?? e) }, { status: 500 });
+      return Response.json({ error: String(e?.message ?? e) }, { status: e?.status ?? 500 });
     }
     return Response.json({ error: "not found" }, { status: 404 });
   },

@@ -32,6 +32,9 @@ import (
 type Pools interface {
 	EnsurePool(ctx context.Context, pool string) error
 	Query(ctx context.Context, pool, database, sql string) ([]map[string]any, error)
+	// KV and Storage take the pool where a runtime takes the app.
+	KV() runtime.KV
+	Storage() runtime.Storage
 }
 
 // Deps are the platform services route handlers use.

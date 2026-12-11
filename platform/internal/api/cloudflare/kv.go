@@ -168,6 +168,10 @@ func (h *handlers) deleteKV(w http.ResponseWriter, r *http.Request, _ auth.Princ
 	if !ok {
 		return
 	}
+	if app := h.boundBy("kv_namespace", n.ID); n.Pool != "" && app != "" {
+		api.Fail(w, http.StatusConflict, api.CodeConflict, "The pool's Worker "+app+" binds the namespace. Remove the binding and redeploy first.")
+		return
+	}
 	if n.App != "" {
 		api.Fail(w, http.StatusConflict, api.CodeConflict, "The namespace is bound to the Worker "+n.App+", which holds its values. Remove the binding and redeploy first.")
 		return
@@ -189,6 +193,11 @@ func (h *handlers) kvTarget(w http.ResponseWriter, r *http.Request) (store.KVNam
 	n, ok := h.findKV(w, r)
 	if !ok {
 		return n, nil, false
+	}
+	// A pool's namespace, through the pool's admin Worker (see objectBucket).
+	if n.Pool != "" && h.d.Pools != nil {
+		n.App = n.Pool
+		return n, h.d.Pools.KV(), true
 	}
 	kv, ok := h.d.Runtime.(runtime.KV)
 	if !ok {

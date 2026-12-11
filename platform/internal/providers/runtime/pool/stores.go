@@ -1,0 +1,204 @@
+package pool
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
+)
+
+// Stores reads and writes a pool's KV namespaces and R2 buckets through its
+// admin Worker, for the Dashboard and the Cloudflare API. Its methods take
+// the pool where runtime.KV and runtime.Storage take an app.
+type Stores struct{ R *Runtime }
+
+var (
+	_ runtime.KV      = Stores{}
+	_ runtime.Storage = Stores{}
+)
+
+// call sends one request to the pool's admin Worker. A namespace or bucket
+// the admin Worker doesn't bind yet (made since the pool last started)
+// brings the pool up to date, once.
+func (s Stores) call(ctx context.Context, pool, method, path string, body io.Reader, hdr http.Header, out io.Writer) error {
+	var buf []byte
+	if body != nil {
+		b, err := io.ReadAll(body)
+		if err != nil {
+			return err
+		}
+		buf = b
+	}
+	for attempt := 0; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, method, adminURL(pool)+path, bytes.NewReader(buf))
+		if err != nil {
+			return err
+		}
+		for k, v := range hdr {
+			req.Header[k] = v
+		}
+		res, err := s.R.client().Do(req)
+		if err != nil {
+			if attempt == 0 {
+				if eerr := s.R.EnsurePool(ctx, pool); eerr == nil {
+					continue
+				}
+			}
+			return fmt.Errorf("the pool's admin Worker: %w", err)
+		}
+		if res.StatusCode < 300 {
+			defer res.Body.Close()
+			if out != nil {
+				_, err = io.Copy(out, res.Body)
+			}
+			return err
+		}
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		res.Body.Close()
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(b, &e)
+		if res.StatusCode == http.StatusNotFound && strings.Contains(e.Error, "isn't in this pool") && attempt == 0 {
+			if err := s.R.EnsurePool(ctx, pool); err != nil {
+				return err
+			}
+			continue
+		}
+		if res.StatusCode == http.StatusNotFound && e.Error == "" {
+			return runtime.ErrNotFound
+		}
+		if e.Error != "" {
+			return errors.New(e.Error)
+		}
+		return fmt.Errorf("the pool's admin Worker: HTTP %d", res.StatusCode)
+	}
+}
+
+func (s Stores) json(ctx context.Context, pool, method, path string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	var buf bytes.Buffer
+	if err := s.call(ctx, pool, method, path, body, http.Header{"Content-Type": {"application/json"}}, &buf); err != nil {
+		return err
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(buf.Bytes(), out)
+}
+
+func storePath(kind, id, op, key string, q url.Values) string {
+	p := "/" + kind + "/" + url.PathEscape(id) + "/" + op
+	if key != "" {
+		p += "/" + url.PathEscape(key)
+	}
+	if len(q) > 0 {
+		p += "?" + q.Encode()
+	}
+	return p
+}
+
+func page(prefix, after string, limit int) url.Values {
+	q := url.Values{}
+	if prefix != "" {
+		q.Set("prefix", prefix)
+	}
+	if after != "" {
+		q.Set("cursor", after)
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	return q
+}
+
+func (s Stores) KVList(ctx context.Context, pool, namespace, prefix, after string, limit int) ([]runtime.KVKey, string, error) {
+	var out struct {
+		Keys   []runtime.KVKey `json:"keys"`
+		Cursor string          `json:"cursor"`
+	}
+	err := s.json(ctx, pool, http.MethodGet, storePath("kv", namespace, "list", "", page(prefix, after, limit)), nil, &out)
+	return out.Keys, out.Cursor, err
+}
+
+func (s Stores) KVGet(ctx context.Context, pool, namespace, key string, w io.Writer) error {
+	return s.call(ctx, pool, http.MethodGet, storePath("kv", namespace, "get", key, nil), nil, nil, w)
+}
+
+func (s Stores) KVPut(ctx context.Context, pool, namespace string, puts []runtime.KVPut) error {
+	return s.json(ctx, pool, http.MethodPost, storePath("kv", namespace, "put", "", nil), puts, nil)
+}
+
+func (s Stores) KVDelete(ctx context.Context, pool, namespace string, keys ...string) error {
+	return s.json(ctx, pool, http.MethodPost, storePath("kv", namespace, "delete", "", nil), map[string]any{"keys": keys}, nil)
+}
+
+func (s Stores) R2List(ctx context.Context, pool, bucket, prefix, after string, limit int) ([]runtime.R2Object, string, error) {
+	q := page(prefix, "", limit)
+	if after != "" {
+		q.Set("after", after)
+	}
+	var out struct {
+		Objects []runtime.R2Object `json:"objects"`
+		Cursor  string             `json:"cursor"`
+	}
+	err := s.json(ctx, pool, http.MethodGet, storePath("r2", bucket, "list", "", q), nil, &out)
+	return out.Objects, out.Cursor, err
+}
+
+func (s Stores) R2Head(ctx context.Context, pool, bucket, key string) (runtime.R2Object, error) {
+	var o runtime.R2Object
+	err := s.json(ctx, pool, http.MethodGet, storePath("r2", bucket, "head", key, nil), nil, &o)
+	return o, err
+}
+
+func (s Stores) R2Get(ctx context.Context, pool, bucket, key string, w io.Writer) error {
+	return s.call(ctx, pool, http.MethodGet, storePath("r2", bucket, "get", key, nil), nil, nil, w)
+}
+
+func (s Stores) R2Put(ctx context.Context, pool, bucket, key string, body io.Reader, opts runtime.R2Put) error {
+	h := http.Header{}
+	for k, v := range map[string]string{
+		"Content-Type": opts.ContentType, "Content-Language": opts.ContentLanguage,
+		"Content-Disposition": opts.ContentDisposition, "X-Object-Encoding": opts.ContentEncoding, "Cache-Control": opts.CacheControl,
+	} {
+		if v != "" {
+			h.Set(k, v)
+		}
+	}
+	if len(opts.Custom) > 0 {
+		b, _ := json.Marshal(opts.Custom)
+		h.Set("X-Custom-Metadata", string(b))
+	}
+	return s.call(ctx, pool, http.MethodPut, storePath("r2", bucket, "put", key, nil), body, h, nil)
+}
+
+func (s Stores) R2Delete(ctx context.Context, pool, bucket string, keys ...string) error {
+	return s.json(ctx, pool, http.MethodPost, storePath("r2", bucket, "delete", "", nil), map[string]any{"keys": keys}, nil)
+}
+
+// Cells: a pool's Durable Objects aren't listed yet.
+func (s Stores) Cells(ctx context.Context, pool string, limit int) ([]runtime.Cell, error) {
+	return nil, nil
+}
+
+// KV is the pools' KV namespaces, by pool.
+func (r *Runtime) KV() runtime.KV { return Stores{r} }
+
+// Storage is the pools' R2 buckets, by pool.
+func (r *Runtime) Storage() runtime.Storage { return Stores{r} }

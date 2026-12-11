@@ -612,6 +612,16 @@ func newPools(cfg config.Config, st *store.Store, tel *telemetry.Service, pm *po
 						info.Apps = append(info.Apps, a.Name)
 					}
 				}
+				for _, n := range s.KV {
+					if n.Pool == p.Name {
+						info.KV = append(info.KV, n.ID)
+					}
+				}
+				for _, b := range s.R2 {
+					if b.Pool == p.Name {
+						info.R2 = append(info.R2, b.Name)
+					}
+				}
 			})
 			return info, found
 		},

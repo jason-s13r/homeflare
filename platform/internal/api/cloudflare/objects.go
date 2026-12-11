@@ -57,6 +57,13 @@ func (h *handlers) objectBucket(w http.ResponseWriter, r *http.Request, writing 
 	if !ok {
 		return b, nil, false
 	}
+	// A pool's bucket: its objects are the pool's, reached through the
+	// pool's admin Worker, which takes the pool where a runtime takes the
+	// app.
+	if b.Pool != "" && h.d.Pools != nil {
+		b.App = b.Pool
+		return b, h.d.Pools.Storage(), true
+	}
 	s, ok := h.storage(w)
 	if !ok {
 		return b, nil, false

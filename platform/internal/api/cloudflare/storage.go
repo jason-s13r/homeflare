@@ -139,6 +139,10 @@ func (h *handlers) deleteD1(w http.ResponseWriter, r *http.Request, _ auth.Princ
 	if !ok {
 		return
 	}
+	if app := h.boundBy("d1", db.UUID); db.Pool != "" && app != "" {
+		api.Fail(w, http.StatusConflict, api.CodeConflict, "The pool's Worker "+app+" binds the database. Remove the binding and redeploy first.")
+		return
+	}
 	if db.App != "" {
 		api.Fail(w, http.StatusConflict, api.CodeConflict, "The database is bound to the Worker "+db.App+", which holds its data. Remove the binding and redeploy first.")
 		return
@@ -355,6 +359,10 @@ func (h *handlers) deleteR2(w http.ResponseWriter, r *http.Request, _ auth.Princ
 	if !ok {
 		return
 	}
+	if app := h.boundBy("r2_bucket", b.Name); b.Pool != "" && app != "" {
+		api.Fail(w, http.StatusConflict, api.CodeConflict, "The pool's Worker "+app+" binds the bucket. Remove the binding and redeploy first.")
+		return
+	}
 	if b.App != "" {
 		api.Fail(w, http.StatusConflict, api.CodeConflict, "The bucket is bound to the Worker "+b.App+", which holds its objects. Remove the binding and redeploy first.")
 		return
@@ -395,4 +403,25 @@ func (h *handlers) poolQuery(ctx context.Context, db store.D1Database, sql strin
 		return nil, fmt.Errorf("start the pool %q: %w", db.Pool, err)
 	}
 	return h.d.Pools.Query(ctx, db.Pool, db.UUID, sql)
+}
+
+// boundBy names a Worker whose current bindings include the resource
+// (typ d1, r2_bucket or kv_namespace; id its UUID, name or id), or "".
+// A pool's resources outlive its Workers, so deleting one checks them all.
+func (h *handlers) boundBy(typ, id string) string {
+	key := map[string]string{"d1": "id", "r2_bucket": "bucket_name", "kv_namespace": "namespace_id"}[typ]
+	found := ""
+	h.d.Store.View(func(st store.State) {
+		for _, a := range st.Apps {
+			for _, b := range a.Bindings {
+				if t, _ := b["type"].(string); t == typ {
+					if v, _ := b[key].(string); v == id && !a.Archived {
+						found = a.Name
+						return
+					}
+				}
+			}
+		}
+	})
+	return found
 }

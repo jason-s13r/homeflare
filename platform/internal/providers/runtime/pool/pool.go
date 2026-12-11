@@ -39,6 +39,8 @@ import (
 type Info struct {
 	Pool store.Pool
 	Apps []string // its running apps
+	// KV and R2 are the pool's namespace ids and bucket names.
+	KV, R2 []string
 }
 
 // Runtime deploys apps to workerd pools.
@@ -583,7 +585,7 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "apps"), 0o755); err != nil {
 		return false, err
 	}
-	base := Base{Bucket: "s3://" + Bucket(pool), Telemetry: r.Telemetry, Tokens: map[string]string{}}
+	base := Base{Bucket: "s3://" + Bucket(pool), Telemetry: r.Telemetry, Tokens: map[string]string{}, KV: info.KV, R2: info.R2}
 	for _, app := range info.Apps {
 		cur := filepath.Join(dir, "apps", app, "current")
 		if _, err := os.Stat(cur); err != nil {
