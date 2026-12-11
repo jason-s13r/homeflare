@@ -301,6 +301,14 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 	if err != nil {
 		return runtime.DeployResult{}, err
 	}
+	classes := map[string]string{}
+	for _, c := range app.Classes {
+		classes[c.Name] = UniqueKey(app.Name, c.Key)
+	}
+	cb, _ := json.Marshal(classes)
+	if err := os.WriteFile(filepath.Join(dir, classesFile), cb, 0o644); err != nil {
+		return runtime.DeployResult{}, err
+	}
 	capnp := filepath.Join(dir, "app.capnp")
 	if err := os.WriteFile(capnp, []byte(text), 0o600); err != nil {
 		return runtime.DeployResult{}, err

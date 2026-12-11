@@ -154,7 +154,15 @@ func (r *Router) R2Delete(ctx context.Context, app, bucket string, keys ...strin
 	return s.R2Delete(ctx, app, bucket, keys...)
 }
 
+// CellLister lists Durable Objects, for a runtime that browses nothing else.
+type CellLister interface {
+	Cells(ctx context.Context, app string, limit int) ([]Cell, error)
+}
+
 func (r *Router) Cells(ctx context.Context, app string, limit int) ([]Cell, error) {
+	if c, ok := r.For(app).(CellLister); ok {
+		return c.Cells(ctx, app, limit)
+	}
 	s, err := r.storage(app)
 	if err != nil {
 		return nil, err
