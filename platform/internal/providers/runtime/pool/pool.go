@@ -887,6 +887,14 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 		}
 	}
 	changed := false
+	if _, ok := files[containersFile]; !ok {
+		// No container apps are left: the engine and its network go too.
+		if err := os.Remove(filepath.Join(dir, containersFile)); err == nil {
+			changed = true
+		} else if !os.IsNotExist(err) {
+			return false, err
+		}
+	}
 	for name, body := range files {
 		p := filepath.Join(dir, name)
 		if cur, err := os.ReadFile(p); err == nil && string(cur) == body {
