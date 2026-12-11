@@ -47,6 +47,10 @@ Restart=always
 RestartSec=35
 # Longer than StopTimeout, so systemd doesn't kill the stop either.
 TimeoutStopSec=90
+# Runaway guards, well above normal use (a busy fleet node uses ~1.5 GB):
+# one app can't take the machine's memory or processes from the others.
+MemoryMax=8G
+TasksMax=4096
 
 [Install]
 WantedBy=default.target

@@ -279,11 +279,12 @@ func (s *Service) SetRuntime(ctx context.Context, app, name string) error {
 			return nil
 		})
 	}
-	// Stop the old runtime: its unit link goes, so the new one's Ensure
-	// links the unit to its own template.
+	// Remove the old runtime (its unit and network, or its place in a
+	// pool); its data stays. A stopped unit would come back at the next
+	// boot, still holding the app's name.
 	if l, ok := s.Runtime.(runtime.Lifecycle); ok {
 		unlock := s.lock(app)
-		err := l.Stop(ctx, app)
+		err := l.Remove(ctx, app)
 		unlock()
 		if err != nil {
 			return fmt.Errorf("stop the %s runtime: %w", old, err)
@@ -305,9 +306,10 @@ func (s *Service) SetRuntime(ctx context.Context, app, name string) error {
 		if rerr := set(old, oldPool); rerr != nil {
 			return errors.Join(err, rerr)
 		}
+		// The old runtime was removed: deploy the app to it again.
 		if !stopped {
-			if eerr := s.Runtime.Ensure(ctx, app); eerr != nil {
-				return errors.Join(err, fmt.Errorf("start the %s runtime again: %w", old, eerr))
+			if _, eerr := s.Redeploy(ctx, app, "", "runtime"); eerr != nil {
+				return errors.Join(err, fmt.Errorf("deploy to the %s runtime again: %w", old, eerr))
 			}
 		}
 		return UserError{fmt.Errorf("deploy on %s: %w (the app stays on %s)", name, err, old)}
