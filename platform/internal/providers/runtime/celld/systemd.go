@@ -28,7 +28,7 @@ type SystemdUnits struct {
 	Join  func(ctx context.Context, app string) error
 	Leave func(ctx context.Context, app string) error
 	// Template names the Quadlet template the app's unit links to
-	// (homeflare-workerd@.container for a workerd app). Nil or "" means
+	// (for another runtime). Nil or "" means
 	// homeflare-runtime@.container, celld's.
 	Template func(app string) string
 }

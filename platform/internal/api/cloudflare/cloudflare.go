@@ -253,8 +253,7 @@ func (h *handlers) account() map[string]any {
 }
 
 // Accounts are pools: a workerd pool runs many Workers together, and a
-// Worker outside one is a pool of one, named after it (its own celld fleet,
-// or its own workerd process). A pool's id (or name) as account_id scopes a
+// Worker outside one is a celld pool, its own fleet, named after it. A pool's id (or name) as account_id scopes a
 // request to the pool: Workers uploaded to a workerd pool run in it, and D1,
 // KV and R2 made there belong to it. A pool of one takes only its Worker,
 // and sees its storage and storage no Worker binds yet.

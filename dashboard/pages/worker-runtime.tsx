@@ -8,7 +8,6 @@ import {
   XCircleIcon,
 } from "@phosphor-icons/react";
 import { api, type App, type RuntimeInfo, type RuntimeNode } from "../api";
-import { storeLabel } from "../components/worker-diagram";
 import { useLoad } from "../lib";
 import { bytes } from "./r2";
 import { OutputPanel, ResourcesPanel } from "../components/process-views";
@@ -105,9 +104,6 @@ export function RuntimeTab({ app, onChange }: { app: App; onChange: () => void }
   const all = rt.nodes ?? [];
   const expired = all.filter((n) => !n.live && n.verdict === "skip");
   const nodes = showExpired ? all : all.filter((n) => !expired.includes(n));
-  if (rt.runtime === "workerd") {
-    return <WorkerdRuntime app={app} rt={rt} reload={reload} onChange={onChange} />;
-  }
   if (rt.runtime === "pool") {
     return (
       <>
@@ -255,85 +251,6 @@ export function RuntimeTab({ app, onChange }: { app: App; onChange: () => void }
           name={`homeflare-runtime-${app.name}`}
           title="celld output"
           description="What the runtime itself writes (startup, leases, errors). Your Worker's console output is on the Logs tab."
-        />
-      </div>
-    </>
-  );
-}
-
-// A workerd app: one process, its data in a volume on this machine.
-function WorkerdRuntime({ app, rt, reload, onChange }: { app: App; rt: RuntimeInfo; reload: () => void; onChange: () => void }) {
-  const stores = rt.state?.stores ?? [];
-  const total = stores.reduce((a, s) => a + s.bytes, 0);
-  return (
-    <>
-      <PowerSection app={app} onChange={() => { onChange(); reload(); }} />
-      <Card title="workerd" description="This Worker runs on workerd: one process on this machine.">
-        <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-2 px-4 py-3 text-sm md:grid-cols-[10rem_1fr]">
-          <dt className="text-kumo-subtle">workerd</dt>
-          <dd>{rt.state?.version ?? "—"}</dd>
-          <dt className="text-kumo-subtle">systemd unit</dt>
-          <dd className="font-mono">
-            {rt.unit} {rt.status && <span className="font-sans text-kumo-subtle">({rt.status.state})</span>}
-          </dd>
-          {rt.runtime_version && (
-            <>
-              <dt className="text-kumo-subtle">Deployment</dt>
-              <dd className="font-mono">{rt.runtime_version}</dd>
-            </>
-          )}
-          <dt className="text-kumo-subtle">Data volume</dt>
-          <dd>
-            <span className="font-mono">{rt.state?.volume ?? `homeflare-workerd-${app.name}`}</span>
-            {stores.length > 0 && <span className="text-kumo-subtle"> ({bytes(total)})</span>}
-          </dd>
-        </dl>
-      </Card>
-      <Card title="Storage" description="What workerd keeps in the data volume: Durable Objects, D1 databases and R2 objects.">
-        {rt.state_error && <Banner variant="error">{rt.state_error}</Banner>}
-        {stores.length === 0 ? (
-          <p className="px-4 py-3 text-sm text-kumo-subtle">{rt.state_error ? "" : "Nothing stored yet."}</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <Table>
-              <Table.Header>
-                <Table.Row>
-                  <Table.Head>Store</Table.Head>
-                  <Table.Head>Objects</Table.Head>
-                  <Table.Head>Size</Table.Head>
-                </Table.Row>
-              </Table.Header>
-              <Table.Body>
-                {stores.map((s) => (
-                  <Table.Row key={s.name}>
-                    <Table.Cell>{storeLabel(s)}</Table.Cell>
-                    <Table.Cell className="tabular-nums">{s.kind === "cache" ? "—" : s.objects.toLocaleString()}</Table.Cell>
-                    <Table.Cell className="tabular-nums">{bytes(s.bytes)}</Table.Cell>
-                  </Table.Row>
-                ))}
-              </Table.Body>
-            </Table>
-          </div>
-        )}
-        <div className="border-t border-kumo-line px-4 py-2 text-right">
-          <button type="button" onClick={reload} className="text-sm text-kumo-link hover:underline">
-            Check again
-          </button>
-        </div>
-      </Card>
-
-      <h2 className="mb-3 mt-8 text-base font-semibold">Resources</h2>
-      <ResourcesPanel
-        kind="container"
-        name={`homeflare-runtime-${app.name}`}
-        note={`The homeflare-runtime-${app.name} container, sampled every 10 seconds`}
-      />
-      <div className="mt-6">
-        <OutputPanel
-          kind="container"
-          name={`homeflare-runtime-${app.name}`}
-          title="workerd output"
-          description="What the runtime itself writes (startup and errors). Your Worker's console output is on the Logs tab."
         />
       </div>
     </>

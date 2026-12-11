@@ -218,7 +218,7 @@ func (s *Service) Delete(ctx context.Context, app string, withData bool) (Delete
 
 // Runtimes are the runtimes an app can run on. "pool" runs it in a workerd
 // pool: "pool" alone is the pool "default", "pool:<name>" another.
-var Runtimes = []string{"celld", "workerd", store.PoolRuntime}
+var Runtimes = []string{"celld", store.PoolRuntime}
 
 // DefaultPool is the pool "pool" names, made on first use.
 const DefaultPool = "default"
@@ -235,7 +235,7 @@ func parseRuntime(name string) (rt, pool string) {
 }
 
 // Place gives a Worker that doesn't exist yet its runtime ("celld",
-// "workerd", "pool" or "pool:<name>", creating the pool if it's new; ""
+// "pool" or "pool:<name>", creating the pool if it's new; ""
 // for NewAppRuntime), so its first deploy runs there. An existing Worker
 // stays where it is: move it with SetRuntime.
 func (s *Service) Place(app, runtime string) error {
@@ -250,7 +250,7 @@ func (s *Service) Place(app, runtime string) error {
 		name = "celld"
 	}
 	if !slices.Contains(Runtimes, name) {
-		return UserError{fmt.Errorf("unknown runtime %q: use celld, workerd, pool or pool:<name>", runtime)}
+		return UserError{fmt.Errorf("unknown runtime %q: use celld, pool or pool:<name>", runtime)}
 	}
 	if pool != "" {
 		if err := s.EnsurePoolRecord(pool); err != nil {
@@ -331,7 +331,7 @@ type PoolReconciler interface {
 func (s *Service) SetRuntime(ctx context.Context, app, name string) error {
 	name, poolName := parseRuntime(name)
 	if !slices.Contains(Runtimes, name) {
-		return UserError{fmt.Errorf("unknown runtime %q: use celld, workerd, pool or pool:<name>", name)}
+		return UserError{fmt.Errorf("unknown runtime %q: use celld, pool or pool:<name>", name)}
 	}
 	var old, oldPool string
 	var deployed, stopped bool

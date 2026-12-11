@@ -147,7 +147,7 @@ export function HomePage() {
               href={`/workers/${a.name}`}
               icon={<CodeIcon />}
               label={a.name}
-              sub={a.runtime_name === "pool" ? `pool ${a.pool ?? "default"}` : a.runtime_name === "workerd" ? "workerd" : "celld"}
+              sub={a.runtime_name === "pool" ? `pool ${a.pool ?? "default"}` : "celld"}
               right={<RuntimeBadge runtime={a.runtime} app={a} />}
             />
           ))}

@@ -370,8 +370,8 @@ type App struct {
 	// Archived Workers have no runtime unit and their domains are offline;
 	// their fleet data, deployments and settings stay for Unarchive.
 	Archived bool `json:"archived,omitempty"`
-	// Runtime runs the Worker: "" or "celld" (the default), "workerd", or
-	// "pool" (a workerd pool, Pool). Each keeps its own data, so switching
+	// Runtime runs the Worker: "" or "celld" (the default), or "pool" (a
+	// workerd pool, Pool). Each keeps its own data, so switching
 	// starts with empty storage.
 	Runtime string `json:"runtime,omitempty"`
 	// Pool is the pool the app runs in when Runtime is "pool".
@@ -858,8 +858,7 @@ func (s *State) FindStoreSecret(storeID, name string) *StoreSecret {
 	return nil
 }
 
-// FleetAccountID is the account id of a Worker outside any pool (its own
-// fleet on celld, or its own workerd process): stable, derived from its
+// FleetAccountID is the account id of a Worker's celld pool: stable, derived from its
 // name, so it needs no record.
 func FleetAccountID(app string) string {
 	sum := sha256.Sum256([]byte("homeflare-fleet:" + app))

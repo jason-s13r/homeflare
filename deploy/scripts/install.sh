@@ -241,8 +241,9 @@ install -m 644 "$DEPLOY_DIR/quadlet/homeflare.network" \
   "$DEPLOY_DIR/quadlet/homeflare-caddy.container" \
   "$DEPLOY_DIR/quadlet/homeflare-platform.container" \
   "$DEPLOY_DIR/quadlet/homeflare-runtime@.container" \
-  "$DEPLOY_DIR/quadlet/homeflare-workerd@.container" \
   "$QUADLET_DIR/"
+# The standalone workerd runtime is gone (workerd runs in pools).
+rm -f "$QUADLET_DIR/homeflare-workerd@.container"
 http_port="$(env_get HOMEFLARE_HTTP_PORT)"; http_port="${http_port:-8880}"
 https_port="$(env_get HOMEFLARE_HTTPS_PORT)"; https_port="${https_port:-8443}"
 # Ports below 1024 need rootless Podman to be allowed to bind them.
@@ -385,7 +386,7 @@ sed -i -e "s#^Image=localhost/homeflare-runtime:latest\$#Image=$RUNTIME_IMAGE#" 
   -e "s#^Image=localhost/homeflare-platform:latest\$#Image=$PLATFORM_IMAGE#" \
   -e "s#^Image=localhost/homeflare-caddy:latest\$#Image=$CADDY_IMAGE#" \
   -e "s#^Image=localhost/homeflare-media:latest\$#Image=$MEDIA_IMAGE#" \
-  "$QUADLET_DIR/homeflare-runtime@.container" "$QUADLET_DIR/homeflare-workerd@.container" \
+  "$QUADLET_DIR/homeflare-runtime@.container" \
   "$QUADLET_DIR/homeflare-platform.container" "$QUADLET_DIR/homeflare-caddy.container"
 [ -f "$QUADLET_DIR/homeflare-media.container" ] &&
   sed -i "s#^Image=localhost/homeflare-media:latest\$#Image=$MEDIA_IMAGE#" "$QUADLET_DIR/homeflare-media.container"

@@ -417,7 +417,7 @@ export type App = {
   stopped: boolean;
   archived: boolean;
   /** What runs it: celld (the default), workerd, or a workerd pool. */
-  runtime_name?: "celld" | "workerd" | "pool";
+  runtime_name?: "celld" | "pool";
   /** The workerd pool it runs in (runtime_name pool). */
   pool?: string;
 };
@@ -894,7 +894,7 @@ export type Pool = {
   instances: number;
   /** How many instances are running (workerd pools). */
   running?: number;
-  /** A pool of one: the Worker it's named after, on its own celld fleet or workerd process. */
+  /** A celld pool: the Worker it's named after, in its own celld fleet. */
   worker?: string;
   created_on: string;
   apps: string[];
@@ -986,7 +986,7 @@ export type RuntimeStore = {
 };
 export type RuntimeInfo = {
   /** celld (a fleet, data in its bucket), workerd (one process, data in a volume) or pool. */
-  runtime?: "celld" | "workerd" | "pool";
+  runtime?: "celld" | "pool";
   /** The pool, for runtime pool. */
   pool?: string;
   bucket?: string;

@@ -41,7 +41,6 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/celld"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/pool"
-	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/workerd"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/s3"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/systemdbus"
 	"github.com/jason-s13r/homeflare/platform/internal/registry"
@@ -106,7 +105,7 @@ func run(log *slog.Logger) error {
 		}
 	}
 
-	// runtimeOf names the app's runtime ("celld" or "workerd").
+	// runtimeOf names the app's runtime ("celld" or "pool").
 	runtimeOf := func(app string) string {
 		name := "celld"
 		st.View(func(s store.State) {
@@ -119,15 +118,7 @@ func run(log *slog.Logger) error {
 	var units celld.Units
 	if dir := os.Getenv("HOMEFLARE_QUADLET_DIR"); dir != "" {
 		su := celld.SystemdUnits{QuadletDir: dir, DropIn: func(app string) string {
-			if runtimeOf(app) == "workerd" {
-				return workerdDropIn(cfg, tel, app)
-			}
 			return runtimeDropIn(cfg, tel, relay, app)
-		}, Template: func(app string) string {
-			if runtimeOf(app) == "workerd" {
-				return workerd.Template
-			}
-			return ""
 		}}
 		if pm != nil {
 			su.Join = func(ctx context.Context, app string) error {
@@ -172,16 +163,6 @@ func run(log *slog.Logger) error {
 		rt.Buckets = s3.FromEnv()
 		log.Info("each app has its own fleet bucket", "pattern", cfg.Bucket)
 	}
-	// workerd serves an app's project from the platform's data volume
-	// (<data>/workerd/<app>/current) and keeps its storage in a volume of
-	// its own, homeflare-workerd-<app>.
-	wd := &workerd.Runtime{Units: units, Root: filepath.Join(cfg.DataDir, "workerd")}
-	if pm != nil {
-		wd.Exec = pm.Exec
-		wd.RemoveState = func(ctx context.Context, app string) error {
-			return pm.RemoveVolume(ctx, "homeflare-workerd-"+app)
-		}
-	}
 	// workerd pools: Workers grouped into clusters, each with its own
 	// bucket, network and instances (homeflare-pool-<pool>-<n>).
 	pools := newPools(cfg, st, tel, pm, relay)
@@ -190,7 +171,7 @@ func run(log *slog.Logger) error {
 	}
 	router := &runtime.Router{
 		DefaultName: "celld", Default: rt,
-		Others: map[string]runtime.Runtime{"workerd": wd, store.PoolRuntime: pools},
+		Others: map[string]runtime.Runtime{store.PoolRuntime: pools},
 		Of:     runtimeOf,
 	}
 	deps := &api.Deps{
@@ -352,9 +333,6 @@ func run(log *slog.Logger) error {
 	// celld's OpenTelemetry export; each app's runtime has its own token.
 	mux.HandleFunc("POST /otlp/v1/logs", tel.HandleOTLP)
 	mux.HandleFunc("POST /otlp/v1/traces", tel.HandleOTLP)
-	// workerd's: the app is in the path (workerdDropIn).
-	mux.HandleFunc("POST /otlp/app/{app}/v1/logs", tel.HandleOTLP)
-	mux.HandleFunc("POST /otlp/app/{app}/v1/traces", tel.HandleOTLP)
 	// Workers in workerd pools report through their pool's tail Worker.
 	mux.HandleFunc("POST /otlp/tail/{app}", tel.HandleTail)
 	// Their Secrets Store bindings read a secret's value now (with the
@@ -743,22 +721,6 @@ func newPools(cfg config.Config, st *store.Store, tel *telemetry.Service, pm *po
 		pr.Units = units
 	}
 	return pr
-}
-
-// workerdDropIn is a workerd app's drop-in: its project, mounted from the
-// platform's data volume (writable: workerd bundles main into its
-// .wrangler/tmp), and where to send its telemetry.
-func workerdDropIn(cfg config.Config, tel *telemetry.Service, app string) string {
-	vol := getenv("HOMEFLARE_DATA_VOLUME", "homeflare-platform")
-	out := "[Container]\n" +
-		"Mount=type=volume,source=" + vol + ",destination=/app,subpath=workerd/" + app + "/current\n"
-	if cfg.TelemetryURL == "off" {
-		return out
-	}
-	return out +
-		"Environment=OTEL_EXPORTER_OTLP_ENDPOINT=" + strings.TrimSuffix(cfg.TelemetryURL, "/") + "/app/" + app + "\n" +
-		"Environment=OTEL_SERVICE_NAME=" + app + "\n" +
-		"Environment=\"OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer " + tel.Token(app) + "\"\n"
 }
 
 // appForHost finds the app a request's Host belongs to: <app>.<domain>, or a

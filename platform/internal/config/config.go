@@ -42,7 +42,7 @@ type Config struct {
 	AccessLogListen string        // where Caddy streams its access log (in the pod)
 	TelemetryURL    string        // OTLP base URL runtimes send to; "off" disables it
 	// NewAppRuntime is where Workers uploaded under Homeflare's own account
-	// start: "pool" (the pool "default"), "pool:<name>", "celld" or "workerd".
+	// start: "pool" (the pool "default"), "pool:<name>" or "celld".
 	NewAppRuntime string
 
 	// Email: send_email bindings relayed to Cloudflare Email Sending.

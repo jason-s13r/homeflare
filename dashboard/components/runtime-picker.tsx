@@ -3,7 +3,7 @@ import { api } from "../api";
 import { useLoad } from "../lib";
 
 // Where a Worker runs: "" (Homeflare's default for new Workers), "celld",
-// "workerd", "pool:<name>" for an existing pool, or a new pool by name,
+// "pool:<name>" for an existing pool, or a new pool by name,
 // which the platform creates.
 
 export const NEW_POOL = "pool:+new";
@@ -40,7 +40,6 @@ export function RuntimePicker({
   for (const p of pools.data ?? []) if (!p.worker) items[`pool:${p.name}`] = `workerd pool ${p.name}`;
   items[NEW_POOL] = "New workerd pool…";
   items.celld = "celld pool of its own";
-  items.workerd = "workerd process of its own";
   if (exclude) delete items[exclude];
   const exists = (n: string) => pools.data?.some((p) => p.name === n);
   // exists covers pools of one too: their names are taken.
