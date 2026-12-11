@@ -86,6 +86,9 @@ type Base struct {
 	Usage, UsageToken string
 	// Door is the key the admin Worker sends to the apps' doors (App.Door).
 	Door string
+	// EmailRelay is Homeflare's email relay (http://host:port), for
+	// send_email bindings; empty: none.
+	EmailRelay string
 	// Consumers are the pool's queues' consumers, by queue.
 	Consumers map[string]PoolConsumer
 	// Crons are each app's cron expressions. workerd arms the cron Workers
@@ -172,6 +175,9 @@ func BaseConfig(b Base) string {
 	}
 	if b.Telemetry != "" {
 		w("    (name = \"platform\", external = (address = %s, http = ())),\n", str(hostPort(b.Telemetry)))
+	}
+	if b.EmailRelay != "" {
+		w("    (name = \"email-relay\", external = (address = %s, http = ())),\n", str(hostPort(b.EmailRelay)))
 	}
 	w("    (name = \"admin\", worker = (\n")
 	w("      modules = [(name = \"admin.js\", esModule = embed \"admin.js\")],\n")
@@ -278,6 +284,8 @@ func BaseConfig(b Base) string {
 	w("    (name = \"admin\", address = \"*:%d\", http = (), service = \"admin\"),\n", AdminPort)
 	w("  ],\n")
 	w("  cluster = (bucket = %s, address = \"0.0.0.0:%d\"),\n", str(b.Bucket), ClusterPort)
+	// Bindings that wrap these modules: Email Sending.
+	w("  extensions = [(modules = [(name = %s, internal = true, esModule = %s)])],\n", str(sendEmailModule), str(sendEmailJS))
 	s.WriteString(");\n")
 	return s.String()
 }
@@ -336,6 +344,11 @@ type App struct {
 	Workflows []Workflow
 	// Loaders are Worker Loader bindings.
 	Loaders []string
+	// Emails are send_email bindings (Config: the binding's address
+	// settings), through EmailURL with EmailToken, the app's place on
+	// Homeflare's email relay.
+	Emails               []EmailBinding
+	EmailURL, EmailToken string
 	// Door, when set, puts doorJS in front of the app's main module: the
 	// admin Worker's way to import and export the app's Durable Objects.
 	Door string
@@ -355,6 +368,12 @@ type Workflow struct {
 
 // own is whether the Workflow is the app's (its engine runs it).
 func (w Workflow) own(app string) bool { return w.Script == "" || w.Script == app }
+
+// EmailBinding is a send_email binding and its address settings.
+type EmailBinding struct {
+	Name   string
+	Config map[string]any
+}
 
 // QueueConsumer is a queue the app's queue() handler consumes, with the
 // queues Worker's settings (maxBatchSize and so on).
@@ -458,6 +477,17 @@ func AppConfig(a App) (string, error) {
 		}
 		add(`(name = %s, wrapped = (moduleName = "cloudflare-internal:workflows-api", innerBindings = [(name = "fetcher", service = (name = %s, entrypoint = "WorkflowBinding", props = (json = %s)))]))`,
 			str(wf.Binding), str(script+"-workflows"), str(jsonText(map[string]string{"workflow": wf.Name})))
+	}
+	if len(a.Emails) > 0 && a.EmailURL == "" {
+		return "", fmt.Errorf("send_email needs Homeflare's email relay (HOMEFLARE_EMAIL=cloudflare)")
+	}
+	for _, e := range a.Emails {
+		cfg := e.Config
+		if cfg == nil {
+			cfg = map[string]any{}
+		}
+		add(`(name = %s, wrapped = (moduleName = %s, innerBindings = [(name = "binding", text = %s), (name = "config", json = %s), (name = "relay", service = "email-relay"), (name = "url", text = %s), (name = "token", text = %s)]))`,
+			str(e.Name), str(sendEmailModule), str(e.Name), str(jsonText(cfg)), str(a.EmailURL), str(a.EmailToken))
 	}
 	for _, l := range a.Loaders {
 		add("(name = %s, workerLoader = ())", str(l))

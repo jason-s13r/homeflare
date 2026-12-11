@@ -328,3 +328,23 @@ func TestLoaders(t *testing.T) {
 		t.Errorf("no loader in\n%s", text)
 	}
 }
+
+func TestSendEmail(t *testing.T) {
+	a, err := appFromConfig("x", map[string]any{"send_email": []any{map[string]any{"name": "MAIL", "allowed_sender_addresses": []any{"a@b.c"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Modules = []Module{{Name: "index.js", File: "index.js"}}
+	if _, err := AppConfig(a); err == nil {
+		t.Error("send_email without a relay")
+	}
+	a.EmailURL, a.EmailToken = "http://homeflare:8787/email/x", "tok"
+	text, err := AppConfig(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, `(name = "MAIL", wrapped = (moduleName = "homeflare-internal:send-email"`) ||
+		!strings.Contains(text, `(name = "config", json = "{\"allowed_sender_addresses\":[\"a@b.c\"]}")`) {
+		t.Errorf("binding:\n%s", text)
+	}
+}

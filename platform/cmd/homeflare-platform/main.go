@@ -181,7 +181,7 @@ func run(log *slog.Logger) error {
 	}
 	// workerd pools: Workers grouped into clusters, each with its own
 	// bucket, network and instances (homeflare-pool-<pool>-<n>).
-	pools := newPools(cfg, st, tel, pm)
+	pools := newPools(cfg, st, tel, pm, relay)
 	router := &runtime.Router{
 		DefaultName: "celld", Default: rt,
 		Others: map[string]runtime.Runtime{"workerd": wd, store.PoolRuntime: pools},
@@ -615,7 +615,7 @@ func runtimeDropIn(cfg config.Config, tel *telemetry.Service, relay *email.Relay
 }
 
 // newPools is the workerd pool runtime.
-func newPools(cfg config.Config, st *store.Store, tel *telemetry.Service, pm *podman.Client) *pool.Runtime {
+func newPools(cfg config.Config, st *store.Store, tel *telemetry.Service, pm *podman.Client, relay *email.Relay) *pool.Runtime {
 	pr := &pool.Runtime{
 		Root:    filepath.Join(cfg.DataDir, "pools"),
 		Volume:  getenv("HOMEFLARE_DATA_VOLUME", "homeflare-platform"),
@@ -676,6 +676,9 @@ func newPools(cfg config.Config, st *store.Store, tel *telemetry.Service, pm *po
 		pr.Telemetry = strings.TrimSuffix(cfg.TelemetryURL, "/") + "/tail"
 		pr.Usage = strings.TrimSuffix(cfg.TelemetryURL, "/") + "/usage"
 		pr.Token = tel.Token
+	}
+	if relay != nil {
+		pr.Email = relay.Env
 	}
 	if dir := os.Getenv("HOMEFLARE_QUADLET_DIR"); dir != "" {
 		units := pool.SystemdUnits{QuadletDir: dir}

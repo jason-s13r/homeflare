@@ -69,10 +69,13 @@ type Runtime struct {
 	// with Token(UsageSubject(pool)).
 	Usage     string
 	Telemetry string
-	Token     func(app string) string
-	Hosts     func() []string
-	HTTP      *http.Client
-	Now       func() time.Time
+	// Email is each app's place on Homeflare's email relay
+	// (CELLD_EMAIL_URL, CELLD_EMAIL_TOKEN); nil: no relay.
+	Email func(app string) map[string]string
+	Token func(app string) string
+	Hosts func() []string
+	HTTP  *http.Client
+	Now   func() time.Time
 
 	mu    sync.Mutex
 	dirty map[string]bool // pools whose instances must restart
@@ -208,7 +211,6 @@ func (r *Runtime) pool(app string) (Info, error) {
 // unsupported are config keys a pool can't run yet, and why.
 var unsupported = map[string]string{
 	"containers":            "Containers",
-	"send_email":            "Email Sending",
 	"media":                 "Media Transformations",
 	"secrets_store_secrets": "Secrets Store",
 }
@@ -232,8 +234,9 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		Name: req.App, Secrets: req.Secrets, Crons: req.Crons,
 		VersionID: req.VersionID, VersionTag: req.VersionTag, VersionTime: req.VersionTime,
 		Vars: req.Vars, QueueConsumers: req.QueueConsumers, JSONVars: true,
-		// The pool runs workerd's own rate limit Worker.
-		Features: map[string]bool{"ratelimits": true},
+		// The pool runs workerd's own rate limit Worker, and its own
+		// send_email binding to the relay.
+		Features: map[string]bool{"ratelimits": true, "send-email": true}, Email: r.Email != nil,
 	})
 	if err != nil {
 		return runtime.DeployResult{}, err
@@ -310,6 +313,10 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		return runtime.DeployResult{}, err
 	}
 	app.Door = k.Door
+	if r.Email != nil {
+		env := r.Email(req.App)
+		app.EmailURL, app.EmailToken = env["CELLD_EMAIL_URL"], env["CELLD_EMAIL_TOKEN"]
+	}
 	if a, ok := conv.Config["assets"].(map[string]any); ok {
 		src, _ := a["directory"].(string)
 		if src != "" {
@@ -530,6 +537,16 @@ func appFromConfig(name string, c map[string]any) (App, error) {
 				a.Consumers = append(a.Consumers, qc)
 			}
 		}
+	}
+	for _, x := range list(c["send_email"]) {
+		m, _ := x.(map[string]any)
+		e := EmailBinding{Name: str0(m["name"]), Config: map[string]any{}}
+		for _, k := range []string{"destination_address", "allowed_destination_addresses", "allowed_sender_addresses"} {
+			if v, ok := m[k]; ok && v != nil {
+				e.Config[k] = v
+			}
+		}
+		a.Emails = append(a.Emails, e)
 	}
 	for _, x := range list(c["worker_loaders"]) {
 		m, _ := x.(map[string]any)
@@ -753,6 +770,9 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 	}
 	if r.Hosts != nil {
 		base.Hosts = r.Hosts()
+	}
+	if r.Email != nil {
+		base.EmailRelay = r.Email("")["CELLD_EMAIL_URL"]
 	}
 	files := map[string]string{
 		"base.capnp": BaseConfig(base),
