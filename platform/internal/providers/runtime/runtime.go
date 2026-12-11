@@ -82,6 +82,8 @@ type R2Object struct {
 type R2Put struct {
 	ContentType, ContentLanguage, ContentDisposition, ContentEncoding, CacheControl string
 	Custom                                                                          map[string]string
+	// Size is the body's length in bytes, when known (0: unknown).
+	Size int64
 }
 
 // Cell is one Durable Object instance.

@@ -236,7 +236,7 @@ func (h *handlers) putObject(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	opts := runtime.R2Put{
 		ContentType: r.Header.Get("Content-Type"), ContentLanguage: r.Header.Get("Content-Language"),
 		ContentDisposition: r.Header.Get("Content-Disposition"), ContentEncoding: r.Header.Get("Content-Encoding"),
-		CacheControl: r.Header.Get("Cache-Control"),
+		CacheControl: r.Header.Get("Cache-Control"), Size: max(r.ContentLength, 0),
 	}
 	// Custom metadata as S3 sends it (x-amz-meta-<name>), which Homeflare's
 	// tools use to copy objects whole.

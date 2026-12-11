@@ -29,8 +29,9 @@ var (
 // the admin Worker doesn't bind yet (made since the pool last started)
 // brings the pool up to date, once.
 func (s Stores) call(ctx context.Context, pool, method, path string, body io.Reader, hdr http.Header, out io.Writer) error {
+	stream, streaming := body.(streamed)
 	var buf []byte
-	if body != nil {
+	if body != nil && !streaming {
 		b, err := io.ReadAll(body)
 		if err != nil {
 			return err
@@ -38,16 +39,27 @@ func (s Stores) call(ctx context.Context, pool, method, path string, body io.Rea
 		buf = b
 	}
 	for attempt := 0; ; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, method, adminURL(pool)+path, bytes.NewReader(buf))
+		var rd io.Reader = bytes.NewReader(buf)
+		if streaming {
+			if attempt > 0 {
+				// A streamed body is read once: R2Put made sure the pool answers.
+				return fmt.Errorf("the pool's admin Worker refused the upload; try again")
+			}
+			rd = stream.Reader
+		}
+		req, err := http.NewRequestWithContext(ctx, method, adminURL(pool)+path, rd)
 		if err != nil {
 			return err
+		}
+		if streaming && stream.size > 0 {
+			req.ContentLength = stream.size
 		}
 		for k, v := range hdr {
 			req.Header[k] = v
 		}
 		res, err := s.R.client().Do(req)
 		if err != nil {
-			if attempt == 0 {
+			if attempt == 0 && !streaming {
 				if eerr := s.R.EnsurePool(ctx, pool); eerr == nil {
 					continue
 				}
@@ -185,7 +197,18 @@ func (s Stores) R2Put(ctx context.Context, pool, bucket, key string, body io.Rea
 		b, _ := json.Marshal(opts.Custom)
 		h.Set("X-Custom-Metadata", string(b))
 	}
-	return s.call(ctx, pool, http.MethodPut, storePath("r2", bucket, "put", key, nil), body, h, nil)
+	// The body streams through, read once: first a small request, which
+	// starts the pool or adds the bucket to it as any other does.
+	if _, _, err := s.R2List(ctx, pool, bucket, "", "", 1); err != nil {
+		return err
+	}
+	return s.call(ctx, pool, http.MethodPut, storePath("r2", bucket, "put", key, nil), streamed{body, opts.Size}, h, nil)
+}
+
+// streamed is a request body sent as it's read, with its size when known.
+type streamed struct {
+	io.Reader
+	size int64
 }
 
 func (s Stores) R2Delete(ctx context.Context, pool, bucket string, keys ...string) error {
