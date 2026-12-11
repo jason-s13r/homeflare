@@ -4,15 +4,18 @@ import { CaretDownIcon, CaretRightIcon, CubeIcon } from "@phosphor-icons/react";
 import { api, type DONamespace } from "../api";
 import { useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
+import { PoolTag } from "../components/pool-tag";
 import { useAccountId, WorkerLink } from "./d1";
 
 export function DurableObjectsPage() {
   const acct = useAccountId();
   const { data, error, loading } = useLoad(async () => (acct ? api.doNamespaces(acct) : undefined), [acct]);
   const [open, setOpen] = useState<string>();
+  const apps = useLoad(api.apps);
+  const poolOf = (script: string) => apps.data?.find((a) => a.name === script && a.runtime_name === "pool")?.pool;
   return (
     <>
-      <PageHeader title="Durable Objects" description="Each Worker's Durable Object classes and the instances stored in its fleet." />
+      <PageHeader title="Durable Objects" description="Each Worker's Durable Object classes and their stored instances: in the Worker's fleet bucket on celld, in the pool's bucket in a pool." />
       {error && <Banner variant="error">{error.message}</Banner>}
       {(loading || !acct) && !data && <Loader />}
       {data && data.length === 0 && (
@@ -44,6 +47,7 @@ export function DurableObjectsPage() {
                     </Table.Cell>
                     <Table.Cell>
                       <WorkerLink name={ns.script} />
+                      <PoolTag pool={poolOf(ns.script)} />
                     </Table.Cell>
                     <Table.Cell className="font-mono text-xs text-kumo-subtle">{ns.id}</Table.Cell>
                   </Table.Row>

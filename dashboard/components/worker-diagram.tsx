@@ -41,6 +41,8 @@ export const bindingKinds: Record<string, { label: string; icon: React.ElementTy
   send_email: { label: "Email sending", icon: EnvelopeSimpleIcon, href: () => "/bindings?type=send_email" },
   assets: { label: "Static assets", icon: PackageIcon, href: () => "/bindings?type=assets" },
   version_metadata: { label: "Version metadata", icon: TagIcon, href: () => "/bindings?type=version_metadata" },
+  secrets_store_secret: { label: "Secrets Store secret", icon: LockKeyIcon, href: () => "/bindings?type=secrets_store_secret" },
+  worker_loader: { label: "Worker Loader", icon: CodeIcon, href: () => "/bindings?type=worker_loader" },
 };
 
 // Where the connector lines meet a node: the middle of its header row.

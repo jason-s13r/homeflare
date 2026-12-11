@@ -255,6 +255,9 @@ func Build(groups map[string][]string, days map[string]map[string]Counts, now ti
 	for _, pool := range pools {
 		apps := append([]string(nil), groups[pool]...)
 		sort.Strings(apps)
+		if apps == nil {
+			apps = []string{} // an empty pool
+		}
 		g := Group{Pool: pool, Apps: apps, Metrics: map[string]Metric{}}
 		for _, m := range Metrics {
 			var met Metric

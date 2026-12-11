@@ -56,7 +56,7 @@ function Group({ report, group }: { report: UsageReport; group: UsageReport["gro
       <LayerCard.Secondary>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-semibold">{group.pool === "homeflare" ? "Workers outside pools" : `Pool ${group.pool}`}</span>
-          <span className="text-sm text-kumo-subtle">{group.apps.join(", ") || "No Workers"}</span>
+          <span className="text-sm text-kumo-subtle">{(group.apps ?? []).join(", ") || "No Workers"}</span>
         </div>
       </LayerCard.Secondary>
       <LayerCard.Primary>

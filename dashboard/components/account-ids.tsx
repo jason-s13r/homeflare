@@ -41,7 +41,7 @@ export function AccountIdTable({ pools }: { pools?: Pool[] }) {
             <Table.Cell>
               <span className="flex items-center gap-2">
                 <span className="font-medium">{a.name}</span>
-                <Badge variant={i === 0 ? "primary" : "secondary"}>{i === 0 ? "Homeflare" : "pool"}</Badge>
+                <Badge variant={i === 0 ? "primary" : "secondary"}>{i === 0 ? "own account" : "pool"}</Badge>
               </span>
             </Table.Cell>
             <Table.Cell>

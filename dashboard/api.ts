@@ -826,7 +826,16 @@ export type LogStats = {
 
 export type KVNamespace = { id: string; title: string; homeflare_worker?: string; homeflare_pool?: string };
 export type KVKey = { name: string; expiration?: number; metadata?: unknown };
-export type Workflow = { id: string; name: string; script_name: string; class_name: string; created_on: string; modified_on: string };
+export type Workflow = {
+  id: string;
+  name: string;
+  script_name: string;
+  class_name: string;
+  created_on: string;
+  modified_on: string;
+  /** Crons that each start an instance (pool Workers only). */
+  schedules?: { cron: string }[];
+};
 
 export type IssueKind = "exception" | "status" | "scan";
 export type IssueStatus = "active" | "resolved" | "ignored";
@@ -876,6 +885,8 @@ export type Pool = {
   name: string;
   runtime: string;
   instances: number;
+  /** How many instances are running. */
+  running?: number;
   created_on: string;
   apps: string[];
   d1: string[];

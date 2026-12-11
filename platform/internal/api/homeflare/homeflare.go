@@ -304,6 +304,16 @@ func bindingViews(st store.State, a store.App) []bindingView {
 			v.Target = str("workflow_name")
 		case "media":
 			v.Target = "homeflare-media"
+		case "secrets_store_secret":
+			v.Target = str("secret_name")
+			v.ID = str("store_id")
+			for _, ss := range st.SecretStores {
+				if ss.ID == v.ID {
+					v.Target = ss.Name + " / " + v.Target
+				}
+			}
+		case "worker_loader":
+			v.Target = "dynamic Workers"
 		case "service":
 			v.Target = str("service")
 		case "ratelimit":

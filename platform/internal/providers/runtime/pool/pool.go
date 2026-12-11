@@ -1044,6 +1044,21 @@ func (r *Runtime) Status(ctx context.Context, app string) (runtime.AppStatus, er
 	return st, nil
 }
 
+// PoolState is how many of the pool's instances are running, of how many.
+func (r *Runtime) PoolState(ctx context.Context, pool string) (active, total int) {
+	info, ok := r.Lookup(pool)
+	if !ok || r.Units == nil {
+		return 0, 0
+	}
+	total = info.Pool.InstanceCount()
+	for n := 1; n <= total; n++ {
+		if s, _ := r.Units.State(ctx, unitName(pool, n)); s == "active" {
+			active++
+		}
+	}
+	return active, total
+}
+
 // DeletePool removes an empty pool's instances, networks, files, bucket
 // (and every object left in it: Durable Objects of Workers deleted
 // without their data) and bucket key. The caller checks it's empty.

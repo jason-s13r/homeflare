@@ -1,6 +1,7 @@
 package homeflare
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -44,6 +45,8 @@ type poolView struct {
 	D1        []string  `json:"d1"`
 	KV        []string  `json:"kv"`
 	R2        []string  `json:"r2"`
+	// Running is how many of its instances run (when the runtime says).
+	Running *int `json:"running,omitempty"`
 }
 
 func (h *handlers) listPools(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
@@ -75,6 +78,14 @@ func (h *handlers) listPools(w http.ResponseWriter, r *http.Request, _ auth.Prin
 			out = append(out, v)
 		}
 	})
+	if ps, ok := h.d.Deploy.Pools.(interface {
+		PoolState(ctx context.Context, pool string) (active, total int)
+	}); ok {
+		for i := range out {
+			active, _ := ps.PoolState(r.Context(), out[i].Name)
+			out[i].Running = &active
+		}
+	}
 	api.OK(w, http.StatusOK, out)
 }
 

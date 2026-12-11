@@ -37,7 +37,13 @@ export function PowerSection({ app, onChange }: { app: App; onChange: () => void
   return (
     <Section
       title="Process"
-      description={app.stopped ? "Stopped: stays stopped across restarts and deploys." : `The Worker's ${app.runtime_name ?? "celld"} runtime on this node.`}
+      description={
+        app.stopped
+          ? "Stopped: stays stopped across restarts and deploys."
+          : app.runtime_name === "pool"
+            ? `Runs in the pool ${app.pool}. Restart restarts the whole pool, one instance at a time, so its other Workers restart too; Stop takes only this Worker out.`
+            : `The Worker's ${app.runtime_name ?? "celld"} runtime on this node.`
+      }
       actions={
         <div className="flex flex-wrap gap-2">
           {app.stopped ? (
@@ -116,7 +122,7 @@ export function SettingsTab({ app, onChange }: { app: App; onChange: () => void 
 }
 
 const runtimes = {
-  celld: "celld: Homeflare's default. Its data lives in the app's fleet bucket.",
+  celld: "celld: a fleet of its own. Its data lives in the app's fleet bucket.",
   workerd: "workerd: Cloudflare's open-source runtime. Its data lives in a volume on this machine. No containers, Email Sending, service bindings, or Dashboard data browsers yet.",
   pool: "A workerd pool: Workers of the pool run together in a workerd cluster and share its D1, KV and R2. Moving in doesn't copy data: deploy/scripts/migrate-celld.sh copies a celld app's. Service bindings, queue consumers and Workflow bindings reach only Workers in the same pool.",
 } as const;
@@ -201,7 +207,12 @@ function DeleteWorker({ app }: { app: App }) {
       const res = await api.deleteApp(app.name, withData);
       toasts.add({
         title: `Deleted ${app.name}`,
-        description: withData ? `${res.objects} stored objects removed.` : "Its data is still in the fleet bucket.",
+        description:
+          app.runtime_name === "pool"
+            ? `Its Durable Objects stay in the pool ${app.pool}.`
+            : withData
+              ? `${res.objects} stored objects removed.`
+              : "Its data is still in the fleet bucket.",
         variant: "success",
       });
       for (const w of res.warnings) toasts.add({ title: "Not everything was removed", description: w, variant: "warning" });
@@ -224,13 +235,22 @@ function DeleteWorker({ app }: { app: App }) {
         <Dialog.Title className="text-lg font-semibold">Delete {app.name}?</Dialog.Title>
         <div className="mt-3 space-y-4 text-sm">
           <p>This can't be undone. Its runtime, domains, deployments, builds, logs, variables and secrets go.</p>
-          <Checkbox
-            label="Also delete its data: Durable Objects, D1 databases, KV namespaces and R2 objects in its fleet"
-            checked={withData}
-            onCheckedChange={(v) => setWithData(Boolean(v))}
-          />
-          {!withData && (
-            <Banner variant="default">The data stays in the fleet bucket. A new Worker with the same name picks it up again.</Banner>
+          {app.runtime_name === "pool" ? (
+            <Banner variant="default">
+              Its Durable Objects stay in the pool {app.pool}'s bucket, where a new Worker of the same name in the pool picks them up again, and the
+              pool's D1, KV and R2 stay with the pool. Deleting the pool once it's empty deletes them.
+            </Banner>
+          ) : (
+            <>
+              <Checkbox
+                label="Also delete its data: Durable Objects, D1 databases, KV namespaces and R2 objects in its fleet"
+                checked={withData}
+                onCheckedChange={(v) => setWithData(Boolean(v))}
+              />
+              {!withData && (
+                <Banner variant="default">The data stays in the fleet bucket. A new Worker with the same name picks it up again.</Banner>
+              )}
+            </>
           )}
           <Input label={`Type ${app.name} to confirm`} className="w-full font-mono" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
         </div>

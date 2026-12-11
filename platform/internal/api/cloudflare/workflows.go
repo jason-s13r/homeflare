@@ -42,6 +42,10 @@ func registerWorkflows(mux *http.ServeMux, d *api.Deps, h *handlers) {
 }
 
 func workflowView(w store.Workflow) map[string]any {
+	schedules := []map[string]any{}
+	for _, c := range w.Schedules {
+		schedules = append(schedules, map[string]any{"cron": c})
+	}
 	return map[string]any{
 		"id": w.ID, "name": w.Name, "script_name": w.App, "class_name": w.ClassName,
 		"created_on":  w.CreatedOn.UTC().Format(time.RFC3339),
@@ -49,6 +53,7 @@ func workflowView(w store.Workflow) map[string]any {
 		"version_id":  w.VersionID,
 		// celld has no API for instance counts.
 		"instances": map[string]any{},
+		"schedules": schedules,
 	}
 }
 

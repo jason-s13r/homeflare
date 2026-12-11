@@ -125,6 +125,16 @@ function PoolCard({ pool, onChange }: { pool: Pool; onChange: () => void }) {
             <span>
               {pool.instances} instance{pool.instances === 1 ? "" : "s"} of {pool.runtime}
             </span>
+            {pool.running !== undefined &&
+              (pool.running === pool.instances ? (
+                <Badge variant="green">Running</Badge>
+              ) : pool.running > 0 ? (
+                <Badge variant="orange">
+                  {pool.running}/{pool.instances} running
+                </Badge>
+              ) : (
+                <Badge variant="secondary">Stopped</Badge>
+              ))}
             <span className="flex items-center gap-1" title="The account id for Wrangler and the API">
               Account ID <ClipboardText text={pool.id} size="sm" className="font-mono" />
             </span>

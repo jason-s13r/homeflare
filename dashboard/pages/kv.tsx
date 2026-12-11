@@ -221,11 +221,13 @@ function Value({ url, metadata }: { url: string; metadata?: unknown }) {
 export function WorkflowsPage() {
   const acct = useAccountId();
   const { data, error, loading } = useLoad(async () => (acct ? api.workflows(acct) : undefined), [acct]);
+  const apps = useLoad(api.apps);
+  const poolOf = (script: string) => apps.data?.find((a) => a.name === script && a.runtime_name === "pool")?.pool;
   return (
     <>
       <PageHeader
         title="Workflows"
-        description="Registered by wrangler deploy. Each Workflow's instances are cells in its Worker's fleet; celld drives them through the binding and doesn't list them, so their runs show in the Worker's logs."
+        description="Registered by wrangler deploy. On celld a Workflow's instances are cells in its Worker's fleet; in a pool they run in the Worker's own Workflow engine, and only there can a Workflow run on a schedule. Their runs show in the Worker's logs."
       />
       {error && <Banner variant="error">{error.message}</Banner>}
       {(loading || !acct) && !data && <Loader />}
@@ -244,6 +246,7 @@ export function WorkflowsPage() {
                 <Table.Head>Name</Table.Head>
                 <Table.Head>Worker</Table.Head>
                 <Table.Head>Class</Table.Head>
+                <Table.Head>Schedule</Table.Head>
                 <Table.Head>Runs</Table.Head>
               </Table.Row>
             </Table.Header>
@@ -253,11 +256,19 @@ export function WorkflowsPage() {
                   <Table.Cell className="font-medium">{w.name}</Table.Cell>
                   <Table.Cell>
                     <WorkerLink name={w.script_name} />
+                    <PoolTag pool={poolOf(w.script_name)} />
                   </Table.Cell>
                   <Table.Cell className="font-mono text-xs">{w.class_name}</Table.Cell>
+                  <Table.Cell className="font-mono text-xs">
+                    {w.schedules?.length ? w.schedules.map((s) => s.cron).join(", ") : <span className="font-sans text-kumo-subtle">—</span>}
+                  </Table.Cell>
                   <Table.Cell>
                     <Link
-                      href={`/workers/${encodeURIComponent(w.script_name)}/logs?where=${encodeURIComponent(`cell=__Workflow.${w.script_name}`)}`}
+                      href={
+                        poolOf(w.script_name)
+                          ? `/workers/${encodeURIComponent(w.script_name)}/logs`
+                          : `/workers/${encodeURIComponent(w.script_name)}/logs?where=${encodeURIComponent(`cell=__Workflow.${w.script_name}`)}`
+                      }
                       className="text-sm text-kumo-link hover:underline"
                     >
                       Logs

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "wouter";
-import { Badge, Banner, LayerCard, Loader, Table } from "@cloudflare/kumo";
+import { Badge, Banner, ClipboardText, LayerCard, Loader, Table } from "@cloudflare/kumo";
 import {
   CheckCircleIcon,
   MinusCircleIcon,
@@ -112,28 +112,7 @@ export function RuntimeTab({ app, onChange }: { app: App; onChange: () => void }
     return (
       <>
         <PowerSection app={app} onChange={() => { onChange(); reload(); }} />
-        <Card title="Pool" description="This Worker runs in a workerd pool, with the pool's other Workers. Their D1, KV and R2 are the pool's.">
-          <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-2 px-4 py-3 text-sm md:grid-cols-[10rem_1fr]">
-            <dt className="text-kumo-subtle">Pool</dt>
-            <dd>
-              <Link href={`/pools#${encodeURIComponent(rt.pool ?? "")}`} className="text-kumo-link hover:underline">
-                {rt.pool}
-              </Link>
-            </dd>
-            <dt className="text-kumo-subtle">systemd units</dt>
-            <dd className="font-mono">
-              {rt.unit} {rt.status && <span className="font-sans text-kumo-subtle">({rt.status.state})</span>}
-            </dd>
-            {rt.runtime_version && (
-              <>
-                <dt className="text-kumo-subtle">Deployment</dt>
-                <dd className="font-mono">{rt.runtime_version}</dd>
-              </>
-            )}
-            <dt className="text-kumo-subtle">Storage</dt>
-            <dd className="break-all font-mono">{rt.bucket}</dd>
-          </dl>
-        </Card>
+        <PoolCard app={app} rt={rt} />
       </>
     );
   }
@@ -358,5 +337,61 @@ function WorkerdRuntime({ app, rt, reload, onChange }: { app: App; rt: RuntimeIn
         />
       </div>
     </>
+  );
+}
+
+// The pool a Worker runs in: its account, its other Workers, its storage.
+function PoolCard({ app, rt }: { app: App; rt: RuntimeInfo }) {
+  const pools = useLoad(api.pools);
+  const pool = pools.data?.find((p) => p.name === rt.pool);
+  const others = (pool?.apps ?? []).filter((a) => a !== app.name);
+  return (
+    <Card title="Pool" description="This Worker runs in a workerd pool, with the pool's other Workers. Their D1, KV and R2 are the pool's.">
+      <dl className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm md:grid-cols-[10rem_1fr]">
+        <dt className="text-kumo-subtle">Pool</dt>
+        <dd>
+          <Link href={`/pools#${encodeURIComponent(rt.pool ?? "")}`} className="text-kumo-link hover:underline">
+            {rt.pool}
+          </Link>
+        </dd>
+        {pool && (
+          <>
+            <dt className="text-kumo-subtle">Account ID</dt>
+            <dd>
+              <ClipboardText text={pool.id} size="sm" className="font-mono" />
+            </dd>
+          </>
+        )}
+        <dt className="text-kumo-subtle">Other Workers</dt>
+        <dd>
+          {others.length === 0 ? (
+            <span className="text-kumo-subtle">None</span>
+          ) : (
+            others.map((a, i) => (
+              <span key={a}>
+                {i > 0 && ", "}
+                <Link href={`/workers/${encodeURIComponent(a)}`} className="text-kumo-link hover:underline">
+                  {a}
+                </Link>
+              </span>
+            ))
+          )}
+        </dd>
+        <dt className="text-kumo-subtle">Instances</dt>
+        <dd className="font-mono">
+          {rt.unit} {rt.status && <span className="font-sans text-kumo-subtle">({rt.status.state})</span>}
+        </dd>
+        {rt.runtime_version && (
+          <>
+            <dt className="text-kumo-subtle">Version</dt>
+            <dd className="font-mono" title="The workerd config this Worker's current deployment runs as">
+              {rt.runtime_version.slice(0, 12)}
+            </dd>
+          </>
+        )}
+        <dt className="text-kumo-subtle">Storage</dt>
+        <dd className="break-all font-mono">{rt.bucket}</dd>
+      </dl>
+    </Card>
   );
 }
