@@ -104,7 +104,7 @@ async function d1(id, file) {
   const db = new DatabaseSync(file, { readOnly: true });
   const objects = own(db);
   const tables = objects.filter((o) => o.type === "table");
-  const there = ((await query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"))[0].results ?? []).map((r) => r.name);
+  const there = ((await query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY rowid"))[0].results ?? []).map((r) => r.name);
   let held = 0;
   for (const t of there) held += Number((await query(`SELECT count(*) AS n FROM "${t.replaceAll('"', '""')}"`))[0].results?.[0]?.n ?? 0);
   if (held && !replace) {
@@ -112,10 +112,20 @@ async function d1(id, file) {
     db.close();
     return;
   }
-  const statements = there.map((t) => `DROP TABLE IF EXISTS "${t.replaceAll('"', '""')}"`);
+  // Triggers and views first: once a table they name is gone, SQLite
+  // refuses any further change to the schema.
+  const deps = ((await query("SELECT type, name FROM sqlite_master WHERE type IN ('trigger', 'view') AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'"))[0].results ?? []);
+  const statements = [
+    ...deps.map((d) => `DROP ${d.type.toUpperCase()} IF EXISTS "${d.name.replaceAll('"', '""')}"`),
+    // Newest first: a table referring to another by foreign key was made
+    // after it, and must go first.
+    ...[...there].reverse().map((t) => `DROP TABLE IF EXISTS "${t.replaceAll('"', '""')}"`),
+  ];
+  // Every table before any row: a column added later may refer by foreign
+  // key to a table made after its own.
+  for (const t of tables) statements.push(t.sql);
   let rows = 0;
   for (const t of tables) {
-    statements.push(t.sql);
     const { columns, rows: rs } = (() => {
       const st = db.prepare(`SELECT * FROM "${t.name.replaceAll('"', '""')}"`);
       st.setReturnArrays?.(true);
@@ -132,12 +142,12 @@ async function d1(id, file) {
     let batch = [], size = 0;
     for (const s of statements) {
       if (batch.length && (batch.length >= 200 || size + s.length > 512 * 1024)) {
-        await query(batch.join(";\n"));
+        await query(["PRAGMA defer_foreign_keys = true", ...batch].join(";\n"));
         batch = [], size = 0;
       }
       batch.push(s), size += s.length;
     }
-    if (batch.length) await query(batch.join(";\n"));
+    if (batch.length) await query(["PRAGMA defer_foreign_keys = true", ...batch].join(";\n"));
   }
   note(`D1 ${id}: ${tables.length} tables, ${rows} rows${held ? " (replaced " + held + " rows)" : ""}`);
 }
