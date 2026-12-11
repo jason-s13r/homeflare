@@ -336,6 +336,11 @@ func (s *Service) EnsurePoolRecord(name string) error {
 	if !poolName.MatchString(name) {
 		return UserError{fmt.Errorf("pool names are 1-40 lowercase letters, digits and hyphens, starting with a letter: %q", name)}
 	}
+	// "homeflare" is Homeflare's own account: the usage report's group for
+	// the Workers outside any pool.
+	if name == "homeflare" {
+		return UserError{errors.New(`"homeflare" is Homeflare's own account, not a pool name`)}
+	}
 	return s.Store.Update(func(st *store.State) error {
 		if st.FindPool(name) != nil {
 			return nil

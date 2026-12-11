@@ -134,3 +134,16 @@ func TestMoveIntoPoolTakesResources(t *testing.T) {
 		t.Fatalf("after: d1 %v r2 %v", d1, r2)
 	}
 }
+
+// "homeflare" names Homeflare's own account (the usage report's group for
+// the Workers outside pools), so no pool takes it.
+func TestPoolNameHomeflareReserved(t *testing.T) {
+	e := newEnv(t)
+	tok := e.setupAdmin()
+	if r := e.json("POST", "/homeflare/v1/pools", tok, map[string]string{"name": "homeflare"}); r.Success {
+		t.Fatal("made a pool named homeflare")
+	}
+	if r := e.json("POST", "/homeflare/v1/pools", tok, map[string]string{"name": "shop"}); !r.Success {
+		t.Fatalf("shop: %+v", r.Errors)
+	}
+}
