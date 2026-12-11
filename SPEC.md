@@ -33,7 +33,7 @@ Every Worker runs in a pool, and the pool is an account: its ID as `account_id` 
 - The platform generates the pool's workerd config: a router, each app's services, and Homeflare's extensions (Email Sending, Media, Secrets Store, cron, Queues, Workflows, rate limits) as bundled modules. No workerd patches.
 - A deploy restarts the pool's instances one at a time.
 - Containers go through an engine proxy in each instance: it sizes and admits containers and fences them off the LAN and the instance's own ports.
-- A pool's ID (or name) scopes the API to it. Homeflare's original account ID still works, unlisted, and sees everything.
+- A pool's ID (or name) scopes the API to it. A new name makes a workerd pool; `celld_<worker>` makes that Worker's celld pool. Homeflare's original account ID still works, unlisted, and sees everything.
 - New Workers go to `HOMEFLARE_NEW_APP_RUNTIME` (pool `default`) unless their account or the Dashboard picks.
 
 ## Tech choices

@@ -31,7 +31,7 @@ export function WranglerSetup({ domain, token }: { domain: string; token?: strin
       {list.length > 1 && <Select label="Deploy into" className="w-64" items={items} value={id} onValueChange={(v) => setPicked(v as string)} />}
       <CodeBlock lang="bash" code={wranglerEnv(domain, id ?? "<account id>", token)} />
       <p className="text-xs text-kumo-subtle">
-        A pool's name works as its account ID too. A new name makes a new workerd pool. A celld pool takes only its own Worker.
+        A pool's name works as its account ID too. A new name makes a workerd pool; {"celld_<worker>"} makes a celld pool for that Worker, and takes only it.
       </p>
     </div>
   );

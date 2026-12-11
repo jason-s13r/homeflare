@@ -658,6 +658,9 @@ func (h *handlers) assetsUpload(w http.ResponseWriter, r *http.Request) {
 // newAppRuntime is where a new Worker runs: in the request's pool, or by
 // the platform's setting ("celld", "workerd", "pool" or "pool:<name>").
 func newAppRuntime(setting, scope string) (runtime, pool string) {
+	if scopeApp(scope) != "" {
+		return "", "" // celld_<app>, its own celld pool
+	}
 	if scope != "" {
 		return store.PoolRuntime, scope
 	}

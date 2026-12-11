@@ -1,6 +1,7 @@
 package homeflare
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 
@@ -114,6 +115,29 @@ func TestPoolAccounts(t *testing.T) {
 	body, ct = scriptUpload(t, map[string]any{"main_module": "index.js", "compatibility_date": "2026-11-01"}, map[string]string{"index.js": "export default {}"})
 	if r := e.upload("PUT", own+"/workers/scripts/other", tok, body, ct); r.Status != 409 {
 		t.Fatalf("another Worker under solo's account: %d", r.Status)
+	}
+
+	// celld:<name> makes a celld pool: a new Worker of that name runs on
+	// celld, and nothing else goes there.
+	newScript := func() (*bytes.Buffer, string) {
+		return scriptUpload(t, map[string]any{"main_module": "index.js", "compatibility_date": "2026-11-01"}, map[string]string{"index.js": "export default {}"})
+	}
+	body, ct = newScript()
+	if r := e.upload("PUT", "/client/v4/accounts/celld_blog/workers/scripts/blog", tok, body, ct); !r.Success {
+		t.Fatalf("upload under celld_blog: %+v", r.Errors)
+	}
+	e.st.View(func(st store.State) {
+		if a := st.FindApp("blog"); a == nil || a.Runtime != "" || a.Pool != "" {
+			t.Errorf("blog isn't on celld: %+v", a)
+		}
+	})
+	body, ct = newScript()
+	if r := e.upload("PUT", "/client/v4/accounts/celld_blog/workers/scripts/other", tok, body, ct); r.Status != 409 {
+		t.Fatalf("another Worker under celld_blog: %d", r.Status)
+	}
+	body, ct = newScript()
+	if r := e.upload("PUT", "/client/v4/accounts/celld_shop/workers/scripts/shop", tok, body, ct); r.Success {
+		t.Fatal("celld_shop for a workerd pool's name")
 	}
 }
 

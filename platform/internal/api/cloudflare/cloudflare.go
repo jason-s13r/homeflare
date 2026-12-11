@@ -4,6 +4,7 @@ package cloudflare
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -339,6 +340,11 @@ func (h *handlers) accountPool(id string) (string, bool) {
 // answers 404 for an unknown account.
 func (h *handlers) requestPool(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := r.PathValue("account_id")
+	// celld_<name> is the celld pool of the Worker <name>, which a deploy
+	// under it creates (CLOUDFLARE_ACCOUNT_ID=celld_blog).
+	if app, isCelld := strings.CutPrefix(id, "celld_"); isCelld {
+		return h.celldScope(w, app)
+	}
 	pool, ok := h.accountPool(id)
 	// A pool's name works as its account id, and a Worker deployed under a
 	// new one (CLOUDFLARE_ACCOUNT_ID=shop) creates the pool: Wrangler's
@@ -353,6 +359,27 @@ func (h *handlers) requestPool(w http.ResponseWriter, r *http.Request) (string, 
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "Account not found")
 	}
 	return pool, ok
+}
+
+// celldScope is the scope of celld_<app>: the Worker's own, whether it
+// exists yet or not, unless the name is a workerd pool's or a pool Worker's.
+func (h *handlers) celldScope(w http.ResponseWriter, app string) (string, bool) {
+	var msg string
+	h.d.Store.View(func(st store.State) {
+		switch a := st.FindApp(app); {
+		case deploy.ValidApp(app) != nil:
+			msg = deploy.ValidApp(app).Error()
+		case st.FindPool(app) != nil:
+			msg = fmt.Sprintf("%s is a workerd pool: use %s as the account ID", app, app)
+		case a != nil && a.Runtime != "":
+			msg = fmt.Sprintf("the Worker %s runs on %s, not in a celld pool: move it in its Settings first", app, a.RuntimeName())
+		}
+	})
+	if msg != "" {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, msg)
+		return "", false
+	}
+	return fleetScope(app), true
 }
 
 // inScope reports whether something held by app or pool shows under the

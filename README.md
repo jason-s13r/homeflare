@@ -68,7 +68,7 @@ npx wrangler deploy
 
 `homeflare-wrangler` (installed into `~/.local/bin`) does the same without Node on the host, reading the token and account from `~/.config/homeflare/wrangler.env`.
 
-Each pool is an account, and the Pools page lists their IDs. A pool's name also works as its ID, and a new name creates a workerd pool (`CLOUDFLARE_ACCOUNT_ID=shop`). A celld pool takes only its own Worker.
+Each pool is an account, and the Pools page lists their IDs. A pool's name also works as its ID: a new name creates a workerd pool (`CLOUDFLARE_ACCOUNT_ID=shop`), and `celld_<worker>` a celld pool for that Worker (`CLOUDFLARE_ACCOUNT_ID=celld_blog`). A celld pool takes only its own Worker.
 
 `deploy`, `versions`, `rollback`, `secret`, `secrets-store`, `tail`, `d1`, `kv` and `r2` work. Bindings: Durable Objects, D1, R2, KV, Queues, Workflows, Rate Limiting, Email Sending, Media Transformations, Containers, version metadata, vars, secrets and static assets. workerd pools add Secrets Store, Worker Loaders and Workflow schedules. Others are refused by name.
 

@@ -17,7 +17,8 @@
 # CLOUDFLARE_API_TOKEN or ~/.config/homeflare/wrangler.env:
 #   CLOUDFLARE_API_TOKEN=...
 # CLOUDFLARE_ACCOUNT_ID is the pool to deploy into (the Pools page lists
-# their IDs). Homeflare's original account ID still works: it reaches every
+# their IDs): a new name makes a workerd pool, celld_<worker> a celld pool.
+# Homeflare's original account ID still works: it reaches every
 # Worker, and new ones go to HOMEFLARE_NEW_APP_RUNTIME.
 #
 # With HOMEFLARE_CONTAINERS=on it also mounts your Podman socket (the image's

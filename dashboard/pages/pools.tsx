@@ -130,7 +130,7 @@ function CreatePool({ onDone }: { onDone: () => void }) {
         <form onSubmit={create} className="flex flex-col gap-4">
           <Input label="Name" placeholder="shop" className="w-full font-mono" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} error={error} autoFocus />
           <p className="text-sm text-kumo-subtle">
-            A celld pool comes with its Worker: create the Worker and pick New pool, celld.
+            A celld pool comes with its Worker: create the Worker and pick New pool, celld, or deploy with {"CLOUDFLARE_ACCOUNT_ID=celld_<worker>"}.
           </p>
           <div className="flex justify-end gap-2">
             <Button type="button" onClick={() => setOpen(false)}>
