@@ -14,7 +14,12 @@ import (
 // requests that carry the pool's door key. Everything else goes to the app's
 // own code unchanged.
 const (
-	doorModule  = "__homeflare_door.js"
+	doorModule = "__homeflare_door.js"
+	// doorLib is the door's code, shared by the pool's apps: the pool's
+	// door.js, rewritten with the platform, so a newer door reaches apps
+	// deployed before it at the pool's next restart.
+	doorLib     = "__homeflare_door_lib.js"
+	doorLibFile = "door.js"
 	doorBinding = "__HOMEFLARE_DOOR"
 	doorPath    = "/__homeflare/door/"
 )
@@ -28,7 +33,8 @@ func DoorModule(main string, classes []DOClass) string {
 	b.WriteString("// Written by the Homeflare platform: the app's main module behind a door\n")
 	b.WriteString("// to its Durable Objects for the pool's admin Worker.\n")
 	fmt.Fprintf(&b, "import * as app from %s;\nexport * from %s;\n", spec, spec)
-	b.WriteString(doorJS)
+	fmt.Fprintf(&b, "import { STATE, objectDoor, wrapDefault } from %s;\n", jsString("./"+doorLib))
+	b.WriteString("export default wrapDefault(app.default);\n")
 	for _, c := range classes {
 		fmt.Fprintf(&b, "export class %s extends app.%s {\n", c.Name, c.Name)
 		b.WriteString("  constructor(ctx, env) { super(ctx, env); this[STATE] = { ctx, env }; }\n")
@@ -40,10 +46,10 @@ func DoorModule(main string, classes []DOClass) string {
 
 func jsString(s string) string { return jsonText(s) }
 
-// doorJS is the door's code, after the app's import as `app`.
+// doorJS is the door's shared code (the pool's door.js).
 const doorJS = `const PATH = ` + "`" + doorPath + "`" + `;
 const KEY = ` + "`" + doorBinding + "`" + `;
-const STATE = Symbol("homeflare");
+export const STATE = Symbol("homeflare");
 const opened = (request, env) => {
   const key = env?.[KEY];
   return !!key && request.headers.get("x-homeflare-door") === key && new URL(request.url).pathname.startsWith(PATH);
@@ -143,12 +149,41 @@ async function importObject(ctx, dump) {
   return counts;
 }
 
+// queryObject runs one SQL statement in the object (the Dashboard's data
+// browser): its columns and rows, blobs as {$b}.
+function queryObject(ctx, q) {
+  let sql = null;
+  try { sql = ctx.storage.sql; sql.databaseSize; } catch { sql = null; }
+  if (!sql) return { error: "this object has no SQL storage (it uses key-value storage)" };
+  const cur = sql.exec(String(q.sql ?? ""), ...(q.params ?? []).map(sqlIn));
+  const rows = [...cur.raw()].slice(0, Math.min(Number(q.limit ?? 1000), 10000)).map((r) => r.map(sqlOut));
+  return { columns: cur.columnNames, rows, rows_read: cur.rowsRead, rows_written: cur.rowsWritten, database_size: sql.databaseSize };
+}
+
+// listObject lists the object's key-value storage, a page at a time.
+async function listObject(ctx, url) {
+  const p = url.searchParams;
+  const opts = { limit: Math.min(Number(p.get("limit") ?? 100), 1000) };
+  if (p.get("prefix")) opts.prefix = p.get("prefix");
+  if (p.get("start")) opts.startAfter = p.get("start");
+  const out = [];
+  for (const [k, v] of await ctx.storage.list(opts)) out.push([k, enc(v)]);
+  let size = null;
+  try { size = ctx.storage.sql.databaseSize; } catch {}
+  return { kv: out, alarm: await ctx.storage.getAlarm(), database_size: size };
+}
+
 // objectDoor answers the door's requests inside an object, or null.
-async function objectDoor(state, request) {
+export async function objectDoor(state, request) {
   if (!opened(request, state.env)) return null;
   const op = new URL(request.url).pathname.slice(PATH.length);
   try {
     if (op === "export") return Response.json(await exportObject(state.ctx));
+    if (op === "kv") return Response.json(await listObject(state.ctx, new URL(request.url)));
+    if (op === "query" && request.method === "POST") {
+      const r = queryObject(state.ctx, await request.json());
+      return Response.json(r, { status: r.error ? 400 : 200 });
+    }
     if (op === "import" && request.method === "POST") {
       const counts = await importObject(state.ctx, await request.json());
       // The object's code read its storage when it started, before the
@@ -171,16 +206,16 @@ async function workerDoor(request, env) {
   if (!ns) return Response.json({ error: "no Durable Object class " + cls }, { status: 404 });
   const name = url.searchParams.get("name"), id = url.searchParams.get("id");
   const stub = ns.get(name !== null ? ns.idFromName(name) : ns.idFromString(id ?? ""));
-  return stub.fetch(new Request("https://door" + PATH + op, request));
+  return stub.fetch(new Request("https://door" + PATH + op + url.search, request));
 }
 
-const D = app.default;
 const bound = (o) => {
   const h = {};
   for (const k of Object.keys(o ?? {})) h[k] = typeof o[k] === "function" ? o[k].bind(o) : o[k];
   return h;
 };
-export default typeof D === "function"
+// wrapDefault puts the door in front of the app's default export.
+export const wrapDefault = (D) => typeof D === "function"
   ? class extends D {
       async fetch(request) {
         return (await workerDoor(request, this.env)) ?? super.fetch(request);

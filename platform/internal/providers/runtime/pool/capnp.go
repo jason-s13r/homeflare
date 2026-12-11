@@ -593,7 +593,9 @@ func AppConfig(a App) (string, error) {
 	w("  (name = %s, worker = (\n", str(a.Name))
 	var mods []string
 	if door {
-		mods = append(mods, fmt.Sprintf("(name = %s, esModule = %s)", str(doorModule), str(DoorModule(a.Modules[0].Name, a.Classes))))
+		mods = append(mods, fmt.Sprintf("(name = %s, esModule = %s)", str(doorModule), str(DoorModule(a.Modules[0].Name, a.Classes))),
+			// The pool's door.js, from apps/<app>/<version>/.
+			fmt.Sprintf("(name = %s, esModule = embed %s)", str(doorLib), str("../../../"+doorLibFile)))
 	}
 	for _, m := range a.Modules {
 		kind := m.Kind

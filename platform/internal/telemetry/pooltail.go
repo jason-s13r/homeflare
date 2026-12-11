@@ -111,7 +111,11 @@ func tailPieces(app string, it traceItem) (Span, []LogRecord) {
 	sp.Attrs["celld.parent_remote"] = "true"
 	sp.ParentSpanID = parent
 	if it.DurableObjectID != "" {
+		// Class:id, as celld names a cell.
 		sp.Attrs["celld.cell"] = it.DurableObjectID
+		if it.Entrypoint != "" {
+			sp.Attrs["celld.cell"] = it.Entrypoint + ":" + it.DurableObjectID
+		}
 	}
 	if it.Entrypoint != "" {
 		sp.Attrs["entrypoint"] = it.Entrypoint

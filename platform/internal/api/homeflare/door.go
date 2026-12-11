@@ -2,6 +2,9 @@ package homeflare
 
 import (
 	"net/http"
+	"path"
+	"strconv"
+	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/api"
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
@@ -15,6 +18,11 @@ const maxDoorImport = 4 << 30
 func registerDoor(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/durable-objects/{class}/export", d.Require(auth.WorkersScriptsRead, h.door))
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/durable-objects/{class}/import", d.Require(auth.WorkersScriptsEdit, h.door))
+	// The Dashboard's data browser: one object's key-value storage, and SQL
+	// run inside it.
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/durable-objects/{class}/kv", d.Require(auth.WorkersScriptsRead, h.door))
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/durable-objects/{class}/invocations", d.Require(auth.WorkersScriptsRead, h.cellStats))
+	mux.HandleFunc("POST "+prefix+"/apps/{app}/durable-objects/{class}/query", d.Require(auth.WorkersScriptsEdit, h.door))
 }
 
 // door exports or imports one Durable Object (?name= as idFromName takes it,
@@ -46,14 +54,17 @@ func (h *handlers) door(w http.ResponseWriter, r *http.Request, _ auth.Principal
 		return
 	}
 	if pool == "" {
-		api.Fail(w, http.StatusConflict, api.CodeInvalidRequest, "Durable Objects import and export only in a pool: move "+app+" to one first")
+		api.Fail(w, http.StatusConflict, api.CodeInvalidRequest, "Durable Object data is reachable only in a workerd pool: move "+app+" to one first")
 		return
 	}
-	op := "export"
-	if r.Method == http.MethodPost {
-		op = "import"
+	op := path.Base(r.URL.Path)
+	extra := map[string]string{}
+	for _, k := range []string{"prefix", "start", "limit"} {
+		if v := r.URL.Query().Get(k); v != "" {
+			extra[k] = v
+		}
 	}
-	status, body, err := h.d.Pools.Door(r.Context(), pool, app, class, op, name, id, http.MaxBytesReader(w, r.Body, maxDoorImport))
+	status, body, err := h.d.Pools.Door(r.Context(), pool, app, class, op, name, id, http.MaxBytesReader(w, r.Body, maxDoorImport), extra)
 	if err != nil {
 		api.Fail(w, http.StatusBadGateway, api.CodeInternal, err.Error())
 		return
@@ -61,4 +72,20 @@ func (h *handlers) door(w http.ResponseWriter, r *http.Request, _ auth.Principal
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
+}
+
+// cellStats is each of a class's objects' invocations in the last ?hours=
+// (24 by default), busiest first: the Durable Object page's instances.
+func (h *handlers) cellStats(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	hours, _ := strconv.Atoi(r.URL.Query().Get("hours"))
+	if hours <= 0 || hours > 24*31 {
+		hours = 24
+	}
+	until := time.Now().UnixMilli()
+	cells, err := h.d.Telemetry.Cells(r.PathValue("app"), r.PathValue("class"), until-int64(hours)*3600_000, until)
+	if err != nil {
+		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, cells)
 }

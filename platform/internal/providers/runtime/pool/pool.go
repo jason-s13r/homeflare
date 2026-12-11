@@ -878,6 +878,7 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 	files := map[string]string{
 		"base.capnp": BaseConfig(base),
 		"router.js":  routerJS, "tail.js": tailJS, "egress.js": egressJS, "admin.js": adminJS, "sink.js": sinkJS,
+		doorLibFile: doorJS,
 	}
 	if containers != nil && r.Containers != nil {
 		cb, _ := json.Marshal(containers)
@@ -1300,7 +1301,7 @@ func UsageSubject(pool string) string { return "pool:" + pool }
 
 // Door sends an import or export to the app's door (see DoorModule) through
 // the admin Worker.
-func (r *Runtime) Door(ctx context.Context, pool, app, class, op, name, id string, body io.Reader) (int, []byte, error) {
+func (r *Runtime) Door(ctx context.Context, pool, app, class, op, name, id string, body io.Reader, extra map[string]string) (int, []byte, error) {
 	q := url.Values{}
 	if name != "" {
 		q.Set("name", name)
@@ -1308,8 +1309,11 @@ func (r *Runtime) Door(ctx context.Context, pool, app, class, op, name, id strin
 		q.Set("id", id)
 	}
 	method := http.MethodGet
-	if op == "import" {
+	if op == "import" || op == "query" {
 		method = http.MethodPost
+	}
+	for k, v := range extra {
+		q.Set(k, v)
 	}
 	u := adminURL(pool) + "/door/" + urlPart(app) + "/" + urlPart(class) + "/" + urlPart(op) + "?" + q.Encode()
 	req, err := http.NewRequestWithContext(ctx, method, u, body)

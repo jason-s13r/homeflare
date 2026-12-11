@@ -41,7 +41,7 @@ type Pools interface {
 	// Door imports or exports one Durable Object of a pool app (op
 	// "import" or "export"; the object by name, or else by id), answering
 	// the status and JSON body of the app's door.
-	Door(ctx context.Context, pool, app, class, op, name, id string, body io.Reader) (int, []byte, error)
+	Door(ctx context.Context, pool, app, class, op, name, id string, body io.Reader, extra map[string]string) (int, []byte, error)
 }
 
 // Deps are the platform services route handlers use.
