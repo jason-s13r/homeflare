@@ -90,7 +90,7 @@ func (h *handlers) createD1(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "Database names are lowercase letters, digits, - and _")
 		return
 	}
-	db := store.D1Database{UUID: newUUID(), Name: req.Name, Pool: pool, CreatedOn: h.d.Now()}
+	db := store.D1Database{UUID: newUUID(), Name: req.Name, Pool: scopePool(pool), CreatedOn: h.d.Now()}
 	err := h.d.Store.Update(func(st *store.State) error {
 		if st.FindD1(req.Name) != nil {
 			return errExists
@@ -312,7 +312,7 @@ func (h *handlers) createR2(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "Bucket names are 3-63 lowercase letters, digits and hyphens")
 		return
 	}
-	b := store.R2Bucket{Name: req.Name, Pool: pool, CreatedOn: h.d.Now()}
+	b := store.R2Bucket{Name: req.Name, Pool: scopePool(pool), CreatedOn: h.d.Now()}
 	err := h.d.Store.Update(func(st *store.State) error {
 		if st.FindR2(req.Name) != nil {
 			return errExists

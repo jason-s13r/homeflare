@@ -35,10 +35,10 @@ export function PoolsPage({ domain }: { domain: string }) {
     <>
       <PageHeader
         title="Pools"
-        description="Workers in a pool run together in a workerd cluster and share its D1 databases, KV namespaces and R2 buckets. A pool is what Cloudflare calls an account: deploy into one with its id as CLOUDFLARE_ACCOUNT_ID."
+        description="Workers in a pool run together in a workerd cluster and share its D1 databases, KV namespaces and R2 buckets. Each pool is an account, as is each Worker outside a pool: deploy with its ID as CLOUDFLARE_ACCOUNT_ID."
       />
       {pools.error && <Banner variant="error">{pools.error.message}</Banner>}
-      <h2 className="mb-2 text-base font-semibold">Account IDs</h2>
+      <h2 className="mb-2 text-base font-semibold">Accounts</h2>
       <LayerCard className="mb-4 p-0">
         <AccountIdTable pools={pools.data} />
       </LayerCard>

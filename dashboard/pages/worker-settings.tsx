@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
-import { Banner, Button, Checkbox, Dialog, Input } from "@cloudflare/kumo";
+import { Banner, Button, Checkbox, ClipboardText, Dialog, Input } from "@cloudflare/kumo";
 import { ArchiveIcon, ArrowClockwiseIcon, PlayIcon, StopIcon, TrashIcon } from "@phosphor-icons/react";
 import { api, type App } from "../api";
-import { notifyError, toasts } from "../lib";
+import { notifyError, toasts, useLoad } from "../lib";
 import { Section } from "./worker";
 import { pickedRuntime, RuntimePicker, runtimeReady } from "../components/runtime-picker";
 
@@ -136,6 +136,10 @@ function RuntimeSection({ app, onChange }: { app: App; onChange: () => void }) {
   const current = app.runtime_name === "pool" ? `pool:${app.pool}` : (app.runtime_name ?? "celld");
   const [target, setTarget] = useState<string>();
   const [newPool, setNewPool] = useState("");
+  const accounts = useLoad(api.accounts);
+  const accountId = accounts.data?.find((a) =>
+    app.runtime_name === "pool" ? a.homeflare_pool === app.pool : a.homeflare_worker === app.name,
+  )?.id;
   const choice = target ?? (current === "celld" ? "workerd" : "celld");
   const other = pickedRuntime(choice, newPool);
   const [open, setOpen] = useState(false);
@@ -158,9 +162,16 @@ function RuntimeSection({ app, onChange }: { app: App; onChange: () => void }) {
       <div className="p-4">
         <Dialog.Root open={open} onOpenChange={setOpen}>
           <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-            <span className="text-sm text-kumo-subtle">
-              Runs on <b className="text-kumo-default">{label(current)}</b>.
-            </span>
+            <div className="flex flex-col gap-2 text-sm text-kumo-subtle">
+              <span>
+                Runs on <b className="text-kumo-default">{label(current)}</b>.
+              </span>
+              {accountId && (
+                <span className="flex items-center gap-2">
+                  Account ID <ClipboardText text={accountId} size="sm" className="font-mono" />
+                </span>
+              )}
+            </div>
             <div className="flex items-end gap-2">
               <RuntimePicker label="Move to" value={choice} onChange={setTarget} newPool={newPool} onNewPool={setNewPool} exclude={current} />
               <Button disabled={!app.current || !runtimeReady(choice, newPool)} onClick={() => setOpen(true)}>

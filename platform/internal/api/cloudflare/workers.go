@@ -163,6 +163,10 @@ func (h *handlers) putScript(w http.ResponseWriter, r *http.Request, p auth.Prin
 	// A new Worker runs in the account's pool, or, under Homeflare's own
 	// account, on HOMEFLARE_NEW_APP_RUNTIME (pool "default" unless set).
 	// An existing one stays where it is: move it with the runtime switch.
+	if fleet := scopeApp(scope); fleet != "" && fleet != name {
+		api.Fail(w, http.StatusConflict, api.CodeConflict, fmt.Sprintf("this account is the Worker %q's own: deploy %q with its own account, or into a pool", fleet, name))
+		return
+	}
 	if isNew {
 		prev.Runtime, prev.Pool = newAppRuntime(h.d.Config.NewAppRuntime, scope)
 		if prev.Runtime == store.PoolRuntime {
@@ -171,7 +175,7 @@ func (h *handlers) putScript(w http.ResponseWriter, r *http.Request, p auth.Prin
 				return
 			}
 		}
-	} else if scope != "" && (prev.Runtime != store.PoolRuntime || prev.Pool != scope) {
+	} else if scopePool(scope) != "" && (prev.Runtime != store.PoolRuntime || prev.Pool != scope) {
 		api.Fail(w, http.StatusConflict, api.CodeConflict, fmt.Sprintf("the Worker %q exists outside the pool %q: move it with the runtime switch (pool:%s)", name, scope, scope))
 		return
 	}

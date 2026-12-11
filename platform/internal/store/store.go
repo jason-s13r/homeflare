@@ -6,6 +6,8 @@
 package store
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -854,4 +856,12 @@ func (s *State) FindStoreSecret(storeID, name string) *StoreSecret {
 		}
 	}
 	return nil
+}
+
+// FleetAccountID is the account id of a Worker outside any pool (its own
+// fleet on celld, or its own workerd process): stable, derived from its
+// name, so it needs no record.
+func FleetAccountID(app string) string {
+	sum := sha256.Sum256([]byte("homeflare-fleet:" + app))
+	return hex.EncodeToString(sum[:16])
 }

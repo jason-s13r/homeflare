@@ -490,7 +490,14 @@ export type Token = {
   value?: string;
 };
 
-export type Account = { id: string; name: string };
+/** An account: a pool, or a Worker outside a pool (its own fleet or process). */
+export type Account = {
+  id: string;
+  name: string;
+  homeflare_pool?: string;
+  homeflare_worker?: string;
+  homeflare_runtime?: string;
+};
 
 // --- Calls ---
 
@@ -1063,9 +1070,9 @@ export const api = {
       `/homeflare/v1/apps/${encodeURIComponent(name)}/deployments/${encodeURIComponent(deploymentId)}/rollback`,
     ),
 
-  account: async (): Promise<Account> =>
-    (await get<Account[]>("/client/v4/accounts"))[0],
-  /** Every account: Homeflare's own (the first) and one per pool. */
+  /** Homeflare's original account (unlisted): the view of every Worker and pool. */
+  account: async (): Promise<Account> => ({ id: (await get<{ account_id: string }>("/homeflare/v1/session")).account_id, name: "Homeflare" }),
+  /** Every account: one per pool, and one per Worker outside a pool. */
   accounts: () => get<Account[]>("/client/v4/accounts"),
   putSecret: (accountId: string, app: string, name: string, text: string) =>
     request<{ name: string }>(

@@ -25,7 +25,7 @@ func TestPoolAccounts(t *testing.T) {
 	r := e.do("GET", "/client/v4/accounts", tok, nil, "")
 	var accts []map[string]any
 	_ = json.Unmarshal(r.Result, &accts)
-	if len(accts) != 2 || accts[1]["homeflare_pool"] != "shop" {
+	if len(accts) != 1 || accts[0]["homeflare_pool"] != "shop" {
 		t.Fatalf("accounts: %s", r.Result)
 	}
 	pool := "/client/v4/accounts/pool0000000000000000000000000001"
@@ -89,6 +89,31 @@ func TestPoolAccounts(t *testing.T) {
 	body, ct = scriptUpload(t, map[string]any{"main_module": "index.js", "compatibility_date": "2026-11-01"}, map[string]string{"index.js": "export default {}"})
 	if r := e.upload("PUT", pool+"/workers/scripts/solo", tok, body, ct); r.Status != 409 {
 		t.Fatalf("existing Worker under a pool: %d", r.Status)
+	}
+
+	// solo's own account: its scripts are solo's, storage it makes isn't a
+	// pool's, and it takes no other Worker.
+	own := "/client/v4/accounts/" + store.FleetAccountID("solo")
+	scripts = nil
+	_ = json.Unmarshal(e.do("GET", own+"/workers/scripts", tok, nil, "").Result, &scripts)
+	if len(scripts) != 1 || scripts[0]["id"] != "solo" {
+		t.Fatalf("own scripts: %v", scripts)
+	}
+	r = e.json("POST", own+"/d1/database", tok, map[string]string{"name": "solo-db"})
+	db.Pool = ""
+	if err := json.Unmarshal(r.Result, &db); err != nil || db.Pool != "" {
+		t.Fatalf("create under a Worker's account: %s", r.Result)
+	}
+	var dbs []map[string]any
+	_ = json.Unmarshal(e.do("GET", own+"/d1/database", tok, nil, "").Result, &dbs)
+	for _, d := range dbs {
+		if d["name"] == "orders" {
+			t.Fatalf("a pool's database under a Worker's account: %v", dbs)
+		}
+	}
+	body, ct = scriptUpload(t, map[string]any{"main_module": "index.js", "compatibility_date": "2026-11-01"}, map[string]string{"index.js": "export default {}"})
+	if r := e.upload("PUT", own+"/workers/scripts/other", tok, body, ct); r.Status != 409 {
+		t.Fatalf("another Worker under solo's account: %d", r.Status)
 	}
 }
 

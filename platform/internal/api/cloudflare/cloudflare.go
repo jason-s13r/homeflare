@@ -251,29 +251,68 @@ func (h *handlers) account() map[string]any {
 	}
 }
 
-// Accounts: Homeflare's own account, and one per pool. A pool's id (or its
-// name) as account_id scopes a request to the pool: Workers uploaded there
-// run in it, and D1, KV and R2 made there belong to it. Homeflare's account
-// sees everything.
+// Accounts: one per pool, and one per Worker outside a pool (its own fleet
+// on celld, or its own workerd process). A pool's id (or name) as
+// account_id scopes a request to the pool: Workers uploaded there run in
+// it, and D1, KV and R2 made there belong to it. A Worker's own account
+// scopes to that Worker and to storage no Worker binds yet.
+//
+// Homeflare's original account id isn't listed but still works, for
+// configs that name it: it sees everything, and a new Worker uploaded
+// under it runs on HOMEFLARE_NEW_APP_RUNTIME.
 func (h *handlers) accounts() []map[string]any {
-	out := []map[string]any{h.account()}
+	var out []map[string]any
 	h.d.Store.View(func(st store.State) {
 		for _, p := range st.Pools {
 			out = append(out, map[string]any{
 				"id": p.ID, "name": p.Name, "type": "standard", "created_on": p.CreatedOn,
 				"settings":          map[string]any{"enforce_twofactor": false},
 				"homeflare_pool":    p.Name,
-				"homeflare_runtime": p.Runtime,
+				"homeflare_runtime": "pool",
+			})
+		}
+		for _, a := range st.Apps {
+			if a.Runtime == store.PoolRuntime {
+				continue
+			}
+			out = append(out, map[string]any{
+				"id": store.FleetAccountID(a.Name), "name": a.Name, "type": "standard", "created_on": a.CreatedOn,
+				"settings":          map[string]any{"enforce_twofactor": false},
+				"homeflare_worker":  a.Name,
+				"homeflare_runtime": a.RuntimeName(),
 			})
 		}
 	})
 	return out
 }
 
-// accountPool resolves account_id: "" for Homeflare's account, else the
-// pool's name.
+// fleetScope is the scope of a Worker's own account: "@<worker>", which no
+// pool name can be (they start with a letter).
+func fleetScope(app string) string { return "@" + app }
+
+// scopeApp is the Worker a fleet scope is for ("" for any other scope).
+func scopeApp(scope string) string {
+	app, _ := strings.CutPrefix(scope, "@")
+	if app == scope {
+		return ""
+	}
+	return app
+}
+
+// scopePool is the pool of a pool scope ("" for any other scope): the pool
+// storage made under it belongs to.
+func scopePool(scope string) string {
+	if strings.HasPrefix(scope, "@") {
+		return ""
+	}
+	return scope
+}
+
+// accountPool resolves account_id to the request's scope: "" for
+// Homeflare's original account (everything), a pool's name, or a fleet
+// scope for a Worker's own account.
 func (h *handlers) accountPool(id string) (string, bool) {
-	var pool string
+	var scope string
 	ok := false
 	h.d.Store.View(func(st store.State) {
 		if id == st.Account.ID {
@@ -281,10 +320,17 @@ func (h *handlers) accountPool(id string) (string, bool) {
 			return
 		}
 		if p := st.FindPool(id); p != nil {
-			pool, ok = p.Name, true
+			scope, ok = p.Name, true
+			return
+		}
+		for _, a := range st.Apps {
+			if a.Runtime != store.PoolRuntime && store.FleetAccountID(a.Name) == id {
+				scope, ok = fleetScope(a.Name), true
+				return
+			}
 		}
 	})
-	return pool, ok
+	return scope, ok
 }
 
 // requestPool is the request's pool ("" for Homeflare's account); it
@@ -310,6 +356,9 @@ func (h *handlers) requestPool(w http.ResponseWriter, r *http.Request) (string, 
 // inScope reports whether something held by app or pool shows under the
 // request's pool.
 func inScope(scope, pool string, st store.State, app string) bool {
+	if fleet := scopeApp(scope); fleet != "" {
+		return pool == "" && (app == fleet || app == "")
+	}
 	if scope == "" || pool == scope {
 		return true
 	}
@@ -326,6 +375,10 @@ func (h *handlers) listAccounts(w http.ResponseWriter, r *http.Request, _ auth.P
 }
 
 func (h *handlers) getAccount(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	if a := h.account(); a["id"] == r.PathValue("account_id") {
+		api.OK(w, http.StatusOK, a)
+		return
+	}
 	for _, a := range h.accounts() {
 		if a["id"] == r.PathValue("account_id") {
 			api.OK(w, http.StatusOK, a)

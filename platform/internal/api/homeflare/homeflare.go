@@ -213,7 +213,11 @@ func (h *handlers) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) session(w http.ResponseWriter, r *http.Request, p auth.Principal) {
-	api.OK(w, http.StatusOK, map[string]any{"user": userView(p.User), "via": map[bool]string{true: "session", false: "token"}[p.FromSession()]})
+	// account_id is Homeflare's original account: the dashboard's view of
+	// every Worker and pool.
+	var account string
+	h.d.Store.View(func(st store.State) { account = st.Account.ID })
+	api.OK(w, http.StatusOK, map[string]any{"user": userView(p.User), "via": map[bool]string{true: "session", false: "token"}[p.FromSession()], "account_id": account})
 }
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, value string, expires time.Time) {

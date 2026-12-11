@@ -213,15 +213,25 @@ func TestAuthErrors(t *testing.T) {
 func TestAccountsAndMemberships(t *testing.T) {
 	e := newEnv(t)
 	tok := e.setupAdmin()
+	// No pools or Workers: no accounts listed, but the original one works.
 	r := e.do("GET", "/client/v4/accounts", tok, nil, "")
-	var accts []map[string]any
-	_ = json.Unmarshal(r.Result, &accts)
-	if len(accts) != 1 || accts[0]["name"] != "Home" || r.Info == nil || r.Info.TotalCount != 1 {
+	if !r.Success || r.Info == nil || r.Info.TotalCount != 0 {
 		t.Fatalf("accounts: %s", r.Result)
 	}
-	id := accts[0]["id"].(string)
+	id := e.accountID(tok)
 	if r := e.do("GET", "/client/v4/accounts/"+id, tok, nil, ""); !r.Success {
 		t.Fatalf("get account: %+v", r)
+	}
+	// A Worker outside a pool gets its own account.
+	body, ct := scriptUpload(t, map[string]any{"main_module": "index.js", "compatibility_date": "2026-11-01"}, map[string]string{"index.js": "export default {}"})
+	if r := e.upload("PUT", "/client/v4/accounts/"+id+"/workers/scripts/solo", tok, body, ct); !r.Success {
+		t.Fatalf("upload solo: %+v", r.Errors)
+	}
+	r = e.do("GET", "/client/v4/accounts", tok, nil, "")
+	var accts []map[string]any
+	_ = json.Unmarshal(r.Result, &accts)
+	if len(accts) != 1 || accts[0]["name"] != "solo" || accts[0]["id"] != store.FleetAccountID("solo") {
+		t.Fatalf("accounts: %s", r.Result)
 	}
 	if r := e.do("GET", "/client/v4/memberships", tok, nil, ""); !r.Success || r.Info.Count != 1 {
 		t.Fatalf("memberships: %+v", r)
@@ -321,9 +331,7 @@ func TestDeploy(t *testing.T) {
 	}
 
 	// Shows up as a Workers script via the Cloudflare API too.
-	var accts []map[string]any
-	_ = json.Unmarshal(e.do("GET", "/client/v4/accounts", tok, nil, "").Result, &accts)
-	r = e.do("GET", "/client/v4/accounts/"+accts[0]["id"].(string)+"/workers/scripts", tok, nil, "")
+	r = e.do("GET", "/client/v4/accounts/"+e.accountID(tok)+"/workers/scripts", tok, nil, "")
 	if !strings.Contains(string(r.Result), `"id":"hello"`) {
 		t.Fatalf("scripts: %s", r.Result)
 	}
@@ -363,10 +371,13 @@ func helloProject(t *testing.T) io.Reader {
 	})
 }
 
+// accountID is Homeflare's original account (unlisted; sees everything).
 func (e *env) accountID(tok string) string {
-	var accts []map[string]any
-	_ = json.Unmarshal(e.do("GET", "/client/v4/accounts", tok, nil, "").Result, &accts)
-	return accts[0]["id"].(string)
+	var s struct {
+		AccountID string `json:"account_id"`
+	}
+	_ = json.Unmarshal(e.do("GET", "/homeflare/v1/session", tok, nil, "").Result, &s)
+	return s.AccountID
 }
 
 func TestSecretsRedeployAndStayHidden(t *testing.T) {

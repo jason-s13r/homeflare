@@ -99,7 +99,7 @@ func (h *handlers) createKV(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "A namespace needs a title of at most 512 characters")
 		return
 	}
-	n := store.KVNamespace{ID: strings.ReplaceAll(newUUID(), "-", ""), Title: req.Title, Pool: pool, CreatedOn: h.d.Now()}
+	n := store.KVNamespace{ID: strings.ReplaceAll(newUUID(), "-", ""), Title: req.Title, Pool: scopePool(pool), CreatedOn: h.d.Now()}
 	err := h.d.Store.Update(func(st *store.State) error {
 		for _, x := range st.KV {
 			if x.Title == req.Title {
