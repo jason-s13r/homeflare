@@ -5,6 +5,7 @@ import { CaretLeftIcon, CaretRightIcon, DatabaseIcon, PlayIcon, TableIcon } from
 import { api, type D1Result } from "../api";
 import { ago, fullDate, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
+import { CreateStore } from "../components/create-store";
 import { PoolTag } from "../components/pool-tag";
 
 export function useAccountId() {
@@ -13,12 +14,13 @@ export function useAccountId() {
 
 export function D1Page() {
   const acct = useAccountId();
-  const { data, error, loading } = useLoad(async () => (acct ? api.d1List(acct) : undefined), [acct]);
+  const { data, error, loading, reload } = useLoad(async () => (acct ? api.d1List(acct) : undefined), [acct]);
   return (
     <>
       <PageHeader
         title="D1 SQL databases"
-        description="Created by wrangler d1 create, on first deploy, or in a pool (Pools). A pool's database is shared by its Workers; any other lives with the Worker that binds it."
+        description="Created here, by wrangler d1 create, or on first deploy. In a workerd pool a database is shared by the pool's Workers; otherwise it lives with the celld Worker that binds it."
+        actions={<CreateStore kind="d1" onDone={reload} />}
       />
       {error && <Banner variant="error">{error.message}</Banner>}
       {(loading || !acct) && !data && <Loader />}

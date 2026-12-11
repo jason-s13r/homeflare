@@ -1,14 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "wouter";
-import { Badge, Banner, Button, ClipboardText, Dialog, Empty, Input, LayerCard, Loader, Select } from "@cloudflare/kumo";
+import { Badge, Banner, Button, ClipboardText, Dialog, Empty, Input, LayerCard, Loader } from "@cloudflare/kumo";
 import { CirclesThreeIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { api, type Pool } from "../api";
 import { ago, fullDate, notifyError, toasts, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { PoolTable, WranglerSetup } from "../components/account-ids";
 
-const kinds = { d1: "D1 database", kv: "KV namespace", r2: "R2 bucket" } as const;
-type Kind = keyof typeof kinds;
 
 // Pools are Homeflare's Cloudflare accounts: Workers in a pool share one
 // workerd cluster and its D1, KV and R2. The pool's id is the account id
@@ -74,23 +72,6 @@ export function PoolsPage({ domain }: { domain: string }) {
 }
 
 function PoolCard({ pool, onChange }: { pool: Pool; onChange: () => void }) {
-  const [kind, setKind] = useState<Kind>("d1");
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const create = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await api.createStore(pool.id, kind, name.trim());
-      toasts.add({ title: `${kinds[kind]} ${name.trim()} created in ${pool.name}`, variant: "success" });
-      setName("");
-      onChange();
-    } catch (err) {
-      notifyError(err, `Couldn't create the ${kinds[kind]}`);
-    } finally {
-      setBusy(false);
-    }
-  };
   const empty = pool.apps.length + pool.d1.length + pool.kv.length + pool.r2.length === 0;
   const list = (title: string, items: string[], href: (x: string) => string | undefined) => (
     <div>
@@ -149,20 +130,6 @@ function PoolCard({ pool, onChange }: { pool: Pool; onChange: () => void }) {
           {list("KV", pool.kv, () => "/kv")}
           {list("R2", pool.r2, (b) => `/r2/${b}`)}
         </div>
-        <form onSubmit={create} className="mt-4 flex flex-wrap items-end gap-2 border-t border-kumo-line pt-4">
-          <Select label="New" className="w-44" items={kinds} value={kind} onValueChange={(v) => setKind(v as Kind)} />
-          <Input
-            label="Name"
-            className="w-64 font-mono"
-            placeholder={kind === "kv" ? "SESSIONS" : "my-data"}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <Button type="submit" loading={busy} disabled={!name.trim()}>
-            Create in {pool.name}
-          </Button>
-          <span className="text-xs text-kumo-subtle">Any Worker of the pool can bind it.</span>
-        </form>
       </LayerCard.Primary>
     </LayerCard>
   );

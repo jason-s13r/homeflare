@@ -5,17 +5,19 @@ import { DownloadSimpleIcon, FileIcon, FolderIcon, PackageIcon, TrashIcon, Uploa
 import { api, type R2Listing, type R2Object } from "../api";
 import { ago, fullDate, notifyError, toasts, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
+import { CreateStore } from "../components/create-store";
 import { useAccountId, WorkerLink } from "./d1";
 import { PoolTag } from "../components/pool-tag";
 
 export function R2Page() {
   const acct = useAccountId();
-  const { data, error, loading } = useLoad(async () => (acct ? api.r2Buckets(acct) : undefined), [acct]);
+  const { data, error, loading, reload } = useLoad(async () => (acct ? api.r2Buckets(acct) : undefined), [acct]);
   return (
     <>
       <PageHeader
         title="R2 object storage"
-        description="Buckets created by wrangler r2 bucket create, or on first deploy. A bucket's objects live with the Worker that binds it."
+        description="Created here, by wrangler r2 bucket create, or on first deploy. In a workerd pool a bucket is shared by the pool's Workers; otherwise its objects live with the celld Worker that binds it."
+        actions={<CreateStore kind="r2" onDone={reload} />}
       />
       {error && <Banner variant="error">{error.message}</Banner>}
       {(loading || !acct) && !data && <Loader />}

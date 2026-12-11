@@ -5,17 +5,19 @@ import { KeyIcon } from "@phosphor-icons/react";
 import { api, type KVKey } from "../api";
 import { useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
+import { CreateStore } from "../components/create-store";
 import { useAccountId, WorkerLink } from "./d1";
 import { PoolTag } from "../components/pool-tag";
 
 export function KVPage() {
   const acct = useAccountId();
-  const { data, error, loading } = useLoad(async () => (acct ? api.kvNamespaces(acct) : undefined), [acct]);
+  const { data, error, loading, reload } = useLoad(async () => (acct ? api.kvNamespaces(acct) : undefined), [acct]);
   return (
     <>
       <PageHeader
         title="KV namespaces"
-        description="Created by wrangler kv namespace create, or on first deploy. A namespace's keys live with the Worker that binds it."
+        description="Created here, by wrangler kv namespace create, or on first deploy. In a workerd pool a namespace is shared by the pool's Workers; otherwise its keys live with the celld Worker that binds it."
+        actions={<CreateStore kind="kv" onDone={reload} />}
       />
       {error && <Banner variant="error">{error.message}</Banner>}
       {(loading || !acct) && !data && <Loader />}
