@@ -42,11 +42,11 @@ func Module(main string, classes []string) string {
 	b.WriteString("// Written by the Homeflare platform: the app's main module behind a door\n")
 	b.WriteString("// to its Durable Objects for the platform.\n")
 	fmt.Fprintf(&b, "import * as app from %s;\nexport * from %s;\n", spec, spec)
-	fmt.Fprintf(&b, "import { STATE, objectDoor, wrapDefault } from %s;\n", jsString("./"+LibName))
+	fmt.Fprintf(&b, "import { STATE, objectDoor, wrapDefault, meterEnv } from %s;\n", jsString("./"+LibName))
 	b.WriteString("export default wrapDefault(app.default);\n")
 	for _, c := range classes {
 		fmt.Fprintf(&b, "export class %s extends app.%s {\n", c, c)
-		b.WriteString("  constructor(ctx, env) { super(ctx, env); this[STATE] = { ctx, env }; }\n")
+		b.WriteString("  constructor(ctx, env) { super(ctx, meterEnv(env, ctx)); this[STATE] = { ctx, env }; }\n")
 		b.WriteString("  async fetch(request) { return (await objectDoor(this[STATE], request)) ?? super.fetch(request); }\n")
 		b.WriteString("}\n")
 	}
@@ -226,25 +226,110 @@ async function workerDoor(request, env) {
   return stub.fetch(new Request("https://door" + PATH + op + url.search, request));
 }
 
-const bound = (o) => {
-  const h = {};
-  for (const k of Object.keys(o ?? {})) h[k] = typeof o[k] === "function" ? o[k].bind(o) : o[k];
-  return h;
+// The meter: where a runtime doesn't meter storage itself (celld), the
+// Worker's D1, KV and R2 bindings named in the var METER go through counting
+// proxies, for usage against Cloudflare's tiers. Counts are posted to the
+// platform every few seconds; an isolate that stops first loses its last
+// ones: usage is an estimate. Without METER, env is left as it is.
+const METER = KEY + "_METER";
+const R2_CLASS_A = new Set(["put", "list", "createMultipartUpload"]);
+const R2_CLASS_B = new Set(["get", "head"]);
+let meterCfg = null, meterRaw = null, pending = {}, lastFlush = Date.now();
+const unwrapped = new WeakMap();
+const count = (k, n = 1) => { if (n) pending[k] = (pending[k] ?? 0) + n; };
+const flush = (cfg, ctx) => {
+  if (Date.now() - lastFlush < 5000) return;
+  const body = pending; pending = {}; lastFlush = Date.now();
+  if (!Object.keys(body).length) return;
+  const p = fetch(cfg.url, { method: "POST", headers: { authorization: "Bearer " + cfg.token, "content-type": "application/json" }, body: JSON.stringify({ [cfg.app]: body }) })
+    .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); })
+    .catch(() => { for (const [k, v] of Object.entries(body)) count(k, v); });
+  try { ctx?.waitUntil?.(p); } catch {}
 };
-// wrapDefault puts the door in front of the app's default export.
+const pass = (t, k) => { const v = Reflect.get(t, k, t); return typeof v === "function" ? v.bind(t) : v; };
+const d1Result = (r) => { count("d1_queries"); count("d1_rows_read", r?.meta?.rows_read ?? 0); count("d1_rows_written", r?.meta?.rows_written ?? 0); return r; };
+function meterStmt(s, tick) {
+  const p = new Proxy(s, { get(t, k) {
+    if (k === "bind") return (...a) => meterStmt(t.bind(...a), tick);
+    if (k === "all" || k === "run") return async (...a) => { const r = d1Result(await t[k](...a)); tick(); return r; };
+    if (k === "raw") return async (...a) => { const r = await t.raw(...a); count("d1_queries"); count("d1_rows_read", Array.isArray(r) ? r.length : 0); tick(); return r; };
+    if (k === "first") return async (...a) => { const r = await t.first(...a); count("d1_queries"); count("d1_rows_read", r == null ? 0 : 1); tick(); return r; };
+    return pass(t, k);
+  } });
+  unwrapped.set(p, s);
+  return p;
+}
+function meterD1(db, tick) {
+  return new Proxy(db, { get(t, k) {
+    if (k === "prepare") return (sql) => meterStmt(t.prepare(sql), tick);
+    if (k === "batch") return async (list, ...a) => { const out = await t.batch(list.map((s) => unwrapped.get(s) ?? s), ...a); for (const r of out ?? []) d1Result(r); tick(); return out; };
+    if (k === "exec") return async (...a) => { const out = await t.exec(...a); count("d1_queries", out?.count ?? 1); tick(); return out; };
+    if (k === "withSession") return (...a) => meterD1(t.withSession(...a), tick);
+    return pass(t, k);
+  } });
+}
+function meterKV(kv, tick) {
+  const ops = { get: "kv_reads", getWithMetadata: "kv_reads", put: "kv_writes", delete: "kv_deletes", list: "kv_lists" };
+  return new Proxy(kv, { get(t, k) {
+    if (!ops[k]) return pass(t, k);
+    return async (...a) => { const r = await t[k](...a); count(ops[k], Array.isArray(a[0]) ? a[0].length : 1); tick(); return r; };
+  } });
+}
+function meterUpload(u, tick) {
+  return new Proxy(u, { get(t, k) {
+    if (k === "uploadPart" || k === "complete" || k === "abort") return async (...a) => { const r = await t[k](...a); count("r2_class_a"); tick(); return r; };
+    return pass(t, k);
+  } });
+}
+function meterR2(b, tick) {
+  return new Proxy(b, { get(t, k) {
+    if (k === "resumeMultipartUpload") return (...a) => meterUpload(t.resumeMultipartUpload(...a), tick);
+    if (!R2_CLASS_A.has(k) && !R2_CLASS_B.has(k)) return pass(t, k);
+    return async (...a) => {
+      const r = await t[k](...a);
+      count(R2_CLASS_A.has(k) ? "r2_class_a" : "r2_class_b"); tick();
+      return k === "createMultipartUpload" ? meterUpload(r, tick) : r;
+    };
+  } });
+}
+const meters = { d1: meterD1, kv: meterKV, r2: meterR2 };
+export function meterEnv(env, ctx) {
+  const raw = env?.[METER];
+  if (!raw) return env;
+  if (raw !== meterRaw) { try { meterCfg = JSON.parse(raw); } catch { meterCfg = null; } meterRaw = raw; }
+  const cfg = meterCfg;
+  if (!cfg?.bindings || !cfg.url) return env;
+  const tick = () => flush(cfg, ctx);
+  const made = new Map();
+  return new Proxy(env, { get(t, k) {
+    const v = Reflect.get(t, k);
+    const kind = typeof k === "string" ? cfg.bindings[k] : undefined;
+    if (!kind || !v || !meters[kind]) return v;
+    if (!made.has(k)) made.set(k, meters[kind](v, tick));
+    return made.get(k);
+  } });
+}
+// wrapDefault puts the door in front of the app's default export, and the
+// meter (if any) in its env.
 export const wrapDefault = (D) => typeof D === "function"
   ? class extends D {
+      constructor(ctx, env) { super(ctx, meterEnv(env, ctx)); this[STATE] = env; }
       async fetch(request) {
-        return (await workerDoor(request, this.env)) ?? super.fetch(request);
+        return (await workerDoor(request, this[STATE])) ?? super.fetch(request);
       }
     }
-  : {
-      ...bound(D),
-      async fetch(request, env, ctx) {
+  : (() => {
+      // Each handler (fetch, scheduled, queue, ...) gets the metered env.
+      const h = {};
+      for (const k of Object.keys(D ?? {})) {
+        h[k] = typeof D[k] === "function" ? (a, env, ctx, ...rest) => D[k].call(D, a, meterEnv(env, ctx), ctx, ...rest) : D[k];
+      }
+      h.fetch = async (request, env, ctx) => {
         const r = await workerDoor(request, env);
         if (r) return r;
         if (typeof D?.fetch !== "function") return new Response("Not found", { status: 404 });
-        return D.fetch(request, env, ctx);
-      },
-    };
+        return D.fetch(request, meterEnv(env, ctx), ctx);
+      };
+      return h;
+    })();
 `

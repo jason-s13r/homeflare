@@ -15,12 +15,16 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/door"
 )
 
+// meterTarget is where the wrapper's meter posts counts.
+type meterTarget struct{ App, URL, Token string }
+
 // addDoor puts the door in front of the project's main module. The door
 // reaches each of the Worker's own Durable Object classes through the
 // Worker's own binding to it (celld allows one binding per class), named
-// in the var Binding+"_NS"; the door key is the var Binding. A Worker
-// without a binding to a class of its own is left as it is.
-func addDoor(work string, cfg map[string]any, key string) error {
+// in the var Binding+"_NS"; the door key is the var Binding. With meter,
+// the Worker's D1, KV and R2 bindings are counted (the var Binding+"_METER";
+// celld doesn't meter them itself). A Worker with neither is left as it is.
+func addDoor(work string, cfg map[string]any, key string, meter *meterTarget) error {
 	main, _ := cfg["main"].(string)
 	if main == "" {
 		return nil
@@ -40,7 +44,19 @@ func addDoor(work string, cfg map[string]any, key string) error {
 		via[cls] = name
 		classes = append(classes, cls)
 	}
-	if len(classes) == 0 {
+	metered := map[string]string{}
+	if meter != nil && meter.URL != "" {
+		for _, k := range [][2]string{{"d1_databases", "d1"}, {"kv_namespaces", "kv"}, {"r2_buckets", "r2"}} {
+			list, _ := cfg[k[0]].([]any)
+			for _, b := range list {
+				m, _ := b.(map[string]any)
+				if name, _ := m["binding"].(string); name != "" {
+					metered[name] = k[1]
+				}
+			}
+		}
+	}
+	if len(classes) == 0 && len(metered) == 0 {
 		return nil
 	}
 	sort.Strings(classes)
@@ -56,6 +72,13 @@ func addDoor(work string, cfg map[string]any, key string) error {
 		vars = map[string]any{}
 	}
 	vars[door.Binding] = key
+	if len(metered) > 0 {
+		b, err := json.Marshal(map[string]any{"app": meter.App, "url": meter.URL, "token": meter.Token, "bindings": metered})
+		if err != nil {
+			return err
+		}
+		vars[door.Binding+"_METER"] = string(b)
+	}
 	b, err := json.Marshal(via) // celld's vars are strings
 	if err != nil {
 		return err

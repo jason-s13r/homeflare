@@ -245,7 +245,7 @@ func Build(groups map[string][]string, days map[string]map[string]Counts, now ti
 	r := Report{
 		Month: now.Format("2006-01"), Today: today, DaysElapsed: round(elapsed, 2), DaysInMonth: int(inMonth),
 		TiersAsOf: TiersAsOf, Tiers: Tiers,
-		Metered: "Requests of every Worker; D1 rows and queries, KV and R2 operations of Workers in workerd pools. Not metered: CPU time, Durable Objects.",
+		Metered: "Requests of every Worker; D1 rows and queries, KV and R2 operations of every Worker (a celld Worker's from its first deploy that counts them). Not metered: CPU time, Durable Objects.",
 	}
 	pools := make([]string, 0, len(groups))
 	for p := range groups {

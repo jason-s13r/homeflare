@@ -67,6 +67,9 @@ type Runtime struct {
 	// DoorURL is where the platform reaches an app's runtime
 	// (http://homeflare-runtime-<app>:8080 by default).
 	DoorURL func(app string) string
+	// Meter is where an app's wrapper posts its D1, KV and R2 counts, and
+	// with what token; nil meters nothing.
+	Meter func(app string) (url, token string)
 	// RemoveCache removes an app's local volume (homeflare-runtime-<app>)
 	// when its data is deleted; nil leaves it.
 	RemoveCache func(ctx context.Context, app string) error
@@ -166,7 +169,12 @@ func (r *Runtime) prepare(req runtime.DeployRequest) (string, Converted, error) 
 		return "", Converted{}, fmt.Errorf("copy project: %w", err)
 	}
 	if r.DoorKey != nil {
-		if err := addDoor(work, conv.Config, r.DoorKey(req.App)); err != nil {
+		var meter *meterTarget
+		if r.Meter != nil {
+			u, t := r.Meter(req.App)
+			meter = &meterTarget{App: req.App, URL: u, Token: t}
+		}
+		if err := addDoor(work, conv.Config, r.DoorKey(req.App), meter); err != nil {
 			os.RemoveAll(work)
 			return "", Converted{}, fmt.Errorf("door: %w", err)
 		}

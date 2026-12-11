@@ -148,6 +148,13 @@ func run(log *slog.Logger) error {
 			return hex.EncodeToString(m.Sum(nil))
 		},
 	}
+	if cfg.TelemetryURL != "" && cfg.TelemetryURL != "off" {
+		// celld doesn't meter D1, KV and R2: each app's wrapper counts them
+		// and posts here (see usageApp below).
+		rt.Meter = func(app string) (string, string) {
+			return strings.TrimSuffix(cfg.TelemetryURL, "/") + "/usage-app/" + url.PathEscape(app), tel.Token(usageAppSubject(app))
+		}
+	}
 	if pm != nil {
 		rt.RemoveCache = func(ctx context.Context, app string) error { return pm.RemoveVolume(ctx, "homeflare-runtime-"+app) }
 	}
@@ -396,6 +403,19 @@ func run(log *slog.Logger) error {
 			st.View(func(s store.State) {
 				a := s.FindApp(app)
 				in = a != nil && a.Runtime == store.PoolRuntime && a.Pool == p
+			})
+			return in
+		},
+	})
+	// ... and a celld app's wrapper posts its own (the pool: the app).
+	mux.Handle("POST /otlp/usage-app/{pool}", usage.Ingest{
+		Store: deps.Usage,
+		Token: func(app string) string { return tel.Token(usageAppSubject(app)) },
+		InPool: func(p, app string) bool {
+			in := false
+			st.View(func(s store.State) {
+				a := s.FindApp(app)
+				in = a != nil && p == app && a.Runtime != store.PoolRuntime
 			})
 			return in
 		},
@@ -995,3 +1015,6 @@ func poolContainers(cfg config.Config, reg *registry.Service, pm *podman.Client,
 		MemoryBudgetMB: budget, Privileged: privileged, EdgeDNAT: edge,
 	}
 }
+
+// usageAppSubject is what a celld app's usage token is made from.
+func usageAppSubject(app string) string { return "usage-app:" + app }
