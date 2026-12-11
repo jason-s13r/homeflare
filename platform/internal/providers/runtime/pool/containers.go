@@ -91,5 +91,6 @@ func (r *Runtime) engineEnv(pool, instance string) map[string]string {
 		"HF_MEMORY_BUDGET_MB": strconv.Itoa(c.MemoryBudgetMB),
 		"HF_REGISTRY":         c.Registry, "HF_REGISTRY_AUTH": c.RegistryAuth,
 		"HF_FENCE_IMAGE": c.FenceImage, "HF_ROOTLESS_NETNS": c.RootlessNetns,
+		"HF_EDGE_DNAT": c.EdgeDNAT, "HF_PRIVATE_PORTS": fmt.Sprintf("%d,%d,%d", ClusterPort, HTTPPort, AdminPort),
 	}
 }

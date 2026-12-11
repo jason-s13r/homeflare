@@ -35,6 +35,14 @@
 //	HF_FENCE_IMAGE       an image with nft
 //	HF_ROOTLESS_NETNS    the engine's rootless network namespace (the bridge
 //	                     fence's place); empty: a rootful engine, fenced in the host's
+//	HF_EDGE_DNAT         <LAN ip>:<port>=<host>:<port>: containers' connections to
+//	                     this machine's LAN address go to Caddy's Workers-only
+//	                     listener instead (a Worker's internal hostname resolves
+//	                     to the LAN, which the fence refuses), as celld's fence
+//	                     does; through this engine, since Podman isolates
+//	                     networks from each other
+//	HF_PRIVATE_PORTS     the instance's own ports (cluster, router, admin),
+//	                     which containers may not reach
 package main
 
 import (
@@ -89,16 +97,19 @@ type class struct {
 type engine struct {
 	upstream, session, pool, instance, network string
 	classes, registry, registryAuth            string
-	fenceImage, rootlessNetns                  string
+	fenceImage, rootlessNetns, edgeDNAT        string
+	privatePorts                               string
 	budget                                     int64 // bytes; 0: none
 	api                                        *http.Client
 
 	mu       sync.Mutex
 	self     string // the instance's address on the containers network
 	subnet   string
-	bridge   string   // the containers network's bridge interface
-	own      []string // the instance's networks' subnets
-	fenced   bool
+	bridge   string            // the containers network's bridge interface
+	own      []string          // the instance's networks' subnets
+	fenced   string            // the instance fence's rules as last loaded
+	bridgeAt string            // the bridge fence's rules as last loaded
+	edgeAt   string            // where the edge relay listens: <self>:<port>
 	relays   map[string]string // sidecar -> 127.0.0.1 port
 	admitted sync.Mutex
 }
@@ -109,6 +120,7 @@ func main() {
 		pool: os.Getenv("HF_POOL"), instance: os.Getenv("HF_INSTANCE"), network: os.Getenv("HF_CONTAINERS_NETWORK"),
 		classes: os.Getenv("HF_CLASSES"), registry: os.Getenv("HF_REGISTRY"), registryAuth: os.Getenv("HF_REGISTRY_AUTH"),
 		fenceImage: os.Getenv("HF_FENCE_IMAGE"), rootlessNetns: os.Getenv("HF_ROOTLESS_NETNS"),
+		edgeDNAT: os.Getenv("HF_EDGE_DNAT"), privatePorts: os.Getenv("HF_PRIVATE_PORTS"),
 		relays: map[string]string{},
 	}
 	if mb, _ := strconv.ParseInt(os.Getenv("HF_MEMORY_BUDGET_MB"), 10, 64); mb > 0 {
@@ -211,9 +223,28 @@ func (e *engine) fence(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	table := "homeflare_pool_" + regexp.MustCompile(`[^a-zA-Z0-9_]`).ReplaceAllString(e.pool, "_")
+	dnat, allow := "", ""
+	if from, relay, err := e.edgeRelay(); err != nil {
+		log.Printf("edge redirect off: %v", err)
+	} else if from != "" {
+		// To this instance's relay, on the same bridge: Podman's isolation
+		// drops traffic between networks. The masquerade sends the relay's
+		// replies back through here, to be un-NATed.
+		fh, fp, _ := net.SplitHostPort(from)
+		rh, rp, _ := net.SplitHostPort(relay)
+		dnat = fmt.Sprintf(`
+  chain bridge_dnat {
+    type nat hook prerouting priority dstnat - 10; policy accept;
+    iifname %[1]q ip daddr %[2]s tcp dport %[3]s dnat ip to %[4]s
+  }
+  chain bridge_snat {
+    type nat hook postrouting priority srcnat - 10; policy accept;
+    oifname %[1]q ip daddr %[5]s tcp dport %[6]s ct status dnat masquerade
+  }`, e.bridge, fh, fp, relay, rh, rp)
+	}
 	bridgeRules := fmt.Sprintf(`table inet %[1]s
 delete table inet %[1]s
-table inet %[1]s {
+table inet %[1]s {%[6]s
   chain bridge_input {
     type filter hook input priority -10; policy accept;
     iifname %[2]q ct state established,related accept
@@ -223,27 +254,48 @@ table inet %[1]s {
   chain bridge_forward {
     type filter hook forward priority -10; policy accept;
     iifname %[2]q ct state established,related accept
-    iifname %[2]q ip daddr %[3]s accept
+    iifname %[2]q ip daddr %[3]s accept%[7]s
     iifname %[2]q ip daddr { %[4]s } reject
     iifname %[2]q ip6 daddr { %[5]s } reject
   }
 }
-`, table, e.bridge, e.subnet, private4, private6)
+`, table, e.bridge, e.subnet, private4, private6, dnat, allow)
 	bridgeNS := "host"
 	if e.rootlessNetns != "" {
 		bridgeNS = "ns:" + e.rootlessNetns
 	}
 	// The bridge fence: checked every time, since a new rootless network
 	// namespace starts without it.
-	if err := e.nft(ctx, bridgeNS, "nft list table inet "+table+" >/dev/null 2>&1 || printf '%s' \"$NFT\" | nft -f -", bridgeRules); err != nil {
+	// Rules that changed (the pod's address, say) load again in any case.
+	script := "nft list table inet " + table + " >/dev/null 2>&1 || printf '%s' \"$NFT\" | nft -f -"
+	if bridgeRules != e.bridgeAt {
+		script = "printf '%s' \"$NFT\" | nft -f -"
+	}
+	if err := e.nft(ctx, bridgeNS, script, bridgeRules); err != nil {
 		return fmt.Errorf("bridge fence: %w", err)
 	}
-	if e.fenced {
-		return nil
+	e.bridgeAt = bridgeRules
+	// workerd dials containers' intercepted HTTPS itself, from here: the
+	// edge redirect applies to the instance too.
+	edgeOut := ""
+	if from, to, err := e.edge(); err == nil && from != "" {
+		fh, fp, _ := net.SplitHostPort(from)
+		th, tp, _ := net.SplitHostPort(to)
+		// The route to the LAN chose the source address; the masquerade
+		// gives the redirected connection the pool network's, for replies.
+		edgeOut = fmt.Sprintf(`
+  chain edge_output {
+    type nat hook output priority -110; policy accept;
+    ip daddr %s tcp dport %s dnat ip to %s
+  }
+  chain edge_postrouting {
+    type nat hook postrouting priority 90; policy accept;
+    ip daddr %s tcp dport %s ct status dnat masquerade
+  }`, fh, fp, to, th, tp)
 	}
 	instanceRules := fmt.Sprintf(`table inet homeflare_engine
 delete table inet homeflare_engine
-table inet homeflare_engine {
+table inet homeflare_engine {%[5]s
   chain output {
     type filter hook output priority 0; policy accept;
     ct state established,related accept
@@ -251,13 +303,16 @@ table inet homeflare_engine {
     ip daddr { %[1]s } accept
     ip daddr { %[2]s } reject
     ip6 daddr { %[3]s } reject
-  }
+  }%[4]s
 }
-`, strings.Join(e.own, ", "), private4, private6)
+`, strings.Join(e.own, ", "), private4, private6, e.privateInput(), edgeOut)
+	if e.fenced == instanceRules {
+		return nil
+	}
 	if err := e.nft(ctx, "container:"+e.instance, "printf '%s' \"$NFT\" | nft -f -", instanceRules); err != nil {
 		return fmt.Errorf("instance fence: %w", err)
 	}
-	e.fenced = true
+	e.fenced = instanceRules
 	log.Printf("fenced: the instance and bridge %s reach the Internet and %v only", e.bridge, e.own)
 	return nil
 }
@@ -412,6 +467,15 @@ func (e *engine) create(ctx context.Context, name string, req map[string]any) er
 	if c.Privileged {
 		hc["CapAdd"] = appendNew(hc["CapAdd"], runnerCaps)
 		hc["SecurityOpt"] = appendNew(hc["SecurityOpt"], runnerSecurity)
+		// The nested engine's storage, on the host's disk: overlayfs can't
+		// stack on the container's own. It goes with the container (v=true
+		// on every delete), as celld's does.
+		vols, _ := req["Volumes"].(map[string]any)
+		if vols == nil {
+			vols = map[string]any{}
+		}
+		vols["/var/lib/docker"] = map[string]any{}
+		req["Volumes"] = vols
 	}
 	return e.admit(ctx, name, mem)
 }
@@ -500,6 +564,9 @@ func (e *engine) proxy() http.Handler {
 				}
 			case r.In.Method == http.MethodDelete && deleteRE.MatchString(path):
 				e.forget(deleteRE.FindStringSubmatch(path)[1])
+				q := r.Out.URL.Query()
+				q.Set("v", "true") // a runner's engine storage goes with it
+				r.Out.URL.RawQuery = q.Encode()
 			}
 		},
 		ModifyResponse: func(res *http.Response) error {
@@ -601,4 +668,97 @@ func (e *engine) answerSidecar(name string, doc map[string]any) {
 	}
 	ports[ingressKey] = []any{map[string]any{"HostIp": "127.0.0.1", "HostPort": p}}
 	ns["Ports"] = ports
+}
+
+// privateInput is the instance fence's input chain: containers, on the
+// containers network, reach the egress listeners and the edge relay, never
+// the instance's own ports (an admin port that runs D1 queries, say).
+func (e *engine) privateInput() string {
+	var ports []string
+	for _, p := range strings.Split(e.privatePorts, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			ports = append(ports, p)
+		}
+	}
+	if len(ports) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(`
+  chain input {
+    type filter hook input priority 0; policy accept;
+    iifname "lo" accept
+    ip saddr %s tcp dport { %s } reject with tcp reset
+  }`, e.subnet, strings.Join(ports, ", "))
+}
+
+// edgeRelay starts, once, the relay containers' edge connections are sent
+// to, on this instance's address on the containers network: from is the
+// LAN address they dial, relay where they're sent.
+func (e *engine) edgeRelay() (from, relay string, err error) {
+	from, to, err := e.edge()
+	if err != nil || from == "" {
+		return "", "", err
+	}
+	if e.edgeAt == "" {
+		_, port, _ := net.SplitHostPort(to)
+		at := net.JoinHostPort(e.self, port)
+		l, err := net.Listen("tcp", at)
+		if err != nil {
+			return "", "", err
+		}
+		e.edgeAt = at
+		_, target, _ := strings.Cut(e.edgeDNAT, "=")
+		go serveRelay(l, target)
+	}
+	return from, e.edgeAt, nil
+}
+
+// serveRelay copies each connection to target, resolved each time (the
+// pod's address changes when it restarts).
+func serveRelay(l net.Listener, target string) {
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		go func() {
+			defer c.Close()
+			u, err := net.DialTimeout("tcp", target, 5*time.Second)
+			if err != nil {
+				return
+			}
+			defer u.Close()
+			go func() { _, _ = io.Copy(u, c); u.(*net.TCPConn).CloseWrite() }()
+			_, _ = io.Copy(c, u)
+		}()
+	}
+}
+
+// edge is HF_EDGE_DNAT with its target resolved: from (the LAN address and
+// port) and to (an IPv4 address and port); both empty when it's off.
+func (e *engine) edge() (from, to string, err error) {
+	if e.edgeDNAT == "" {
+		return "", "", nil
+	}
+	from, target, ok := strings.Cut(e.edgeDNAT, "=")
+	if !ok {
+		return "", "", fmt.Errorf("HF_EDGE_DNAT %q isn't <ip>:<port>=<host>:<port>", e.edgeDNAT)
+	}
+	host, port, err := net.SplitHostPort(target)
+	if err != nil {
+		return "", "", err
+	}
+	if _, _, err := net.SplitHostPort(from); err != nil {
+		return "", "", err
+	}
+	addrs, err := net.LookupIP(host)
+	if err != nil {
+		return "", "", err
+	}
+	for _, a := range addrs {
+		if a.To4() != nil {
+			return from, net.JoinHostPort(a.String(), port), nil
+		}
+	}
+	return "", "", fmt.Errorf("%s has no IPv4 address", host)
 }

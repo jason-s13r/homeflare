@@ -44,6 +44,9 @@ func TestCreateSizes(t *testing.T) {
 	if caps := hc["CapAdd"].([]string); len(caps) != len(runnerCaps) {
 		t.Errorf("caps %v", caps)
 	}
+	if _, ok := req["Volumes"].(map[string]any)["/var/lib/docker"]; !ok {
+		t.Error("no volume for the nested engine")
+	}
 	req = map[string]any{"HostConfig": map[string]any{"NetworkMode": "container:x"}}
 	_ = e.create(context.Background(), "workerd-s-app-Small-"+id, req)
 	if hc := req["HostConfig"].(map[string]any); hc["Memory"] != int64(256<<20) || hc["CapAdd"] != nil {

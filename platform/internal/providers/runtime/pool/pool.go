@@ -120,8 +120,11 @@ func (r *Runtime) poolDir(pool string) string { return filepath.Join(r.Root, poo
 type Containers struct {
 	Socket, EngineBin, FenceImage, RootlessNetns, Sidecar string
 	Registry, RegistryAuth                                string
-	MemoryBudgetMB                                        int
-	Privileged                                            []string
+	// EdgeDNAT sends containers' connections to this machine's LAN address
+	// to Caddy's Workers-only listener: "<ip>:443=homeflare:8444".
+	EdgeDNAT       string
+	MemoryBudgetMB int
+	Privileged     []string
 }
 
 // Bucket is the pool's bucket name.

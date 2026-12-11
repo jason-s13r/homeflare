@@ -956,13 +956,20 @@ func poolContainers(cfg config.Config, reg *registry.Service, pm *podman.Client,
 			privileged = append(privileged, c)
 		}
 	}
-	log.Info("workerd pools run containers", "budget_mb", budget, "nested_engine_classes", privileged)
+	// As celld's fence does: a Worker's internal hostname resolves to the
+	// edge's LAN address, which the fence refuses; HTTPS there goes to
+	// Caddy's Workers-only listener instead.
+	edge := ""
+	if ip := net.ParseIP(cfg.EdgeIP); cfg.ContainersEdge && ip != nil && ip.To4() != nil {
+		edge = fmt.Sprintf("%s:443=homeflare:%d", ip, caddy.ContainerEdgePort)
+	}
+	log.Info("workerd pools run containers", "budget_mb", budget, "nested_engine_classes", privileged, "edge", edge)
 	return &pool.Containers{
 		Socket: cfg.ContainersSocket, EngineBin: getenv("HOMEFLARE_POOL_ENGINE", "/usr/local/bin/homeflare-pool-engine"),
 		FenceImage:    getenv("HOMEFLARE_FENCE_IMAGE", "localhost/homeflare-platform:latest"),
 		RootlessNetns: cfg.ContainersFenceNetns,
 		Sidecar:       getenv("HOMEFLARE_CONTAINER_SIDECAR", "docker.io/cloudflare/proxy-everything:main"),
 		Registry:      reg.Host, RegistryAuth: base64.URLEncoding.EncodeToString(auth),
-		MemoryBudgetMB: budget, Privileged: privileged,
+		MemoryBudgetMB: budget, Privileged: privileged, EdgeDNAT: edge,
 	}
 }
