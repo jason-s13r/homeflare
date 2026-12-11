@@ -51,6 +51,9 @@ type Service struct {
 	Cipher   *secrets.Cipher
 	BuildDir string        // stored uploads: <BuildDir>/<app>/<build>.tar.gz
 	Edge     *edge.Service // optional: adds custom domains from routes
+	// NewAppRuntime is where a new Worker runs unless told otherwise
+	// (HOMEFLARE_NEW_APP_RUNTIME): see Place.
+	NewAppRuntime string
 	// Pools, when set, updates a pool an app leaves.
 	Pools PoolReconciler
 	Log   *slog.Logger

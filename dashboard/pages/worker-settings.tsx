@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
-import { Banner, Button, Checkbox, Dialog, Input, Select } from "@cloudflare/kumo";
+import { Banner, Button, Checkbox, Dialog, Input } from "@cloudflare/kumo";
 import { ArchiveIcon, ArrowClockwiseIcon, PlayIcon, StopIcon, TrashIcon } from "@phosphor-icons/react";
 import { api, type App } from "../api";
-import { notifyError, toasts, useLoad } from "../lib";
+import { notifyError, toasts } from "../lib";
 import { Section } from "./worker";
+import { pickedRuntime, RuntimePicker, runtimeReady } from "../components/runtime-picker";
 
 type Action = "start" | "stop" | "restart" | "archive" | "unarchive";
 
@@ -117,7 +118,7 @@ export function SettingsTab({ app, onChange }: { app: App; onChange: () => void 
 const runtimes = {
   celld: "celld: Homeflare's default. Its data lives in the app's fleet bucket.",
   workerd: "workerd: Cloudflare's open-source runtime. Its data lives in a volume on this machine. No containers, Email Sending, service bindings, or Dashboard data browsers yet.",
-  pool: "A workerd pool: Workers of the pool run together in a workerd cluster and share its D1, KV and R2. Moving in doesn't copy data: deploy/scripts/migrate-celld.sh copies a celld app's. No containers or Secrets Store yet; service bindings, queue consumers and Workflow bindings only within the pool.",
+  pool: "A workerd pool: Workers of the pool run together in a workerd cluster and share its D1, KV and R2. Moving in doesn't copy data: deploy/scripts/migrate-celld.sh copies a celld app's. Service bindings, queue consumers and Workflow bindings reach only Workers in the same pool.",
 } as const;
 
 const describe = (target: string) => (target.startsWith("pool:") ? runtimes.pool : runtimes[target as "celld" | "workerd"]);
@@ -127,13 +128,10 @@ const label = (target: string) => (target.startsWith("pool:") ? `the pool ${targ
 // its current build on the new one.
 function RuntimeSection({ app, onChange }: { app: App; onChange: () => void }) {
   const current = app.runtime_name === "pool" ? `pool:${app.pool}` : (app.runtime_name ?? "celld");
-  const pools = useLoad(api.pools);
-  const targets: Record<string, string> = { celld: "celld", workerd: "workerd" };
-  for (const p of pools.data ?? []) targets[`pool:${p.name}`] = `pool ${p.name}`;
-  if (!pools.data?.some((p) => p.name === "default")) targets["pool:default"] = "pool default (new)";
-  delete targets[current];
   const [target, setTarget] = useState<string>();
-  const other = target ?? Object.keys(targets)[0];
+  const [newPool, setNewPool] = useState("");
+  const choice = target ?? (current === "celld" ? "workerd" : "celld");
+  const other = pickedRuntime(choice, newPool);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const move = async () => {
@@ -158,8 +156,8 @@ function RuntimeSection({ app, onChange }: { app: App; onChange: () => void }) {
               Runs on <b className="text-kumo-default">{label(current)}</b>.
             </span>
             <div className="flex items-end gap-2">
-              <Select label="Move to" className="w-52" items={targets} value={other} onValueChange={(v) => setTarget(String(v))} />
-              <Button disabled={!app.current || !other} onClick={() => setOpen(true)}>
+              <RuntimePicker label="Move to" value={choice} onChange={setTarget} newPool={newPool} onNewPool={setNewPool} exclude={current} />
+              <Button disabled={!app.current || !runtimeReady(choice, newPool)} onClick={() => setOpen(true)}>
                 Move
               </Button>
             </div>

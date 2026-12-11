@@ -34,6 +34,8 @@ func (h *handlers) putSource(w http.ResponseWriter, r *http.Request, _ auth.Prin
 		Files  map[string]*deploy.FileChange `json:"files"`
 		Fresh  bool                          `json:"fresh"`
 		Source string                        `json:"source"`
+		// Runtime places a new Worker (see deploy.Place).
+		Runtime string `json:"runtime"`
 	}
 	// Static uploads come base64-encoded, so allow for the overhead.
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, deploy.MaxUpload*4/3+1<<20)).Decode(&req); err != nil {
@@ -43,6 +45,12 @@ func (h *handlers) putSource(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	source := "editor"
 	if req.Source == "dashboard" {
 		source = "dashboard"
+	}
+	if req.Fresh {
+		if err := h.d.Deploy.Place(r.PathValue("app"), req.Runtime); err != nil {
+			h.respondDeploy(w, r, deploy.Result{}, err)
+			return
+		}
 	}
 	res, err := h.d.Deploy.DeployFiles(r.Context(), r.PathValue("app"), req.Fresh, req.Files, source)
 	h.respondDeploy(w, r, res, err)

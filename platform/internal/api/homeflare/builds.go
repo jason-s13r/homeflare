@@ -191,6 +191,8 @@ func (h *handlers) putGit(w http.ResponseWriter, r *http.Request, p auth.Princip
 	var req struct {
 		builds.ConfigInput
 		Build bool `json:"build"`
+		// Runtime places a new Worker (see deploy.Place).
+		Runtime string `json:"runtime"`
 	}
 	if !api.DecodeJSON(w, r, &req) {
 		return
@@ -207,6 +209,10 @@ func (h *handlers) putGit(w http.ResponseWriter, r *http.Request, p auth.Princip
 		if err := svc.RemoveWebhook(r.Context(), app); err != nil {
 			msgs = append(msgs, api.Message{Code: 10103, Message: "Couldn't remove the old repository's webhook: " + err.Error()})
 		}
+	}
+	if err := h.d.Deploy.Place(app, req.Runtime); err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
 	}
 	g, err := svc.Connect(app, p.User.ID, req.ConfigInput)
 	if err != nil {

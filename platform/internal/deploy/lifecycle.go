@@ -234,6 +234,41 @@ func parseRuntime(name string) (rt, pool string) {
 	return name, ""
 }
 
+// Place gives a Worker that doesn't exist yet its runtime ("celld",
+// "workerd", "pool" or "pool:<name>", creating the pool if it's new; ""
+// for NewAppRuntime), so its first deploy runs there. An existing Worker
+// stays where it is: move it with SetRuntime.
+func (s *Service) Place(app, runtime string) error {
+	if err := ValidApp(app); err != nil {
+		return UserError{err}
+	}
+	if runtime == "" {
+		runtime = s.NewAppRuntime
+	}
+	name, pool := parseRuntime(runtime)
+	if name == "" {
+		name = "celld"
+	}
+	if !slices.Contains(Runtimes, name) {
+		return UserError{fmt.Errorf("unknown runtime %q: use celld, workerd, pool or pool:<name>", runtime)}
+	}
+	if pool != "" {
+		if err := s.EnsurePoolRecord(pool); err != nil {
+			return err
+		}
+	}
+	if name == "celld" {
+		name = ""
+	}
+	return s.Store.Update(func(st *store.State) error {
+		if st.FindApp(app) == nil {
+			t := now(s.Now)
+			st.Apps = append(st.Apps, store.App{Name: app, Runtime: name, Pool: pool, CreatedOn: t, ModifiedOn: t})
+		}
+		return nil
+	})
+}
+
 // PoolReconciler brings a pool up to date (its router, its instances), as
 // after an app leaves it.
 type PoolReconciler interface {
@@ -358,6 +393,9 @@ func (s *Service) EnsurePoolRecord(name string) error {
 }
 
 var poolName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+
+// ValidPoolName reports whether name can name a pool.
+func ValidPoolName(name string) bool { return poolName.MatchString(name) && name != "homeflare" }
 
 func now(f func() time.Time) time.Time {
 	if f != nil {

@@ -18,6 +18,7 @@ import {
 } from "@phosphor-icons/react";
 import { api, type FileChange, type GitInput } from "../api";
 import { GitForm } from "../components/git-form";
+import { pickedRuntime, RuntimePicker, runtimeReady } from "../components/runtime-picker";
 import { notifyError, toasts, useLoad, workerPath } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { bytes } from "./r2";
@@ -204,13 +205,15 @@ function NameInput({
 
 function ImportForm({ onCreated }: { onCreated: (name: string) => void }) {
   const [name, setName] = useState("");
+  const [runtime, setRuntime] = useState("");
+  const [newPool, setNewPool] = useState("");
   const nameError = useNameCheck(name);
   const [busy, setBusy] = useState(false);
   const submit = async (input: GitInput) => {
-    if (!name || nameError) return;
+    if (!name || nameError || !runtimeReady(runtime, newPool)) return;
     setBusy(true);
     try {
-      const res = await api.putGit(name, { ...input, build: true });
+      const res = await api.putGit(name, { ...input, build: true, runtime: pickedRuntime(runtime, newPool) });
       for (const m of res.messages)
         toasts.add({
           title: "Connected",
@@ -247,6 +250,7 @@ function ImportForm({ onCreated }: { onCreated: (name: string) => void }) {
             error={nameError}
             description="Also its subdomain. The Wrangler config's name must match it."
           />
+          <RuntimePicker value={runtime} onChange={setRuntime} newPool={newPool} onNewPool={setNewPool} withDefault />
         </GitForm>
       </LayerCard.Primary>
     </LayerCard>
@@ -264,11 +268,14 @@ function CreateForm({
   const [spa, setSpa] = useState(true);
   const [picked, setPicked] = useState<Picked[]>([]);
   const [busy, setBusy] = useState(false);
+  const [runtime, setRuntime] = useState("");
+  const [newPool, setNewPool] = useState("");
 
   const nameError = useNameCheck(name);
   const ready =
     name &&
     !nameError &&
+    runtimeReady(runtime, newPool) &&
     (kind !== "upload" ||
       picked.some((p) => p.path === "index.html" || p.path.endsWith(".html")));
 
@@ -299,7 +306,7 @@ function CreateForm({
             encoding: "base64",
           };
       }
-      await api.putSource(name, files, { fresh: true, source: "dashboard" });
+      await api.putSource(name, files, { fresh: true, source: "dashboard", runtime: pickedRuntime(runtime, newPool) });
       onCreated(name);
     } catch (e) {
       notifyError(e, "Couldn't create the Worker");
@@ -312,6 +319,7 @@ function CreateForm({
     <LayerCard className="mt-4">
       <LayerCard.Primary className="space-y-4">
         <NameInput name={name} setName={setName} error={nameError} />
+        <RuntimePicker value={runtime} onChange={setRuntime} newPool={newPool} onNewPool={setNewPool} withDefault />
         {kind === "upload" && (
           <>
             <DropZone picked={picked} onPick={setPicked} />

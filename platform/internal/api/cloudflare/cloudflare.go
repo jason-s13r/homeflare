@@ -5,6 +5,8 @@ package cloudflare
 import (
 	"errors"
 	"net/http"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/api"
@@ -288,7 +290,17 @@ func (h *handlers) accountPool(id string) (string, bool) {
 // requestPool is the request's pool ("" for Homeflare's account); it
 // answers 404 for an unknown account.
 func (h *handlers) requestPool(w http.ResponseWriter, r *http.Request) (string, bool) {
-	pool, ok := h.accountPool(r.PathValue("account_id"))
+	id := r.PathValue("account_id")
+	pool, ok := h.accountPool(id)
+	// A pool's name works as its account id, and a Worker deployed under a
+	// new one (CLOUDFLARE_ACCOUNT_ID=shop) creates the pool: Wrangler's
+	// deploy starts with the account's /workers routes. A 32-hex id is
+	// never a new pool's name, so a mistyped id stays an error.
+	if !ok && strings.Contains(r.URL.Path, "/workers/") && !hexID.MatchString(id) && deploy.ValidPoolName(id) {
+		if err := h.d.Deploy.EnsurePoolRecord(id); err == nil {
+			pool, ok = h.accountPool(id)
+		}
+	}
 	if !ok {
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "Account not found")
 	}
@@ -578,3 +590,5 @@ func (h *handlers) detachDomain(w http.ResponseWriter, r *http.Request, _ auth.P
 	}
 	api.OK(w, http.StatusOK, nil)
 }
+
+var hexID = regexp.MustCompile(`^[0-9a-f]{32}$`)

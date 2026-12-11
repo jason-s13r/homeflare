@@ -192,6 +192,8 @@ export type GitInput = {
   token?: string | null; // undefined keeps it, "" removes it
   account_id?: string;
   build?: boolean;
+  /** Where a new Worker runs (celld, workerd, pool:<name>; "" for the default). */
+  runtime?: string;
 };
 
 export type GitProvider = "github" | "forgejo" | "gitlab";
@@ -1181,7 +1183,7 @@ export const api = {
   putSource: (
     app: string,
     files: Record<string, FileChange>,
-    opts: { fresh?: boolean; source?: "editor" | "dashboard" } = {},
+    opts: { fresh?: boolean; source?: "editor" | "dashboard"; runtime?: string } = {},
   ) =>
     request<unknown>(
       "PUT",

@@ -203,7 +203,7 @@ func run(log *slog.Logger) error {
 		Runtime:   router,
 		Telemetry: tel,
 		Deploy: &deploy.Service{
-			Store: st, Runtime: router, Cipher: cipher, Log: log, Now: time.Now,
+			Store: st, Runtime: router, Cipher: cipher, Log: log, Now: time.Now, NewAppRuntime: cfg.NewAppRuntime,
 			BuildDir: filepath.Join(cfg.DataDir, "builds"), Pools: pools,
 		},
 	}

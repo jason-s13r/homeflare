@@ -36,8 +36,8 @@ type State struct {
 	// secrets that Workers bind by store and name.
 	SecretStores []SecretStore `json:"secret_stores,omitempty"`
 	StoreSecrets []StoreSecret `json:"store_secrets,omitempty"`
-	Sessions      []Session      `json:"sessions,omitempty"`
-	SetupHash     string         `json:"setup_hash,omitempty"`
+	Sessions     []Session     `json:"sessions,omitempty"`
+	SetupHash    string        `json:"setup_hash,omitempty"`
 	// Builds are git builds, newest last, the latest few per app.
 	Builds []Build `json:"builds,omitempty"`
 	// GitAccounts are connected GitHub, Forgejo/Gitea and GitLab accounts.
