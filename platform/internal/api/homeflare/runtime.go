@@ -69,6 +69,7 @@ func (h *handlers) runtimeInfo(w http.ResponseWriter, r *http.Request, _ auth.Pr
 		out["unit"] = strings.Join(units, ", ")
 		out["bucket"] = "s3://" + pool.Bucket(p.Name)
 		out["bucket_scope"] = "the pool's bucket"
+		out["durable_objects"] = durableObjectCounts(ctx, h.d.Runtime, name)
 		api.OK(w, http.StatusOK, out)
 		return
 	}
@@ -102,19 +103,29 @@ func (h *handlers) runtimeInfo(w http.ResponseWriter, r *http.Request, _ auth.Pr
 		}
 		out["checks"], out["nodes"] = checks, nodes
 	}
-	if s, ok := h.d.Runtime.(runtime.Storage); ok {
-		counts := map[string]int{}
-		if cells, err := s.Cells(ctx, name, 10000); err == nil {
-			for _, c := range cells {
-				counts[c.Class]++
-			}
-		}
-		list := []classCount{}
-		for c, n := range counts {
-			list = append(list, classCount{c, n})
-		}
-		sort.Slice(list, func(i, j int) bool { return list[i].Class < list[j].Class })
-		out["durable_objects"] = list
+	if _, ok := h.d.Runtime.(runtime.Storage); ok {
+		out["durable_objects"] = durableObjectCounts(ctx, h.d.Runtime, name)
 	}
 	api.OK(w, http.StatusOK, out)
+}
+
+// durableObjectCounts counts the app's Durable Objects with stored data, by
+// class.
+func durableObjectCounts(ctx context.Context, rt any, app string) []classCount {
+	list := []classCount{}
+	s, ok := rt.(runtime.Storage)
+	if !ok {
+		return list
+	}
+	counts := map[string]int{}
+	if cells, err := s.Cells(ctx, app, 10000); err == nil {
+		for _, c := range cells {
+			counts[c.Class]++
+		}
+	}
+	for c, n := range counts {
+		list = append(list, classCount{c, n})
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Class < list[j].Class })
+	return list
 }
