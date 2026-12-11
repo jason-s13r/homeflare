@@ -31,9 +31,9 @@ StopTimeout=30
 Restart=always
 RestartSec=5
 TimeoutStopSec=60
-# Runaway guards, well above normal use.
-MemoryMax=8G
-TasksMax=4096
+# Runaway guard, not a size: it can grow to most of the machine's memory
+# before systemd stops it, so one app can't take the host down.
+MemoryMax=90%
 
 [Install]
 WantedBy=default.target

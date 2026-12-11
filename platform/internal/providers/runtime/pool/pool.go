@@ -633,8 +633,7 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 		units[Instance(pool, n)+".container"] = InstanceFile(InstanceSpec{
 			Pool: pool, N: n, Image: r.Image, Volume: r.Volume,
 			Subdir: filepath.ToSlash(filepath.Join(r.Subdir, pool)), Env: env,
-			MemoryMB: orDefault(info.Pool.MemoryMB, DefaultMemoryMB), CPUWeight: info.Pool.CPUWeight,
-			Tasks: DefaultTasks,
+			MemoryMB: info.Pool.MemoryMB, CPUWeight: info.Pool.CPUWeight,
 		})
 	}
 	unitsChanged, err := r.Units.Apply(ctx, pool, units)
@@ -953,20 +952,6 @@ func (r *Runtime) Query(ctx context.Context, pool, database, sql string) ([]map[
 
 func urlPart(s string) string {
 	return strings.NewReplacer("%", "%25", "/", "%2F", "?", "%3F", "#", "%23", " ", "%20").Replace(s)
-}
-
-// Runaway guards on each instance, well above normal use (an instance
-// serving a few apps uses ~30 MB). A pool's MemoryMB overrides the memory.
-const (
-	DefaultMemoryMB = 4096
-	DefaultTasks    = 2048
-)
-
-func orDefault(v, d int) int {
-	if v > 0 {
-		return v
-	}
-	return d
 }
 
 // UsageSubject is what a pool's usage token is made for (Token's argument).

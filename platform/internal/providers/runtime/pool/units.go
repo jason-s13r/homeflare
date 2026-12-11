@@ -64,8 +64,12 @@ func InstanceFile(s InstanceSpec) string {
 	// 503, then hand the Durable Objects to the other instances.
 	w("StopTimeout=40\n\n")
 	w("[Service]\nRestart=always\nRestartSec=5\nTimeoutStopSec=60\n")
+	// A runaway guard, not a size: by default most of the machine's
+	// memory, so a pool can grow as its Workers need.
 	if s.MemoryMB > 0 {
 		w("MemoryMax=%dM\n", s.MemoryMB)
+	} else {
+		w("MemoryMax=90%%\n")
 	}
 	if s.CPUWeight > 0 {
 		w("CPUWeight=%d\n", s.CPUWeight)
