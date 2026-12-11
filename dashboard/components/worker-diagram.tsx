@@ -60,7 +60,8 @@ export function WorkerDiagram({ app }: { app: App }) {
     ...(app.default_domain ? [{ key: "default", name: app.url.replace(/^https:\/\//, ""), public: false }] : []),
     ...app.domains.map((d) => ({ key: d.id, name: d.name, public: d.exposure === "public" })),
   ];
-  const inputs: { key: string; node: ReactNode }[] = [
+  // Domains always; cron triggers and queues only when the Worker has some.
+  const inputs: { key: string; node: ReactNode; empty?: boolean }[] = [
     {
       key: "domains",
       node: (
@@ -77,6 +78,7 @@ export function WorkerDiagram({ app }: { app: App }) {
     },
     {
       key: "crons",
+      empty: app.crons.length === 0,
       node: (
         <Node title="Cron triggers" count={app.crons.length}>
           {app.crons.map((c) => (
@@ -89,6 +91,7 @@ export function WorkerDiagram({ app }: { app: App }) {
     },
     {
       key: "queues",
+      empty: app.consumes.length === 0,
       node: (
         <Node title="Queues" count={app.consumes.length}>
           {app.consumes.map((q) => (
@@ -101,7 +104,7 @@ export function WorkerDiagram({ app }: { app: App }) {
         </Node>
       ),
     },
-  ];
+  ].filter((n) => !n.empty);
 
   // Bindings grouped by kind, in the order Cloudflare lists them.
   const groups = new Map<string, App["bindings"]>();
@@ -132,8 +135,6 @@ export function WorkerDiagram({ app }: { app: App }) {
           {(rt.data?.runtime ?? app.runtime_name) === "pool" ? (
             <>
               <PoolNode app={app} rt={rt.data} />
-              <Down dashed />
-              <StorageNode app={app} rt={rt.data} />
             </>
           ) : (rt.data?.runtime ?? app.runtime_name) === "workerd" ? (
             <>
@@ -409,7 +410,7 @@ function PoolNode({ app, rt }: { app: App; rt?: RuntimeInfo }) {
   const units = rt?.units ?? [];
   return (
     <div className="overflow-hidden rounded-lg bg-kumo-base shadow-xs ring ring-kumo-line">
-      <Link href="/pools" className="flex h-11 items-center gap-2 border-b border-kumo-line px-3 font-medium hover:bg-kumo-tint">
+      <Link href={`/pools#${encodeURIComponent(pool)}`} className="flex h-11 items-center gap-2 border-b border-kumo-line px-3 font-medium hover:bg-kumo-tint">
         <CpuIcon className="shrink-0" />
         workerd pool
         <Badge variant="neutral">{pool}</Badge>
@@ -426,10 +427,6 @@ function PoolNode({ app, rt }: { app: App; rt?: RuntimeInfo }) {
         <div className="flex justify-between py-0.5">
           <span className="text-kumo-subtle">Durable Objects</span>
           <span className="tabular-nums">{(rt?.durable_objects ?? []).reduce((a, d) => a + d.instances, 0).toLocaleString()}</span>
-        </div>
-        <div className="flex justify-between gap-2 py-0.5">
-          <span className="text-kumo-subtle">Serves</span>
-          <span className="truncate">every Worker of the pool</span>
         </div>
       </div>
     </div>

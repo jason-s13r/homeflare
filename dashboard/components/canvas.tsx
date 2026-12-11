@@ -20,7 +20,7 @@ type View = { x: number; y: number; s: number };
  * and keeps refitting (as the pane or content changes size) until you touch
  * it: moving it, or opening a box in it. Pressing links and buttons inside works as usual.
  */
-export function Canvas({ children, label }: { children: ReactNode; label: string }) {
+export function Canvas({ children, label, actions }: { children: ReactNode; label: string; actions?: ReactNode }) {
   const pane = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ x: PAD, y: PAD, s: 1 });
@@ -173,6 +173,11 @@ export function Canvas({ children, label }: { children: ReactNode; label: string
           {children}
         </div>
       </div>
+      {actions && (
+        <div data-no-pan className="absolute right-2 top-2 flex items-center gap-1 rounded-lg bg-kumo-base p-1 shadow-sm ring ring-kumo-line">
+          {actions}
+        </div>
+      )}
       <button
         type="button"
         data-no-pan
