@@ -148,6 +148,9 @@ func run(log *slog.Logger) error {
 			return hex.EncodeToString(m.Sum(nil))
 		},
 	}
+	if pm != nil {
+		rt.RemoveCache = func(ctx context.Context, app string) error { return pm.RemoveVolume(ctx, "homeflare-runtime-"+app) }
+	}
 	if cfg.Containers {
 		// celld deploy builds container images with a Podman CLI on the
 		// user's socket and saves them to the fleet bucket; each runtime

@@ -67,6 +67,9 @@ type Runtime struct {
 	// DoorURL is where the platform reaches an app's runtime
 	// (http://homeflare-runtime-<app>:8080 by default).
 	DoorURL func(app string) string
+	// RemoveCache removes an app's local volume (homeflare-runtime-<app>)
+	// when its data is deleted; nil leaves it.
+	RemoveCache func(ctx context.Context, app string) error
 }
 
 var _ runtime.Lifecycle = (*Runtime)(nil)
@@ -106,6 +109,11 @@ func (r *Runtime) DeleteData(ctx context.Context, app string) (int, error) {
 	n, err := r.Store.DeletePrefix(ctx, bucket, prefix)
 	if err != nil {
 		return n, err
+	}
+	if r.RemoveCache != nil {
+		if err := r.RemoveCache(ctx, app); err != nil {
+			return n, fmt.Errorf("remove the local volume: %w", err)
+		}
 	}
 	if r.PerAppBucket && prefix == "" {
 		return n, r.Store.DeleteBucket(ctx, bucket)
