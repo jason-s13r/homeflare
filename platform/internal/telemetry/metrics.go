@@ -315,3 +315,15 @@ func (s *Service) scan(app string, since, until int64, fn func(Event)) error {
 	}
 	return nil
 }
+
+// RequestsByDay counts an app's requests (fetch events) per UTC day
+// ("2006-01-02") in [since, until), unix milliseconds.
+func (s *Service) RequestsByDay(app string, since, until int64) (map[string]int, error) {
+	out := map[string]int{}
+	err := s.scan(app, since, until, func(ev Event) {
+		if ev.Type == "fetch" {
+			out[time.UnixMilli(ev.Timestamp).UTC().Format("2006-01-02")]++
+		}
+	})
+	return out, err
+}

@@ -46,6 +46,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/secrets"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 	"github.com/jason-s13r/homeflare/platform/internal/telemetry"
+	"github.com/jason-s13r/homeflare/platform/internal/usage"
 	"github.com/jason-s13r/homeflare/platform/internal/version"
 	"github.com/jason-s13r/homeflare/platform/internal/workers"
 )
@@ -188,6 +189,7 @@ func run(log *slog.Logger) error {
 	}
 	deps := &api.Deps{
 		Pools:     pools,
+		Usage:     &usage.Store{Dir: filepath.Join(cfg.DataDir, "usage"), Now: time.Now},
 		Config:    cfg,
 		Store:     st,
 		Log:       log,
@@ -327,6 +329,19 @@ func run(log *slog.Logger) error {
 	mux.HandleFunc("POST /otlp/app/{app}/v1/traces", tel.HandleOTLP)
 	// Workers in workerd pools report through their pool's tail Worker.
 	mux.HandleFunc("POST /otlp/tail/{app}", tel.HandleTail)
+	// ... and their pool's meter sink posts usage counts.
+	mux.Handle("POST /otlp/usage/{pool}", usage.Ingest{
+		Store: deps.Usage,
+		Token: func(p string) string { return tel.Token(pool.UsageSubject(p)) },
+		InPool: func(p, app string) bool {
+			in := false
+			st.View(func(s store.State) {
+				a := s.FindApp(app)
+				in = a != nil && a.Runtime == store.PoolRuntime && a.Pool == p
+			})
+			return in
+		},
+	})
 	if reg != nil {
 		// Caddy sends registry.<domain> here.
 		mux.Handle("/v2/", reg)
@@ -637,6 +652,7 @@ func newPools(cfg config.Config, st *store.Store, tel *telemetry.Service, pm *po
 	}
 	if cfg.TelemetryURL != "off" {
 		pr.Telemetry = strings.TrimSuffix(cfg.TelemetryURL, "/") + "/tail"
+		pr.Usage = strings.TrimSuffix(cfg.TelemetryURL, "/") + "/usage"
 		pr.Token = tel.Token
 	}
 	if dir := os.Getenv("HOMEFLARE_QUADLET_DIR"); dir != "" {

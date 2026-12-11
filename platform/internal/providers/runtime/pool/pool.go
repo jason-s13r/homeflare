@@ -63,6 +63,9 @@ type Runtime struct {
 	Lookup func(pool string) (Info, bool)
 	// Telemetry is the URL the tail Worker posts events to, and Token each
 	// app's token. Hosts are Homeflare's own hostnames, for the egress.
+	// Usage is where pools' meter sinks post counts (<Usage>/<pool>),
+	// with Token(UsageSubject(pool)).
+	Usage     string
 	Telemetry string
 	Token     func(app string) string
 	Hosts     func() []string
@@ -586,6 +589,10 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 		return false, err
 	}
 	base := Base{Bucket: "s3://" + Bucket(pool), Telemetry: r.Telemetry, Tokens: map[string]string{}, KV: info.KV, R2: info.R2}
+	if r.Usage != "" && r.Token != nil {
+		base.Usage = strings.TrimSuffix(r.Usage, "/") + "/" + pool
+		base.UsageToken = r.Token(UsageSubject(pool))
+	}
 	for _, app := range info.Apps {
 		cur := filepath.Join(dir, "apps", app, "current")
 		if _, err := os.Stat(cur); err != nil {
@@ -602,7 +609,7 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 	}
 	files := map[string]string{
 		"base.capnp": BaseConfig(base),
-		"router.js":  routerJS, "tail.js": tailJS, "egress.js": egressJS, "admin.js": adminJS,
+		"router.js":  routerJS, "tail.js": tailJS, "egress.js": egressJS, "admin.js": adminJS, "sink.js": sinkJS,
 	}
 	changed := false
 	for name, body := range files {
@@ -960,4 +967,19 @@ func orDefault(v, d int) int {
 		return v
 	}
 	return d
+}
+
+// UsageSubject is what a pool's usage token is made for (Token's argument).
+func UsageSubject(pool string) string { return "pool:" + pool }
+
+// FlushMeters asks the pool's meter sink to post what it has counted, so a
+// report is current. A pool that isn't running has nothing to post.
+func (r *Runtime) FlushMeters(ctx context.Context, pool string) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, adminURL(pool)+"/meter/flush", nil)
+	if err != nil {
+		return
+	}
+	if res, err := r.client().Do(req); err == nil {
+		res.Body.Close()
+	}
 }

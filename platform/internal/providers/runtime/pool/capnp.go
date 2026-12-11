@@ -81,6 +81,9 @@ type Base struct {
 	// KV and R2 are the pool's namespace ids and bucket names, which the
 	// admin Worker binds for the Dashboard's KV editor and R2 browser.
 	KV, R2 []string
+	// Usage is where the meter sink posts the pool's counts, with
+	// UsageToken. Empty: counts stay in the instance.
+	Usage, UsageToken string
 }
 
 // BaseConfig is base.capnp: identical on every instance of the pool.
@@ -128,7 +131,16 @@ func BaseConfig(b Base) string {
 	w("    (name = \"router\", worker = (\n")
 	w("      modules = [(name = \"router.js\", esModule = embed \"router.js\")],\n")
 	w("      compatibilityDate = \"2026-01-01\",\n")
-	w("      bindings = [%s])),\n", strings.Join(routerBindings, ", "))
+	w("      bindings = [%s])),\n", strings.Join(append(routerBindings, `(name = "SINK", service = "meter-sink")`), ", "))
+	sinkBindings := []string{}
+	if b.Usage != "" && b.Telemetry != "" {
+		sinkBindings = append(sinkBindings, `(name = "PLATFORM", service = "platform")`,
+			fmt.Sprintf("(name = \"URL\", text = %s)", str(b.Usage)), fmt.Sprintf("(name = \"TOKEN\", text = %s)", str(b.UsageToken)))
+	}
+	w("    (name = \"meter-sink\", worker = (\n")
+	w("      modules = [(name = \"sink.js\", esModule = embed \"sink.js\")],\n")
+	w("      compatibilityDate = \"2026-01-01\",\n")
+	w("      bindings = [%s])),\n", strings.Join(sinkBindings, ", "))
 	w("    (name = \"tail\", worker = (\n")
 	w("      modules = [(name = \"tail.js\", esModule = embed \"tail.js\")],\n")
 	w("      compatibilityDate = \"2026-01-01\",\n")
@@ -161,6 +173,7 @@ func BaseConfig(b Base) string {
 		stores["r2"][bucket] = name
 		w("        (name = %s, r2Bucket = (name = \"r2\", props = (json = %s))),\n", str(name), str(jsonText(map[string]string{"bucket": bucket})))
 	}
+	w("        (name = \"SINK\", service = \"meter-sink\"),\n")
 	w("        (name = \"STORES\", json = %s)])),\n", str(jsonText(stores)))
 	w("    (name = \"d1\", worker = (\n")
 	w("      modules = [(name = \"d1.js\", bundled = \"/workerd/d1.js\")],\n")
@@ -269,15 +282,32 @@ func AppConfig(a App) (string, error) {
 	for _, k := range sortedKeys(a.Secrets) {
 		add("(name = %s, text = %s)", str(k), str(a.Secrets[k]))
 	}
+	// Each storage binding goes through a meter of its own (see meterJS),
+	// which forwards to the storage Worker with the binding's props.
+	var meters []string
+	meter := func(kind, target, propKey, id string) string {
+		name := fmt.Sprintf("%s-meter-%d", a.Name, len(meters))
+		meters = append(meters, fmt.Sprintf(`    (name = %s, worker = (
+      modules = [(name = "meter.js", esModule = %s)],
+      compatibilityDate = "2026-01-01",
+      globalOutbound = "egress",
+      bindings = [
+        (name = "TARGET", service = (name = %s, props = (json = %s))),
+        (name = "SINK", service = "meter-sink"),
+        (name = "METER", json = %s)])),
+`, str(name), str(meterJS), str(target), str(jsonText(map[string]string{propKey: id})),
+			str(jsonText(map[string]string{"app": a.Name, "kind": kind, "id": id}))))
+		return name
+	}
 	for _, d := range a.D1 {
-		add(`(name = %s, wrapped = (moduleName = "cloudflare-internal:d1-api", innerBindings = [(name = "fetcher", service = (name = "d1", props = (json = %s)))]))`,
-			str(d.Name), str(jsonText(map[string]string{"database": d.ID})))
+		add(`(name = %s, wrapped = (moduleName = "cloudflare-internal:d1-api", innerBindings = [(name = "fetcher", service = %s)]))`,
+			str(d.Name), str(meter("d1", "d1", "database", d.ID)))
 	}
 	for _, k := range a.KV {
-		add(`(name = %s, kvNamespace = (name = "kv", props = (json = %s)))`, str(k.Name), str(jsonText(map[string]string{"namespace": k.ID})))
+		add(`(name = %s, kvNamespace = %s)`, str(k.Name), str(meter("kv", "kv", "namespace", k.ID)))
 	}
 	for _, r := range a.R2 {
-		add(`(name = %s, r2Bucket = (name = "r2", props = (json = %s)))`, str(r.Name), str(jsonText(map[string]string{"bucket": r.ID})))
+		add(`(name = %s, r2Bucket = %s)`, str(r.Name), str(meter("r2", "r2", "bucket", r.ID)))
 	}
 	for _, d := range a.DOs {
 		if d.Script == "" || d.Script == a.Name {
@@ -332,6 +362,9 @@ func AppConfig(a App) (string, error) {
 		}
 		w("  (name = %s, assets = (path = %s, config = %s, userWorker = %s)),\n",
 			str(a.Name+"-assets"), str(a.Assets), str(jsonText(cfg)), str(a.Name))
+	}
+	for _, m := range meters {
+		s.WriteString(m)
 	}
 	s.WriteString("]);\n")
 	return s.String(), nil

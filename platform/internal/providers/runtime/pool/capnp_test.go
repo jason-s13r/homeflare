@@ -60,8 +60,10 @@ func TestAppConfigBindings(t *testing.T) {
 		`(name = "KEEP_DAYS", text = "30")`,
 		`(name = "LIMITS", json = "{\"n\":1}")`,
 		`(name = "TOKEN", text = "s3cr\"t")`,
-		`service = (name = "d1", props = (json = "{\"database\":\"d35f\"}"))`,
-		`r2Bucket = (name = "r2", props = (json = "{\"bucket\":\"tessera-archive\"}"))`,
+		`innerBindings = [(name = "fetcher", service = "tessera-meter-0")]`,
+		`(name = "TARGET", service = (name = "d1", props = (json = "{\"database\":\"d35f\"}")))`,
+		`(name = "ARCHIVE", r2Bucket = "tessera-meter-1")`,
+		`(name = "TARGET", service = (name = "r2", props = (json = "{\"bucket\":\"tessera-archive\"}")))`,
 		`(name = "GAMES", durableObjectNamespace = "GameRoom")`,
 		`(name = "OTHER", durableObjectNamespace = (serviceName = "palm", className = "Room"))`,
 		`(className = "GameRoom", uniqueKey = "tessera-GameRoom", enableSql = true)`,
@@ -111,8 +113,8 @@ func TestWriteExample(t *testing.T) {
 	must(os.MkdirAll(dir, 0o755))
 	for name, body := range map[string]string{
 		"base.capnp": BaseConfig(Base{Bucket: "s3://hf-pool-proto", Routes: []Route{{App: "alpha", Assets: true}, {App: "beta"}},
-			Telemetry: os.Getenv("POOL_EXAMPLE_TELEMETRY"), Tokens: map[string]string{"alpha": "tok-a", "beta": "tok-b"}}),
-		"router.js": routerJS, "tail.js": tailJS, "egress.js": egressJS, "admin.js": adminJS,
+			Telemetry: os.Getenv("POOL_EXAMPLE_TELEMETRY"), Usage: os.Getenv("POOL_EXAMPLE_USAGE"), UsageToken: "tok-pool", KV: []string{"shared-kv"}, R2: []string{"shared-files"}, Tokens: map[string]string{"alpha": "tok-a", "beta": "tok-b"}}),
+		"router.js": routerJS, "tail.js": tailJS, "egress.js": egressJS, "admin.js": adminJS, "sink.js": sinkJS,
 	} {
 		must(os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644))
 	}

@@ -25,6 +25,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 	"github.com/jason-s13r/homeflare/platform/internal/telemetry"
+	"github.com/jason-s13r/homeflare/platform/internal/usage"
 	"github.com/jason-s13r/homeflare/platform/internal/workers"
 )
 
@@ -35,6 +36,7 @@ type Pools interface {
 	// KV and Storage take the pool where a runtime takes the app.
 	KV() runtime.KV
 	Storage() runtime.Storage
+	FlushMeters(ctx context.Context, pool string)
 }
 
 // Deps are the platform services route handlers use.
@@ -46,6 +48,7 @@ type Deps struct {
 	Edge      *edge.Service
 	Workers   *workers.Builder   // script uploads (wrangler deploy)
 	Pools     Pools              // workerd pools; nil when they can't run
+	Usage     *usage.Store       // usage per day, for reports against Cloudflare's tiers
 	Telemetry *telemetry.Service // logs and tail; nil when off
 	Builds    *builds.Service    // git builds; nil when off
 	Podman    *podman.Client     // the user's Podman socket; nil when not mounted
