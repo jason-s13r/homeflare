@@ -351,6 +351,11 @@ type App struct {
 	Workflows []Workflow
 	// Loaders are Worker Loader bindings.
 	Loaders []string
+	// Containers are the Durable Object classes with a container, by
+	// class name; Engine is the pool's container engine socket and session
+	// (see the pool engine) when any is set.
+	Containers map[string]ContainerClass
+	Engine     Engine
 	// Emails are send_email bindings (Config: the binding's address
 	// settings), through EmailURL with EmailToken, the app's place on
 	// Homeflare's email relay.
@@ -377,6 +382,23 @@ type Workflow struct {
 
 // own is whether the Workflow is the app's (its engine runs it).
 func (w Workflow) own(app string) bool { return w.Script == "" || w.Script == app }
+
+// ContainerClass is a Durable Object class's container: its image and
+// instance type, and whether it runs a nested engine (Privileged; still not
+// --privileged: the pool engine gives it a narrower set).
+type ContainerClass struct {
+	Image        string `json:"image"`
+	InstanceType string `json:"instance_type"`
+	Privileged   bool   `json:"privileged"`
+}
+
+// Engine is how an instance's workerd reaches its container engine: the
+// pool engine's socket, the session that prefixes its container names, and
+// the egress sidecar's image.
+type Engine struct{ Socket, Session, Sidecar string }
+
+// empty reports whether e names no engine.
+func (e Engine) empty() bool { return e.Socket == "" }
 
 // EmailBinding is a send_email binding and its address settings.
 type EmailBinding struct {
@@ -553,7 +575,11 @@ func AppConfig(a App) (string, error) {
 	if len(a.Classes) > 0 {
 		var ns []string
 		for _, c := range a.Classes {
-			ns = append(ns, fmt.Sprintf("(className = %s, uniqueKey = %s, enableSql = %t)", str(c.Name), str(UniqueKey(a.Name, c.Key)), c.SQL))
+			cont := ""
+			if cc, ok := a.Containers[c.Name]; ok && cc.Image != "" {
+				cont = fmt.Sprintf(", container = (imageName = %s)", str(cc.Image))
+			}
+			ns = append(ns, fmt.Sprintf("(className = %s, uniqueKey = %s, enableSql = %t%s)", str(c.Name), str(UniqueKey(a.Name, c.Key)), c.SQL, cont))
 		}
 		w("    durableObjectNamespaces = [%s],\n", strings.Join(ns, ", "))
 		w("    durableObjectStorage = (localDisk = \"do-storage\"),\n")
@@ -571,6 +597,13 @@ func AppConfig(a App) (string, error) {
 				str(wf.ClassName), str(wf.Name), str(a.Name+"-workflows"), str(jsonText(map[string]string{"workflow": wf.Name}))))
 		}
 		w("    workflowsEngine = (actorClass = (name = %s, entrypoint = \"Engine\"), workflows = [%s]),\n", str(a.Name+"-workflows"), strings.Join(list, ", "))
+	}
+	if len(a.Containers) > 0 {
+		if a.Engine.empty() {
+			return "", fmt.Errorf("containers need HOMEFLARE_CONTAINERS=on, which gives pools a container engine")
+		}
+		w("    containerEngine = (localDocker = (socketPath = %s, containerEgressInterceptorImage = %s, sessionId = %s)),\n",
+			str("unix:"+a.Engine.Socket), str(a.Engine.Sidecar), str(a.Engine.Session))
 	}
 	w("    globalOutbound = \"egress\",\n")
 	w("    cacheApiOutbound = \"cache\",\n")

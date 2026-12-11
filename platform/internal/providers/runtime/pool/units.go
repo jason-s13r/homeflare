@@ -20,6 +20,25 @@ import (
 // (Caddy, rustfs, the platform) joined to it. Pools can't reach each other.
 func Network(pool string) string { return "homeflare-pool-" + pool }
 
+// ContainersNetwork is the network a pool's Durable Objects' containers
+// and their egress sidecars are on, with the pool's instances: nothing else
+// joins it, and the pool engine fences its bridge. Its name is outside
+// homeflare-pool-*, which the pod and the media worker join.
+func ContainersNetwork(pool string) string { return "homeflare-poolctr-" + pool }
+
+// The pool engine, inside an instance: the binary (copied into the pool's
+// directory), the host Podman socket it's given, and the socket workerd
+// uses.
+const (
+	engineBin      = "bin/homeflare-pool-engine"
+	engineUpstream = "/run/homeflare-containers.sock"
+	EngineSocket   = "/run/homeflare-engine.sock"
+)
+
+// EngineSession is the workerd sessionId of a pool's containers, which
+// prefixes their names.
+func EngineSession(pool string) string { return "hfpool-" + pool }
+
 // Instance is the container (and host) name of the pool's nth instance.
 func Instance(pool string, n int) string { return fmt.Sprintf("homeflare-pool-%s-%d", pool, n) }
 
@@ -38,6 +57,10 @@ type InstanceSpec struct {
 	CPUWeight int
 	IOWeight  int
 	Tasks     int
+	// Engine, when the pool has containers: the host Podman socket (a path
+	// or Quadlet specifier) and the pool engine's settings.
+	EngineSocket string
+	EngineEnv    map[string]string
 }
 
 // InstanceFile is the instance's Quadlet file. It holds the pool's bucket
@@ -53,13 +76,30 @@ func InstanceFile(s InstanceSpec) string {
 	w("Wants=network-online.target\nAfter=network-online.target\nStartLimitIntervalSec=0\n\n")
 	w("[Container]\nImage=%s\nContainerName=%s\nHostName=%s\n", s.Image, name, name)
 	w("Network=%s.network\n", Network(s.Pool))
+	engine := ""
+	if s.EngineSocket != "" {
+		// Containers: the pool engine relays workerd to the host's Podman
+		// (SELinux would block the socket) and its containers sit on
+		// their own network with this instance.
+		w("Network=%s.network\n", ContainersNetwork(s.Pool))
+		w("Volume=%s:%s\n", s.EngineSocket, engineUpstream)
+		w("SecurityLabelDisable=true\n")
+		engine = "/pool/" + engineBin + " & "
+	}
 	w("Mount=type=volume,source=%s,destination=/pool,subpath=%s,readonly=true\n", s.Volume, s.Subdir)
 	w("Volume=%s:/data\n", name)
-	for _, k := range sortedKeys(s.Env) {
-		w("Environment=%s=%s\n", k, s.Env[k])
+	env := map[string]string{}
+	for k, v := range s.Env {
+		env[k] = v
+	}
+	for k, v := range s.EngineEnv {
+		env[k] = v
+	}
+	for _, k := range sortedKeys(env) {
+		w("Environment=%s=%s\n", k, env[k])
 	}
 	w("Entrypoint=/bin/sh\n")
-	w("Exec=-c \"mkdir -p /data/do /data/kv-cache /data/cache && exec /usr/local/bin/workerd serve --experimental /pool/base.capnp --cluster-advertise %s:%d\"\n", name, ClusterPort)
+	w("Exec=-c \"mkdir -p /data/do /data/kv-cache /data/cache && %sexec /usr/local/bin/workerd serve --experimental /pool/base.capnp --cluster-advertise %s:%d\"\n", engine, name, ClusterPort)
 	// SIGTERM: keep serving through the shutdown delay while /ready says
 	// 503, then hand the Durable Objects to the other instances.
 	w("StopTimeout=40\n\n")
@@ -89,6 +129,15 @@ func NetworkFile(pool string) string {
 	return "# Written by the Homeflare platform; changes are overwritten.\n" +
 		"# The workerd pool " + pool + "'s own network; the homeflare pod joins it.\n" +
 		"[Network]\nNetworkName=" + Network(pool) + "\n"
+}
+
+// ContainersNetworkFile is the containers network's Quadlet file. It isn't
+// internal: a sidecar captures its container's traffic only with a route
+// out, and the pool engine's fence keeps that route off the LAN.
+func ContainersNetworkFile(pool string) string {
+	return "# Written by the Homeflare platform; changes are overwritten.\n" +
+		"# The workerd pool " + pool + "'s containers and their egress sidecars, with its instances.\n" +
+		"[Network]\nNetworkName=" + ContainersNetwork(pool) + "\n"
 }
 
 // Units runs a pool's units through the user's systemd.

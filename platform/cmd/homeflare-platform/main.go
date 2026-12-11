@@ -5,6 +5,8 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -182,6 +184,9 @@ func run(log *slog.Logger) error {
 	// workerd pools: Workers grouped into clusters, each with its own
 	// bucket, network and instances (homeflare-pool-<pool>-<n>).
 	pools := newPools(cfg, st, tel, pm, relay)
+	if cfg.Containers && reg != nil {
+		pools.Containers = poolContainers(cfg, reg, pm, log)
+	}
 	router := &runtime.Router{
 		DefaultName: "celld", Default: rt,
 		Others: map[string]runtime.Runtime{"workerd": wd, store.PoolRuntime: pools},
@@ -924,5 +929,40 @@ func rejoinRuntimeNetworks(ctx context.Context, pm *podman.Client, log *slog.Log
 			return
 		case <-t.C:
 		}
+	}
+}
+
+// poolContainers is the workerd pools' container engine settings
+// (HOMEFLARE_CONTAINERS=on): the pool engine relays each instance's workerd
+// to the host Podman that celld uses too, fences with this image's nft, and
+// admits containers against the machine's container memory budget
+// (CELLD_CONTAINER_MEMORY_MB, as celld; unset, 80% of the machine's memory).
+func poolContainers(cfg config.Config, reg *registry.Service, pm *podman.Client, log *slog.Logger) *pool.Containers {
+	budget := 0
+	if v := os.Getenv("CELLD_CONTAINER_MEMORY_MB"); v != "" {
+		budget, _ = strconv.Atoi(v)
+	} else if pm != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if h, err := pm.Host(ctx); err == nil && h.MemTotal > 0 {
+			budget = int(h.MemTotal / (1 << 20) * 8 / 10)
+		}
+	}
+	cred := reg.Credentials(false, 365*24*time.Hour)
+	auth, _ := json.Marshal(map[string]string{"username": cred.Username, "password": cred.Password, "serveraddress": reg.Host})
+	var privileged []string
+	for _, c := range strings.Split(os.Getenv("CELLD_PRIVILEGED_CONTAINER_CLASSES"), ",") {
+		if c = strings.TrimSpace(c); c != "" {
+			privileged = append(privileged, c)
+		}
+	}
+	log.Info("workerd pools run containers", "budget_mb", budget, "nested_engine_classes", privileged)
+	return &pool.Containers{
+		Socket: cfg.ContainersSocket, EngineBin: getenv("HOMEFLARE_POOL_ENGINE", "/usr/local/bin/homeflare-pool-engine"),
+		FenceImage:    getenv("HOMEFLARE_FENCE_IMAGE", "localhost/homeflare-platform:latest"),
+		RootlessNetns: cfg.ContainersFenceNetns,
+		Sidecar:       getenv("HOMEFLARE_CONTAINER_SIDECAR", "docker.io/cloudflare/proxy-everything:main"),
+		Registry:      reg.Host, RegistryAuth: base64.URLEncoding.EncodeToString(auth),
+		MemoryBudgetMB: budget, Privileged: privileged,
 	}
 }

@@ -27,7 +27,9 @@ COPY platform/ ./
 ARG HOMEFLARE_VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath \
       -ldflags="-s -w -X github.com/jason-s13r/homeflare/platform/internal/version.Version=${HOMEFLARE_VERSION}" \
-      -o /out/homeflare-platform ./cmd/homeflare-platform
+      -o /out/homeflare-platform ./cmd/homeflare-platform \
+ && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" \
+      -o /out/homeflare-pool-engine ./cmd/homeflare-pool-engine
 
 FROM docker.io/library/golang:${GO_VERSION}-trixie AS podman
 ARG PODMAN_VERSION
@@ -40,6 +42,11 @@ RUN CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags="-s -w" \
 
 FROM localhost/homeflare-runtime:latest
 COPY --from=platform /out/homeflare-platform /usr/local/bin/homeflare-platform
+# The workerd pools' container engine, copied into each pool that has
+# containers; and nft, which its fences run from this image.
+COPY --from=platform /out/homeflare-pool-engine /usr/local/bin/homeflare-pool-engine
+RUN apt-get update && apt-get install -y --no-install-recommends nftables \
+ && rm -rf /var/lib/apt/lists/*
 COPY --from=podman /out/podman-remote /usr/local/bin/podman-remote
 COPY --from=dashboard /src/dist /usr/share/homeflare/dashboard
 # Homeflare's changelog, which dispat writes on release, for the About page.

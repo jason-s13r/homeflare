@@ -53,9 +53,11 @@ type Runtime struct {
 	// Volume is the platform's data volume and Subdir Root's path in it.
 	Volume, Subdir string
 	Image          string // the runtime image, with workerd
-	Workerd        string // workerd, for `workerd deploy`
-	Esbuild        string
-	Units          Units
+	// Containers is the pools' container engine; nil: no containers.
+	Containers *Containers
+	Workerd    string // workerd, for `workerd deploy`
+	Esbuild    string
+	Units      Units
 	// S3 is the platform's own client (root keys): it creates the pools'
 	// buckets and keys. Endpoint is how instances reach the store.
 	S3       *s3.Client
@@ -107,6 +109,20 @@ func (r *Runtime) client() *http.Client {
 }
 
 func (r *Runtime) poolDir(pool string) string { return filepath.Join(r.Root, pool) }
+
+// Containers is what pools need for Durable Objects' containers: the host
+// Podman socket the pool engine relays to, the engine binary to copy into
+// each pool, an image with nft for the fences, the rootless network
+// namespace the containers networks' bridges live in, the egress sidecar's
+// image, the registry and a pull credential for it, the machine's
+// container memory budget (MiB; 0: none), and the classes that run a
+// nested engine (diffinery's CI runners, say).
+type Containers struct {
+	Socket, EngineBin, FenceImage, RootlessNetns, Sidecar string
+	Registry, RegistryAuth                                string
+	MemoryBudgetMB                                        int
+	Privileged                                            []string
+}
 
 // Bucket is the pool's bucket name.
 func Bucket(pool string) string { return "homeflare-pool-" + pool }
@@ -212,7 +228,6 @@ func (r *Runtime) pool(app string) (Info, error) {
 
 // unsupported are config keys a pool can't run yet, and why.
 var unsupported = map[string]string{
-	"containers":            "Containers",
 	"secrets_store_secrets": "Secrets Store",
 }
 
@@ -238,6 +253,7 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		// The pool runs workerd's own rate limit Worker, and its own
 		// send_email binding to the relay.
 		Features: map[string]bool{"ratelimits": true, "send-email": true, "media": true}, Email: r.Email != nil, Media: r.Media != "",
+		Containers: r.Containers != nil, ContainerApps: req.Containers,
 	})
 	if err != nil {
 		return runtime.DeployResult{}, err
@@ -248,8 +264,8 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 			bad = append(bad, fmt.Sprintf("%q (%s)", k, what))
 		}
 	}
-	if len(req.Containers) > 0 {
-		bad = append(bad, "container applications")
+	if len(req.Containers) > 0 && r.Containers == nil {
+		bad = append(bad, "container applications (HOMEFLARE_CONTAINERS=on)")
 	}
 	if len(bad) > 0 {
 		sort.Strings(bad)
@@ -329,6 +345,9 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 			app.AssetsConfig = assetsConfig(a)
 		}
 	}
+	if err := r.containerClasses(&app, pool, conv.Config["containers"]); err != nil {
+		return runtime.DeployResult{}, err
+	}
 	text, err := AppConfig(app)
 	if err != nil {
 		return runtime.DeployResult{}, err
@@ -344,6 +363,18 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 	if len(app.Consumers) > 0 {
 		qb, _ := json.Marshal(app.Consumers)
 		if err := os.WriteFile(filepath.Join(dir, queuesFile), qb, 0o644); err != nil {
+			return runtime.DeployResult{}, err
+		}
+	}
+	if len(app.Containers) > 0 {
+		byKey := map[string]ContainerClass{}
+		for _, c := range app.Classes {
+			if cc, ok := app.Containers[c.Name]; ok {
+				byKey[UniqueKey(app.Name, c.Key)] = cc
+			}
+		}
+		cb, _ := json.Marshal(byKey)
+		if err := os.WriteFile(filepath.Join(dir, containersFile), cb, 0o644); err != nil {
 			return runtime.DeployResult{}, err
 		}
 	}
@@ -748,6 +779,7 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 		base.Usage = strings.TrimSuffix(r.Usage, "/") + "/" + pool
 		base.UsageToken = r.Token(UsageSubject(pool))
 	}
+	var containers map[string]ContainerClass // by class key, the pool's
 	for _, app := range info.Apps {
 		cur := filepath.Join(dir, "apps", app, "current")
 		if _, err := os.Stat(cur); err != nil {
@@ -773,6 +805,17 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 		if r.Token != nil {
 			base.Tokens[app] = r.Token(app)
 		}
+		if b, err := os.ReadFile(filepath.Join(cur, containersFile)); err == nil {
+			var cs map[string]ContainerClass
+			if json.Unmarshal(b, &cs) == nil {
+				for k, v := range cs {
+					if containers == nil {
+						containers = map[string]ContainerClass{}
+					}
+					containers[k] = v
+				}
+			}
+		}
 	}
 	if r.Hosts != nil {
 		base.Hosts = r.Hosts()
@@ -784,6 +827,13 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 	files := map[string]string{
 		"base.capnp": BaseConfig(base),
 		"router.js":  routerJS, "tail.js": tailJS, "egress.js": egressJS, "admin.js": adminJS, "sink.js": sinkJS,
+	}
+	if containers != nil && r.Containers != nil {
+		cb, _ := json.Marshal(containers)
+		files[containersFile] = string(cb)
+		if err := r.copyEngine(dir); err != nil {
+			return false, fmt.Errorf("pool engine: %w", err)
+		}
 	}
 	changed := false
 	for name, body := range files {
@@ -803,12 +853,20 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 	env["WORKERD_CLUSTER_KEY"] = k.Cluster
 	env["WORKERD_SHUTDOWN_DELAY_MS"] = "2000"
 	units := map[string]string{Network(pool) + ".network": NetworkFile(pool)}
+	engine := containers != nil && r.Containers != nil
+	if engine {
+		units[ContainersNetwork(pool)+".network"] = ContainersNetworkFile(pool)
+	}
 	for n := 1; n <= info.Pool.InstanceCount(); n++ {
-		units[Instance(pool, n)+".container"] = InstanceFile(InstanceSpec{
+		spec := InstanceSpec{
 			Pool: pool, N: n, Image: r.Image, Volume: r.Volume,
 			Subdir: filepath.ToSlash(filepath.Join(r.Subdir, pool)), Env: env,
 			MemoryMB: info.Pool.MemoryMB, CPUWeight: info.Pool.CPUWeight,
-		})
+		}
+		if engine {
+			spec.EngineSocket, spec.EngineEnv = r.Containers.Socket, r.engineEnv(pool, Instance(pool, n))
+		}
+		units[Instance(pool, n)+".container"] = InstanceFile(spec)
 	}
 	unitsChanged, err := r.Units.Apply(ctx, pool, units)
 	if err != nil {
@@ -842,6 +900,11 @@ func (r *Runtime) EnsurePool(ctx context.Context, pool string) error {
 	}
 	if err := r.Units.Join(ctx, Network(pool)); err != nil {
 		return fmt.Errorf("join %s: %w", Network(pool), err)
+	}
+	if _, err := os.Stat(filepath.Join(r.poolDir(pool), containersFile)); err == nil && r.Containers != nil {
+		if err := r.Units.Start(ctx, ContainersNetwork(pool)+"-network.service"); err != nil {
+			return fmt.Errorf("make network %s: %w", ContainersNetwork(pool), err)
+		}
 	}
 	restart := r.takeDirty(pool) || changed
 	for n := 1; n <= info.Pool.InstanceCount(); n++ {
