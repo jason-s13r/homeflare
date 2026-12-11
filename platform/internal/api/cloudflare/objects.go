@@ -238,6 +238,16 @@ func (h *handlers) putObject(w http.ResponseWriter, r *http.Request, _ auth.Prin
 		ContentDisposition: r.Header.Get("Content-Disposition"), ContentEncoding: r.Header.Get("Content-Encoding"),
 		CacheControl: r.Header.Get("Cache-Control"),
 	}
+	// Custom metadata as S3 sends it (x-amz-meta-<name>), which Homeflare's
+	// tools use to copy objects whole.
+	for k, v := range r.Header {
+		if name, ok := strings.CutPrefix(strings.ToLower(k), "x-amz-meta-"); ok && name != "" && len(v) > 0 {
+			if opts.Custom == nil {
+				opts.Custom = map[string]string{}
+			}
+			opts.Custom[name] = v[0]
+		}
+	}
 	body := http.MaxBytesReader(w, r.Body, maxObjectUpload)
 	if err := s.R2Put(r.Context(), b.App, b.Name, key, body, opts); err != nil {
 		var tooBig *http.MaxBytesError
