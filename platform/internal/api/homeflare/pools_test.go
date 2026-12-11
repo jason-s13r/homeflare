@@ -45,7 +45,7 @@ func TestPoolAccounts(t *testing.T) {
 	meta := map[string]any{
 		"main_module": "index.js", "compatibility_date": "2026-11-01",
 		"bindings": []map[string]any{
-			{"name": "DB", "type": "d1", "id": db.UUID},
+			{"name": "DB", "type": "d1", "database_id": db.UUID},
 			{"name": "FILES", "type": "r2_bucket", "bucket_name": "shop-files"},
 		},
 	}

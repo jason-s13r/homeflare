@@ -418,7 +418,11 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 			}
 			dos = append(dos, map[string]any{"name": name, "class_name": str("class_name")})
 		case "d1":
+			// Newer wrangler sends database_id; Cloudflare's API documents id.
 			id := str("id")
+			if id == "" {
+				id = str("database_id")
+			}
 			db := st.FindD1(id)
 			if db == nil {
 				// An id from elsewhere (the project's Cloudflare account):

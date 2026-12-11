@@ -67,7 +67,7 @@ const binding = (env, kind, id) => {
 };
 const r2Object = (o) => ({
   key: o.key, size: o.size, etag: o.etag, uploaded: o.uploaded.getTime(),
-  http_metadata: o.httpMetadata ? Object.fromEntries(Object.entries(o.httpMetadata).map(([k, v]) => [k, String(v)])) : undefined,
+  http_metadata: o.httpMetadata ? Object.fromEntries(Object.entries(o.httpMetadata).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : String(v)])) : undefined,
   custom_metadata: o.customMetadata,
 });
 export default {
