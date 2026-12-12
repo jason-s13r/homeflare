@@ -162,6 +162,9 @@ type SystemdUnits struct {
 	JoinNetwork func(ctx context.Context, network string) error
 	// LeaveNetwork takes the homeflare pod off a network and removes it.
 	LeaveNetwork func(ctx context.Context, network string) error
+	// RemoveVolume removes a volume; an instance's volume (its cache and
+	// state) goes with the instance.
+	RemoveVolume func(ctx context.Context, name string) error
 }
 
 func (u SystemdUnits) Apply(ctx context.Context, pool string, files map[string]string) (bool, error) {
@@ -175,10 +178,13 @@ func (u SystemdUnits) Apply(ctx context.Context, pool string, files map[string]s
 			continue
 		}
 		if _, keep := files[filepath.Base(p)]; !keep {
-			unit := strings.TrimSuffix(filepath.Base(p), ".container") + ".service"
-			_ = u.Stop(ctx, unit)
+			instance := strings.TrimSuffix(filepath.Base(p), ".container")
+			_ = u.Stop(ctx, instance+".service")
 			if err := os.Remove(p); err != nil {
 				return false, err
+			}
+			if u.RemoveVolume != nil {
+				_ = u.RemoveVolume(ctx, instance)
 			}
 			changed = true
 		}

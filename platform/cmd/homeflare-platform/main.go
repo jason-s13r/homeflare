@@ -776,6 +776,7 @@ func newPools(cfg config.Config, st *store.Store, tel *telemetry.Service, pm *po
 	if dir := os.Getenv("HOMEFLARE_QUADLET_DIR"); dir != "" {
 		units := pool.SystemdUnits{QuadletDir: dir}
 		if pm != nil {
+			units.RemoveVolume = pm.RemoveVolume
 			units.JoinNetwork = func(ctx context.Context, network string) error {
 				_, err := joinRuntimeNetwork(ctx, pm, network)
 				return err
