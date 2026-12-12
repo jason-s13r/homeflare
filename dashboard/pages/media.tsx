@@ -27,6 +27,8 @@ const modeLabel: Record<string, string> = {
   video: "Clip",
   spritesheet: "Spritesheet",
   audio: "Audio",
+  image: "Image",
+  "image-info": "Image info",
   invalid: "Invalid request",
 };
 
@@ -35,8 +37,8 @@ export function MediaPage() {
   return (
     <>
       <PageHeader
-        title="Media Transformations"
-        description="Frames, clips, spritesheets and audio cut from videos for Workers with a media binding, made by ffmpeg in homeflare-media."
+        title="Media and Images"
+        description="Frames, clips, spritesheets and audio cut from videos for Workers with a media binding, and resized, converted and watermarked images for Workers with an images binding, made by ffmpeg in homeflare-media."
         actions={data && <Button icon={ArrowClockwiseIcon} shape="square" aria-label="Refresh" loading={loading} onClick={() => reload()} />}
       />
       {error && <Banner variant="error">{error.message}</Banner>}
@@ -85,7 +87,11 @@ function MediaBody({ m }: { m: MediaInfo }) {
       <div className="grid gap-4 md:grid-cols-2">
         <Card title="Workers">
           {m.workers.length === 0 ? (
-            <Empty size="sm" title="No Workers bind it" description='A Worker gets one with "media": { "binding": "MEDIA" } in its config.' />
+            <Empty
+              size="sm"
+              title="No Workers bind it"
+              description='A Worker gets one with "media": { "binding": "MEDIA" } or "images": { "binding": "IMAGES" } in its config.'
+            />
           ) : (
             <ul className="divide-y divide-kumo-line text-sm">
               {m.workers.map((w) => (

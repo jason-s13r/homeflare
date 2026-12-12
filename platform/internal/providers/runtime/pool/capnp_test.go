@@ -413,3 +413,19 @@ func TestBrowser(t *testing.T) {
 		t.Errorf("no browser service in\n%s", base)
 	}
 }
+
+// An images binding is workerd's own module over the media service.
+func TestImages(t *testing.T) {
+	a, err := appFromConfig("x", map[string]any{"images": map[string]any{"binding": "IMAGES"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Modules = []Module{{Name: "index.js", File: "index.js"}}
+	text, err := AppConfig(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, `(name = "IMAGES", wrapped = (moduleName = "cloudflare-internal:images-api", innerBindings = [(name = "fetcher", service = "media")]))`) {
+		t.Errorf("binding:\n%s", text)
+	}
+}

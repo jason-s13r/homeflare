@@ -507,6 +507,9 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 			c.config["version_metadata"] = map[string]any{"binding": name}
 		case "assets":
 			c.assetsBinding = name
+		case "images":
+			// Images: workerd's binding, done by homeflare-media (workerd pools).
+			c.config["images"] = map[string]any{"binding": name}
 		case "browser":
 			// Browser Rendering: homeflare-browser (workerd pools).
 			c.config["browser"] = map[string]any{"binding": name}

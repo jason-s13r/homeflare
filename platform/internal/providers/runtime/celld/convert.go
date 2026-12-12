@@ -119,6 +119,13 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 		case k == "secrets_store_secrets" && opt.Features["secrets-store"]:
 			// Read at run time from Homeflare's Secrets Store (workerd pools).
 			out.Config[k] = v
+		case k == "images" && opt.Features["images"]:
+			// Done by homeflare-media (workerd pools).
+			out.Config[k] = v
+		case k == "images" && opt.Features["ai"]: // a workerd pool, without the service
+			bad = append(bad, `"images" (Images needs HOMEFLARE_MEDIA=on in homeflare.env, then install.sh)`)
+		case k == "images":
+			bad = append(bad, `"images" (Images runs on homeflare-media, in workerd pools: convert the Worker to workerd)`)
 		case k == "browser" && opt.Features["browser"]:
 			// Run by homeflare-browser (workerd pools).
 			out.Config[k] = v

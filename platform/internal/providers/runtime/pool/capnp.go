@@ -395,6 +395,9 @@ type App struct {
 	AI, AIURL string
 	// Browser is the browser binding's name, run by the browser service.
 	Browser string
+	// Images is the images binding's name: workerd's own binding module,
+	// answered by the media service.
+	Images string
 	// Containers are the Durable Object classes with a container, by
 	// class name; Engine is the pool's container engine socket and session
 	// (see the pool engine) when any is set.
@@ -589,6 +592,9 @@ func AppConfig(a App) (string, error) {
 		add(`(name = %s, wrapped = (moduleName = %s, innerBindings = [(name = "binding", text = %s), (name = "platform", service = "platform"), (name = "url", text = %s), (name = "token", text = %s)]))`,
 			str(sr.Binding), str(secretsStoreModule), str(sr.Binding),
 			str(a.SecretsURL+"/"+url.PathEscape(sr.StoreID)+"/"+url.PathEscape(sr.Name)), str(a.PlatformToken))
+	}
+	if a.Images != "" {
+		add(`(name = %s, wrapped = (moduleName = "cloudflare-internal:images-api", innerBindings = [(name = "fetcher", service = "media")]))`, str(a.Images))
 	}
 	if a.Browser != "" {
 		add(`(name = %s, wrapped = (moduleName = %s, innerBindings = [(name = "app", text = %s), (name = "service", service = "browser")]))`,

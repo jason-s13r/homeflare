@@ -51,7 +51,7 @@ func (h *handlers) getMedia(w http.ResponseWriter, r *http.Request, _ auth.Princ
 	h.d.Store.View(func(st store.State) {
 		for _, a := range st.Apps {
 			for _, b := range a.Bindings {
-				if t, _ := b["type"].(string); t == "media" {
+				if t, _ := b["type"].(string); t == "media" || t == "images" {
 					name, _ := b["name"].(string)
 					v.Workers = append(v.Workers, queueBinding{App: a.Name, Binding: name})
 				}

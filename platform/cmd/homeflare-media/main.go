@@ -1,7 +1,9 @@
 // Command homeflare-media is Homeflare's media service: Cloudflare's Media
 // Transformations (frames, clips, spritesheets and audio from a video) done
 // by ffmpeg, for the `media` binding of a celld built with it
-// (jason-s13r/celld). celld reaches it at CELLD_MEDIA_URL.
+// (jason-s13r/celld) and of workerd pools. Runtimes reach it at
+// CELLD_MEDIA_URL. It also answers Cloudflare Images' binding in workerd
+// pools (images.go).
 //
 // POST /transform: the body is the input media; the x-media-transform header
 // holds {"transform": {...}, "output": {...}}, the binding's arguments. The
@@ -67,7 +69,14 @@ func main() {
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
-	mux.HandleFunc("POST /transform", s.transform)
+	mux.HandleFunc("POST /transform", func(w http.ResponseWriter, r *http.Request) {
+		if isMultipart(r) {
+			s.imagesTransform(w, r) // the Images binding (workerd's images-api)
+			return
+		}
+		s.transform(w, r)
+	})
+	mux.HandleFunc("POST /info", s.imagesInfo)
 	mux.HandleFunc("GET /stats", s.serveStats)
 	return mux
 }

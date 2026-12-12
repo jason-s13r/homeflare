@@ -261,7 +261,7 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		Vars: req.Vars, QueueConsumers: req.QueueConsumers, JSONVars: true,
 		// The pool runs workerd's own rate limit Worker, and its own
 		// send_email binding to the relay.
-		Features: map[string]bool{"ratelimits": true, "send-email": true, "media": true, "secrets-store": true, "ai": true, "browser": r.Browser != ""}, Email: r.Email != nil, Media: r.Media != "",
+		Features: map[string]bool{"ratelimits": true, "send-email": true, "media": true, "secrets-store": true, "ai": true, "browser": r.Browser != "", "images": r.Media != ""}, Email: r.Email != nil, Media: r.Media != "",
 		Containers: r.Containers != nil, ContainerApps: req.Containers,
 	})
 	if err != nil {
@@ -597,6 +597,11 @@ func appFromConfig(name string, c map[string]any) (App, error) {
 			if qc.Queue != "" {
 				a.Consumers = append(a.Consumers, qc)
 			}
+		}
+	}
+	if m, ok := c["images"].(map[string]any); ok {
+		if b := str0(m["binding"]); b != "" {
+			a.Images = b
 		}
 	}
 	if m, ok := c["browser"].(map[string]any); ok {

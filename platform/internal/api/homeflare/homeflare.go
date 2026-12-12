@@ -324,6 +324,8 @@ func bindingViews(st store.State, a store.App) []bindingView {
 			v.Target = "AI gateway"
 		case "browser":
 			v.Target = "homeflare-browser"
+		case "images":
+			v.Target = "homeflare-media"
 		case "secrets_store_secret":
 			v.Target = str("secret_name")
 			v.ID = str("store_id")

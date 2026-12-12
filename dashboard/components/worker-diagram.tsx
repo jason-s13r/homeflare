@@ -16,6 +16,7 @@ import {
   PackageIcon,
   SparkleIcon,
   BrowserIcon,
+  ImageIcon,
   StackIcon,
   TagIcon,
 } from "@phosphor-icons/react";
@@ -33,6 +34,7 @@ export const bindingKinds: Record<string, { label: string; icon: React.ElementTy
   media: { label: "Media Transformations", icon: FilmStripIcon, href: () => "/media" },
   ai: { label: "Workers AI", icon: SparkleIcon, href: () => "/ai" },
   browser: { label: "Browser Rendering", icon: BrowserIcon, href: () => "/browser" },
+  images: { label: "Images", icon: ImageIcon, href: () => "/media" },
   workflow: { label: "Workflow", icon: FlowArrowIcon, href: () => "/workflows" },
   service: { label: "Service binding", icon: CodeIcon, href: (t) => workerPath(t) },
   // No page of their own: the Bindings page lists every Worker's.
