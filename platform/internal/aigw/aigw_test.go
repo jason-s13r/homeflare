@@ -191,3 +191,16 @@ func TestUpstreamError(t *testing.T) {
 		t.Fatalf("got %d %+v", rec.Code, e)
 	}
 }
+
+func TestOllamaBaseURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                     "http://host.containers.internal:11434/v1",
+		"http://lan:11434":     "http://lan:11434/v1",
+		"http://lan:11434/":    "http://lan:11434/v1",
+		"http://lan:11434/v1/": "http://lan:11434/v1",
+	} {
+		if got := baseURL(store.AIProvider{Kind: KindOllama, BaseURL: in}); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}

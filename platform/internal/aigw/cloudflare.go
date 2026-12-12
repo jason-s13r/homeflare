@@ -87,10 +87,7 @@ func (g *Gateway) cloudflare(ctx context.Context, t target, in map[string]any, o
 // the AI page.
 func (g *Gateway) ProviderModels(ctx context.Context, p store.AIProvider, key string) ([]string, error) {
 	t := target{Provider: p, Key: key}
-	if t.Provider.BaseURL == "" {
-		t.Provider.BaseURL = DefaultBaseURL(p.Kind, p.AccountID)
-	}
-	t.Provider.BaseURL = strings.TrimRight(t.Provider.BaseURL, "/")
+	t.Provider.BaseURL = baseURL(p)
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	path := "/models"

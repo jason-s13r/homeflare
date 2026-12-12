@@ -44,6 +44,21 @@ var Kinds = []string{KindOpenAI, KindOllama, KindAnthropic, KindCloudflare}
 // Tasks are the tasks a model can be set to.
 var Tasks = []string{TaskText, TaskEmbeddings, TaskImage, TaskSpeech}
 
+// baseURL is where a provider's API is: its own URL or its kind's default,
+// without a trailing slash. Ollama's OpenAI-compatible API is under /v1,
+// which an Ollama URL may leave out (http://host:11434).
+func baseURL(p store.AIProvider) string {
+	u := p.BaseURL
+	if u == "" {
+		u = DefaultBaseURL(p.Kind, p.AccountID)
+	}
+	u = strings.TrimRight(u, "/")
+	if p.Kind == KindOllama && !strings.HasSuffix(u, "/v1") {
+		u += "/v1"
+	}
+	return u
+}
+
 // DefaultBaseURL is where a provider kind's API is when none is set.
 func DefaultBaseURL(kind, account string) string {
 	switch kind {
@@ -165,10 +180,7 @@ func (g *Gateway) resolve(name string) (target, error) {
 		}
 		t.Key = k
 	}
-	if t.Provider.BaseURL == "" {
-		t.Provider.BaseURL = DefaultBaseURL(t.Provider.Kind, t.Provider.AccountID)
-	}
-	t.Provider.BaseURL = strings.TrimRight(t.Provider.BaseURL, "/")
+	t.Provider.BaseURL = baseURL(t.Provider)
 	return t, nil
 }
 
