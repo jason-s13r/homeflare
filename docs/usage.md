@@ -25,6 +25,8 @@ Every deployment keeps its build, so any can be rolled back to. Variables and se
 
 ## What else it does
 
+![A Worker's overview](dashboard-worker.png)
+
 - **Dashboard**: pools and their accounts; Workers with their metrics, logs, deployments, builds, domains, settings and an editor; D1, R2, Durable Objects, Queues and S3 browsers; account-wide logs and analytics; API tokens.
 - **Logs**: every request, cron run and alarm with its console output and trace, live in the Dashboard or `wrangler tail`. Kept 7 days.
 - **Custom domains**: internal (on your network) or public (through the Cloudflare Tunnel). Homeflare writes Caddy's config, the DNS record and the tunnel route.
