@@ -282,6 +282,12 @@ func (h *handlers) putConsumer(w http.ResponseWriter, r *http.Request, _ auth.Pr
 		changed = p.Consumer == nil || !reflect.DeepEqual(*p.Consumer, next)
 		p.Consumer = &next
 		p.App = script
+		// A dead-letter queue nobody owns (made through Homeflare's own
+		// account) goes with the Worker whose consumer names it, so that
+		// Worker's account lists it.
+		if d := st.FindQueue(next.DeadLetterQueue); next.DeadLetterQueue != "" && d != nil && d.App == "" && d.Pool == "" {
+			d.App = script
+		}
 		if changed {
 			p.ModifiedOn = h.d.Now()
 		}

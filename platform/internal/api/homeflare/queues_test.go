@@ -154,3 +154,23 @@ func TestQueuesStayInTheirAccount(t *testing.T) {
 		t.Fatalf("own delete: %+v", r.Errors)
 	}
 }
+
+func TestConsumerClaimsOwnerlessDeadLetterQueue(t *testing.T) {
+	e := newEnv(t)
+	tok := e.setupAdmin()
+	var acct string
+	e.st.View(func(st store.State) { acct = "/client/v4/accounts/" + st.Account.ID })
+	for _, n := range []string{"work", "work-dlq"} {
+		if r := e.json("POST", acct+"/queues", tok, map[string]string{"queue_name": n}); !r.Success {
+			t.Fatalf("create %s: %+v", n, r.Errors)
+		}
+	}
+	var id string
+	e.st.View(func(st store.State) { id = st.FindQueue("work").ID })
+	e.json("POST", acct+"/queues/"+id+"/consumers", tok, map[string]any{"script_name": "w", "dead_letter_queue": "work-dlq"})
+	e.st.View(func(st store.State) {
+		if got := st.FindQueue("work-dlq").App; got != "w" {
+			t.Fatalf("dead-letter queue owner = %q, want w", got)
+		}
+	})
+}
