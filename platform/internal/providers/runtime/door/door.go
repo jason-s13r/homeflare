@@ -191,7 +191,9 @@ export async function objectDoor(state, request) {
   if (!opened(request, state.env)) return null;
   const op = new URL(request.url).pathname.slice(PATH.length);
   try {
-    if (op === "export") return Response.json(await exportObject(state.ctx));
+    // The name it was made with (idFromName), where the runtime knows it:
+    // what recreates the object elsewhere.
+    if (op === "export") return Response.json({ ...(await exportObject(state.ctx)), name: state.ctx.id?.name ?? null });
     if (op === "kv") return Response.json(await listObject(state.ctx, new URL(request.url)));
     if (op === "query" && request.method === "POST") {
       const r = queryObject(state.ctx, await request.json());

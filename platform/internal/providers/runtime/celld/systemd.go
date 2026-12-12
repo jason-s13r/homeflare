@@ -262,6 +262,9 @@ func (u SystemdUnits) Remove(ctx context.Context, app string) error {
 		return fmt.Errorf("connect to user systemd: %w", err)
 	}
 	defer conn.Close()
+	// The network's oneshot stays "active" after its network is gone: stop
+	// it, or a Worker made again under this name never gets its network.
+	_ = u.run(ctx, conn, "stop", conn.StopUnitContext, Network(app)+"-network.service")
 	_ = conn.ResetFailedUnitContext(ctx, unitName(app))
 	return conn.ReloadContext(ctx)
 }
