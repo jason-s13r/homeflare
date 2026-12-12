@@ -68,6 +68,40 @@ const literal = (v) => {
   return "'" + String(v).replaceAll("'", "''") + "'";
 };
 
+// D1's limit on one query's SQL text is 100,000 bytes; leave room for
+// the PRAGMA a batch starts with.
+const SQL_MAX = 90_000;
+const bytes = (s) => Buffer.byteLength(s);
+
+// A row too large for one statement: insert it with its large values
+// empty, then append them a piece at a time.
+const bigRow = (table, columns, head, row) => async (query) => {
+  const q = `"${table.replaceAll('"', '""')}"`;
+  const big = (v) => (v instanceof Uint8Array || typeof v === "string") && bytes(literal(v)) > 8_000;
+  const first = row.map((v) => (!big(v) ? literal(v) : v instanceof Uint8Array ? "X''" : "''"));
+  const sql = head + "(" + first.join(", ") + ") RETURNING rowid AS __rowid";
+  if (bytes(sql) > SQL_MAX) throw new Error(`${table}: a row with too many columns to fit one statement`);
+  const id = (await query(sql))[0].results?.[0]?.__rowid;
+  if (id === undefined) throw new Error(`${table}: no rowid for a large row (a WITHOUT ROWID table?)`);
+  for (const [i, v] of row.entries()) {
+    if (!big(v)) continue;
+    const col = `"${columns[i].replaceAll('"', '""')}"`;
+    if (v instanceof Uint8Array) {
+      for (let at = 0; at < v.length; at += 40_000) {
+        const hex = Buffer.from(v.subarray(at, at + 40_000)).toString("hex");
+        await query(`UPDATE ${q} SET ${col} = CAST(${col} || X'${hex}' AS BLOB) WHERE rowid = ${id}`);
+      }
+    } else {
+      for (let at = 0; at < v.length;) {
+        let end = Math.min(at + 20_000, v.length);
+        if (end < v.length && /[\ud800-\udbff]/.test(v[end - 1])) end--; // keep a surrogate pair whole
+        await query(`UPDATE ${q} SET ${col} = ${col} || ${literal(v.slice(at, end))} WHERE rowid = ${id}`);
+        at = end;
+      }
+    }
+  }
+};
+
 const summary = [];
 const note = (line) => { console.log(line); summary.push(line); };
 
@@ -128,21 +162,28 @@ async function d1(id, file) {
       return { columns, rows: st.all().map((r) => (Array.isArray(r) ? r : columns.map((c) => r[c]))) };
     })();
     const head = `INSERT INTO "${t.name.replaceAll('"', '""')}" (${columns.map((c) => `"${c.replaceAll('"', '""')}"`).join(", ")}) VALUES `;
-    for (const r of rs) statements.push(head + "(" + r.map(literal).join(", ") + ")");
+    for (const r of rs) {
+      const s = head + "(" + r.map(literal).join(", ") + ")";
+      statements.push(bytes(s) <= SQL_MAX ? s : bigRow(t.name, columns, head, r));
+    }
     rows += rs.length;
   }
   for (const o of objects) if (o.type !== "table") statements.push(o.sql);
   db.close();
   if (!dryRun) {
+    // D1 refuses SQL text over 100,000 bytes, the whole of one query.
     let batch = [], size = 0;
+    const flush = async () => {
+      if (batch.length) await query(["PRAGMA defer_foreign_keys = true", ...batch].join(";\n"));
+      batch = [], size = 0;
+    };
     for (const s of statements) {
-      if (batch.length && (batch.length >= 200 || size + s.length > 512 * 1024)) {
-        await query(["PRAGMA defer_foreign_keys = true", ...batch].join(";\n"));
-        batch = [], size = 0;
-      }
-      batch.push(s), size += s.length;
+      if (typeof s === "function") { await flush(); await s(query); continue; }
+      const n = bytes(s) + 2;
+      if (batch.length && (batch.length >= 200 || size + n > SQL_MAX)) await flush();
+      batch.push(s), size += n;
     }
-    if (batch.length) await query(["PRAGMA defer_foreign_keys = true", ...batch].join(";\n"));
+    await flush();
   }
   note(`D1 ${id}: ${tables.length} tables, ${rows} rows${held ? " (replaced " + held + " rows)" : ""}`);
 }
