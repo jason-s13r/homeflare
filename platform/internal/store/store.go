@@ -448,9 +448,11 @@ type KVNamespace struct {
 // Queue is a Cloudflare Queues queue. On celld it's a cell in the fleet of
 // the app that produces to or consumes it, so one Worker owns it.
 type Queue struct {
-	ID         string         `json:"id"`
-	Name       string         `json:"name"`
-	App        string         `json:"app,omitempty"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	App  string `json:"app,omitempty"`
+	// Pool is the workerd pool whose account made it, if one did.
+	Pool       string         `json:"pool,omitempty"`
 	Consumer   *QueueConsumer `json:"consumer,omitempty"` // celld allows one per queue
 	CreatedOn  time.Time      `json:"created_on"`
 	ModifiedOn time.Time      `json:"modified_on"`

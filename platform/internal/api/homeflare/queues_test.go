@@ -118,3 +118,39 @@ func TestQueuesWranglerDeploy(t *testing.T) {
 		t.Fatalf("consumer still deployed: %+v", got)
 	}
 }
+
+// A queue belongs to the account that made it: another pool's account
+// neither lists nor deletes it (queue names are Homeflare-wide).
+func TestQueuesStayInTheirAccount(t *testing.T) {
+	e := newEnv(t)
+	tok := e.setupAdmin()
+	if err := e.st.Update(func(st *store.State) error {
+		st.Pools = append(st.Pools,
+			store.Pool{ID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Name: "one", Runtime: "workerd", Instances: 1},
+			store.Pool{ID: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Name: "two", Runtime: "workerd", Instances: 1})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	one, two := "/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "/client/v4/accounts/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	r := e.json("POST", one+"/queues", tok, map[string]string{"queue_name": "mine"})
+	if !r.Success {
+		t.Fatalf("create: %+v", r.Errors)
+	}
+	var q struct {
+		ID string `json:"queue_id"`
+	}
+	_ = json.Unmarshal(r.Result, &q)
+	if r := e.do("GET", one+"/queues", tok, nil, ""); !r.Success || !json.Valid(r.Result) || string(r.Result) == "[]" {
+		t.Fatalf("own list: %s", r.Result)
+	}
+	if r := e.do("GET", two+"/queues", tok, nil, ""); string(r.Result) != "[]" {
+		t.Fatalf("another pool lists it: %s", r.Result)
+	}
+	if r := e.do("DELETE", two+"/queues/"+q.ID, tok, nil, ""); r.Status != 404 {
+		t.Fatalf("another pool deletes it: %d", r.Status)
+	}
+	if r := e.do("DELETE", one+"/queues/"+q.ID, tok, nil, ""); !r.Success {
+		t.Fatalf("own delete: %+v", r.Errors)
+	}
+}

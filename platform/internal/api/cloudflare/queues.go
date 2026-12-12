@@ -89,7 +89,8 @@ func queueView(q store.Queue) map[string]any {
 
 // listQueues: GET /queues[?name=a&name=b], as Wrangler looks queues up.
 func (h *handlers) listQueues(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	if !h.scriptAccountOK(w, r) {
+	scope, ok := h.requestPool(w, r)
+	if !ok {
 		return
 	}
 	names := r.URL.Query()["name"]
@@ -98,7 +99,9 @@ func (h *handlers) listQueues(w http.ResponseWriter, r *http.Request, _ auth.Pri
 		list := append([]store.Queue(nil), st.Queues...)
 		sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 		for _, q := range list {
-			if len(names) == 0 || slices.Contains(names, q.Name) {
+			// Only the account's own: names are Homeflare-wide, and a list
+			// under one account must not offer another's queues to delete.
+			if (len(names) == 0 || slices.Contains(names, q.Name)) && inScope(scope, q.Pool, st, q.App) {
 				out = append(out, queueView(q))
 			}
 		}
@@ -107,7 +110,8 @@ func (h *handlers) listQueues(w http.ResponseWriter, r *http.Request, _ auth.Pri
 }
 
 func (h *handlers) createQueue(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	if !h.scriptAccountOK(w, r) {
+	scope, ok := h.requestPool(w, r)
+	if !ok {
 		return
 	}
 	var req struct {
@@ -122,6 +126,12 @@ func (h *handlers) createQueue(w http.ResponseWriter, r *http.Request, _ auth.Pr
 	}
 	now := h.d.Now()
 	q := store.Queue{ID: auth.NewID(), Name: req.Name, CreatedOn: now, ModifiedOn: now}
+	// Owned by the account that made it, so only that account lists it.
+	if fleet := scopeApp(scope); fleet != "" {
+		q.App = fleet
+	} else if scope != "" {
+		q.Pool = scope
+	}
 	exists := false
 	if err := h.d.Store.Update(func(st *store.State) error {
 		if st.FindQueue(req.Name) != nil {
@@ -142,13 +152,14 @@ func (h *handlers) createQueue(w http.ResponseWriter, r *http.Request, _ auth.Pr
 }
 
 func (h *handlers) findQueue(w http.ResponseWriter, r *http.Request) (store.Queue, bool) {
-	if !h.scriptAccountOK(w, r) {
+	scope, ok := h.requestPool(w, r)
+	if !ok {
 		return store.Queue{}, false
 	}
 	var q store.Queue
 	found := false
 	h.d.Store.View(func(st store.State) {
-		if p := st.FindQueueID(r.PathValue("queue_id")); p != nil {
+		if p := st.FindQueueID(r.PathValue("queue_id")); p != nil && inScope(scope, p.Pool, st, p.App) {
 			q, found = *p, true
 		}
 	})
