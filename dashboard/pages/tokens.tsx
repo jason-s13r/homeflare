@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Badge, Banner, Button, Checkbox, ClipboardText, Dialog, Empty, Input, LayerCard, Loader, Table } from "@cloudflare/kumo";
 import { KeyIcon, PlusIcon } from "@phosphor-icons/react";
 import { api, type Token } from "../api";
@@ -198,6 +198,7 @@ function CreateToken({ domain, onDone }: { domain: string; onDone: () => void })
               <div className="mb-1 text-sm font-medium">Use it with Wrangler</div>
               <WranglerSetup domain={domain} token={created.value} />
             </div>
+            <S3Credentials domain={domain} id={created.id} value={created.value ?? ""} />
             <div className="flex justify-end">
               <Dialog.Close render={(p) => <Button {...p} variant="primary">Done</Button>} />
             </div>
@@ -232,5 +233,28 @@ function CreateToken({ domain, onDone }: { domain: string; onDone: () => void })
         )}
       </Dialog>
     </Dialog.Root>
+  );
+}
+
+// S3Credentials: the token as R2's S3 API takes it, as Cloudflare shows it:
+// the access key ID is the token's ID, the secret its value's SHA-256.
+function S3Credentials({ domain, id, value }: { domain: string; id: string; value: string }) {
+  const [secret, setSecret] = useState("");
+  useEffect(() => {
+    crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)).then((d) =>
+      setSecret(Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("")),
+    );
+  }, [value]);
+  return (
+    <div className="space-y-2">
+      <div className="text-sm font-medium">Use it with S3 clients (R2)</div>
+      <p className="text-xs text-kumo-subtle">
+        Endpoint <code>{`https://<pool or account id>.r2.${domain}`}</code>, region <code>auto</code>, path-style. The token's R2 permissions apply.
+      </p>
+      <div className="text-xs text-kumo-subtle">Access key ID</div>
+      <ClipboardText text={id} />
+      <div className="text-xs text-kumo-subtle">Secret access key</div>
+      <ClipboardText text={secret} />
+    </div>
   );
 }

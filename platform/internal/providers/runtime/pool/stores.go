@@ -29,6 +29,11 @@ var (
 // the admin Worker doesn't bind yet (made since the pool last started)
 // brings the pool up to date, once.
 func (s Stores) call(ctx context.Context, pool, method, path string, body io.Reader, hdr http.Header, out io.Writer) error {
+	return s.callH(ctx, pool, method, path, body, hdr, out, nil)
+}
+
+// callH is call that also hands back the answer's headers.
+func (s Stores) callH(ctx context.Context, pool, method, path string, body io.Reader, hdr http.Header, out io.Writer, resHdr *http.Header) error {
 	stream, streaming := body.(streamed)
 	var buf []byte
 	if body != nil && !streaming {
@@ -68,6 +73,9 @@ func (s Stores) call(ctx context.Context, pool, method, path string, body io.Rea
 		}
 		if res.StatusCode < 300 {
 			defer res.Body.Close()
+			if resHdr != nil {
+				*resHdr = res.Header
+			}
 			if out != nil {
 				_, err = io.Copy(out, res.Body)
 			}
@@ -181,6 +189,46 @@ func (s Stores) R2Head(ctx context.Context, pool, bucket, key string) (runtime.R
 
 func (s Stores) R2Get(ctx context.Context, pool, bucket, key string, w io.Writer) error {
 	return s.call(ctx, pool, http.MethodGet, storePath("r2", bucket, "get", key, nil), nil, nil, w)
+}
+
+// R2GetRange writes length bytes (all from offset when length < 0) of the
+// object from offset. An admin Worker from before ranges sends the whole
+// object, which is cut here.
+func (s Stores) R2GetRange(ctx context.Context, pool, bucket, key string, offset, length int64, w io.Writer) error {
+	q := url.Values{"offset": {strconv.FormatInt(offset, 10)}}
+	if length >= 0 {
+		q.Set("length", strconv.FormatInt(length, 10))
+	}
+	pr, pw := io.Pipe()
+	var hdr http.Header
+	done := make(chan error, 1)
+	go func() {
+		err := s.callH(ctx, pool, http.MethodGet, storePath("r2", bucket, "get", key, q), nil, nil, pw, &hdr)
+		pw.CloseWithError(err)
+		done <- err
+	}()
+	// The headers arrive before the first byte.
+	first := make([]byte, 32<<10)
+	n, rerr := io.ReadAtLeast(pr, first, 1)
+	if rerr != nil && rerr != io.EOF && rerr != io.ErrUnexpectedEOF {
+		<-done
+		return rerr
+	}
+	var rd io.Reader = io.MultiReader(bytes.NewReader(first[:n]), pr)
+	if hdr.Get("X-Homeflare-Range") == "" {
+		if _, err := io.CopyN(io.Discard, rd, offset); err != nil && err != io.EOF {
+			return err
+		}
+		if length >= 0 {
+			rd = io.LimitReader(rd, length)
+		}
+	}
+	_, err := io.Copy(w, rd)
+	_ = pr.CloseWithError(io.ErrClosedPipe)
+	if derr := <-done; err == nil && derr != nil && derr != io.ErrClosedPipe && !strings.Contains(derr.Error(), "closed pipe") {
+		err = derr
+	}
+	return err
 }
 
 func (s Stores) R2Put(ctx context.Context, pool, bucket, key string, body io.Reader, opts runtime.R2Put) error {

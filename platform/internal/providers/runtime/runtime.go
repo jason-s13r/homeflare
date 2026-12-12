@@ -106,6 +106,12 @@ type Storage interface {
 	Cells(ctx context.Context, app string, limit int) ([]Cell, error)
 }
 
+// R2Ranger reads part of an object. Optional: without it, a range is cut
+// from the whole object.
+type R2Ranger interface {
+	R2GetRange(ctx context.Context, app, bucket, key string, offset, length int64, w io.Writer) error
+}
+
 // D1Files runs a .sql file against a D1 database (imports). Optional.
 type D1Files interface {
 	D1ExecuteFile(ctx context.Context, req DeployRequest, database, path string) ([]map[string]any, error)

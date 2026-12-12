@@ -87,6 +87,15 @@ mcp.{$HOMEFLARE_DOMAIN} {
 	}
 }
 
+# R2's S3 API, one hostname per account (or pool name), as
+# <account id>.r2.cloudflarestorage.com is on Cloudflare. A wildcard
+# certificate, so pool names stay out of certificate logs.
+*.r2.{$HOMEFLARE_DOMAIN} {
+	reverse_proxy localhost:8787 {
+		flush_interval -1
+	}
+}
+
 # Dashboard (same platform, so the session cookie and API share an origin).
 dash.{$HOMEFLARE_DOMAIN} {
 	reverse_proxy localhost:8787
@@ -110,7 +119,7 @@ dash.{$HOMEFLARE_DOMAIN} {
 # Dashboard, API, registry and services answer 404. Not published on the host.
 *.{$HOMEFLARE_DOMAIN}:8444 {
 	import worker_logs
-	@platform host {$HOMEFLARE_DOMAIN} dash.{$HOMEFLARE_DOMAIN} api.{$HOMEFLARE_DOMAIN} registry.{$HOMEFLARE_DOMAIN} mcp.{$HOMEFLARE_DOMAIN}
+	@platform host {$HOMEFLARE_DOMAIN} dash.{$HOMEFLARE_DOMAIN} api.{$HOMEFLARE_DOMAIN} registry.{$HOMEFLARE_DOMAIN} mcp.{$HOMEFLARE_DOMAIN} *.r2.{$HOMEFLARE_DOMAIN}
 	handle @platform {
 		respond "Not found" 404
 	}

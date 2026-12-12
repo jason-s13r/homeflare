@@ -4,7 +4,7 @@
 
 - Linux with Podman 5+ and systemd (Fedora, Bazzite, …).
 - A domain on Cloudflare DNS, and an API token with Zone → DNS → Edit (certificates and DNS records). Add Account → Cloudflare Tunnel → Edit for public domains.
-- `*.<domain>` resolving to this machine: a DNS-only wildcard record to its LAN address is enough.
+- `*.<domain>` resolving to this machine: a DNS-only wildcard record to its LAN address is enough. With `CF_API_TOKEN` and `HOMEFLARE_EDGE_IP` set, Homeflare adds `*.r2.<domain>` (R2's S3 API) itself; without them, add it too.
 - Storage: RustFS in the pod, or an S3 bucket with conditional writes (R2, AWS S3, Tigris, MinIO).
 
 ## Install

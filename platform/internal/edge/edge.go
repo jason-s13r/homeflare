@@ -198,7 +198,38 @@ func (s *Service) Apply(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.dropCoveredRecords(ctx)
+	s.ensureS3Record(ctx)
 	s.applyRoutes(ctx)
+}
+
+// ensureS3Record points *.r2.<domain> (R2's S3 API, one name per account)
+// at Caddy: two levels below the domain, the domain's wildcard misses it.
+func (s *Service) ensureS3Record(ctx context.Context) {
+	if s.Domain == "" || s.DNS == nil || s.EdgeIP == "" {
+		return
+	}
+	name := "*.r2." + s.Domain
+	var h store.Hostname
+	s.Store.View(func(st store.State) {
+		if st.S3Host != nil {
+			h = *st.S3Host
+		}
+	})
+	if h.Name == name && h.DNSRecordID != "" && h.Status == "active" {
+		return
+	}
+	if h.Name != name {
+		h = store.Hostname{ID: auth.NewID(), Name: name, CreatedOn: s.Now()}
+	}
+	h.Exposure, h.Source, h.ModifiedOn = Internal, "s3", s.Now()
+	h = s.syncDNS(ctx, h)
+	if h.Error != "" && s.Log != nil {
+		s.Log.Warn("S3 API DNS record", "name", name, "err", h.Error)
+	}
+	_ = s.Store.Update(func(st *store.State) error {
+		st.S3Host = &h
+		return nil
+	})
 }
 
 // dropCoveredRecords deletes the DNS records of internal names that the

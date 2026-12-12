@@ -128,6 +128,13 @@ export default {
           return o ? Response.json(r2Object(o)) : new Response("not found", { status: 404 });
         }
         if (op === "get") {
+          const offset = q("offset"), length = q("length");
+          if (offset !== undefined || length !== undefined) {
+            const range = { offset: Number(offset ?? 0) };
+            if (length !== undefined) range.length = Number(length);
+            const o = await r2.get(key, { range });
+            return o ? new Response(o.body, { headers: { "x-homeflare-range": "1" } }) : new Response("not found", { status: 404 });
+          }
           const o = await r2.get(key);
           return o ? new Response(o.body) : new Response("not found", { status: 404 });
         }

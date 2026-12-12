@@ -462,9 +462,18 @@ func run(log *slog.Logger) error {
 		log.Info("serving dashboard", "dir", cfg.DashboardDir)
 	}
 
+	// R2's S3 API answers on <account>.r2.<domain>; everything else is mux's.
+	s3 := cloudflare.NewS3(deps, filepath.Join(cfg.DataDir, "s3-uploads"))
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s3.Host(r.Host) {
+			s3.ServeHTTP(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           mux,
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		// Deploys bundle and upload code, so writes get a generous timeout.
 		WriteTimeout: 10 * time.Minute,

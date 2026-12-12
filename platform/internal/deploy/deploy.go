@@ -32,7 +32,7 @@ import (
 const MaxUpload = 200 << 20
 
 // Reserved app names: hostnames the platform itself uses.
-var Reserved = map[string]bool{"api": true, "dash": true, "registry": true, "mcp": true}
+var Reserved = map[string]bool{"api": true, "dash": true, "registry": true, "mcp": true, "r2": true}
 
 var (
 	ErrInvalidName = errors.New("invalid or reserved app name (1-45 lowercase letters, digits or inner hyphens; api, dash and registry are reserved)")

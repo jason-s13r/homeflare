@@ -51,6 +51,8 @@ type State struct {
 	// MCP is the public hostname for the MCP server, if one is set (it's
 	// always at mcp.<domain> on the LAN).
 	MCP *WebhookEndpoint `json:"mcp,omitempty"`
+	// S3Host is the DNS record for R2's S3 API, *.r2.<domain> (internal).
+	S3Host *Hostname `json:"s3_host,omitempty"`
 	// OAuthClients and OAuthGrants are MCP clients (such as Claude) that
 	// registered themselves, and the sign-ins they hold.
 	OAuthClients []OAuthClient `json:"oauth_clients,omitempty"`

@@ -17,7 +17,13 @@ export function R2Page() {
     <>
       <PageHeader
         title="R2 object storage"
-        description="Created here, by wrangler r2 bucket create, or on first deploy. In a workerd pool a bucket is shared by the pool's Workers; otherwise its objects live with the celld Worker that binds it."
+        description={
+          <>
+            Created here, by wrangler r2 bucket create, or on first deploy. In a workerd pool a bucket is shared by the pool's Workers; otherwise its objects
+            live with the celld Worker that binds it. S3 clients reach a pool's buckets at <code>{`https://<pool>.r2.${location.hostname.replace(/^dash\./, "")}`}</code>{" "}
+            with an API token's S3 credentials (shown when you create it).
+          </>
+        }
         actions={<CreateStore kind="r2" onDone={reload} />}
       />
       <div className="mb-6">
