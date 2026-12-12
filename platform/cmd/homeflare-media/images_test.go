@@ -27,7 +27,6 @@ func testImage(t *testing.T, w, h int, extra ...string) []byte {
 	return b
 }
 
-
 // imagesRequest is a request as workerd's images-api sends it.
 func imagesRequest(t *testing.T, path string, images [][]byte, fields map[string]string) *http.Request {
 	t.Helper()

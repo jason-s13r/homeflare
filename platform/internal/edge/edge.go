@@ -70,7 +70,7 @@ func (s *Service) Normalize(name string) (string, error) {
 	if len(h) > 253 || !hostRe.MatchString(h) {
 		return "", fmt.Errorf("%w: %q", ErrInvalid, name)
 	}
-	if h == s.Domain || h == "api."+s.Domain || h == "dash."+s.Domain {
+	if h == s.Domain || h == "api."+s.Domain || h == "dash."+s.Domain || h == "mcp."+s.Domain {
 		return "", fmt.Errorf("%w: %q is reserved for Homeflare", ErrInvalid, h)
 	}
 	return h, nil
@@ -108,7 +108,7 @@ func (s *Service) Put(ctx context.Context, name, app, exposure, source string) (
 		return store.Hostname{}, ErrNoTunnel
 	}
 	if s.isWebhookHost(name) {
-		return store.Hostname{}, fmt.Errorf("%s is the webhook hostname", name)
+		return store.Hostname{}, fmt.Errorf("%s is the webhook or MCP hostname", name)
 	}
 
 	s.mu.Lock()
@@ -296,7 +296,7 @@ func firstLabel(name string) string {
 func (s *Service) applyRoutes(ctx context.Context) {
 	// Archived Workers' domains stay listed but aren't served.
 	var all []store.Hostname
-	var hooks *store.WebhookEndpoint
+	var hooks, mcp *store.WebhookEndpoint
 	var rules []proxy.Rule
 	targets := map[string]target{}
 	s.Store.View(func(st store.State) {
@@ -305,7 +305,7 @@ func (s *Service) applyRoutes(ctx context.Context) {
 				all = append(all, h)
 			}
 		}
-		hooks = st.Webhooks
+		hooks, mcp = st.Webhooks, st.MCP
 		rules = append(s.defaultDomainRules(st), proxyRules(st)...)
 		for _, h := range all {
 			targets[h.App] = appTarget(&st, h.App)
@@ -319,6 +319,10 @@ func (s *Service) applyRoutes(ctx context.Context) {
 			Paths: []string{WebhookPath}, Methods: []string{"POST"},
 		})
 		public = append(public, hooks.Host.Name)
+	}
+	if mcp != nil && mcp.Enabled && s.Platform != "" {
+		routes = append(routes, proxy.Route{Host: mcp.Host.Name, Upstream: s.Platform, Public: true, Paths: MCPPaths})
+		public = append(public, mcp.Host.Name)
 	}
 	for _, h := range all {
 		t := targets[h.App]
@@ -474,9 +478,14 @@ func (s *Service) saveStatus(h store.Hostname) {
 // WebhookPath is the only path the public webhook hostname passes on.
 const WebhookPath = "/homeflare/v1/apps/*/git/webhook"
 
+// isWebhookHost reports whether name is the webhook or MCP hostname.
 func (s *Service) isWebhookHost(name string) bool {
 	found := false
-	s.Store.View(func(st store.State) { found = st.Webhooks != nil && st.Webhooks.Host.Name == name })
+	s.Store.View(func(st store.State) {
+		for _, e := range []*store.WebhookEndpoint{st.Webhooks, st.MCP} {
+			found = found || (e != nil && e.Host.Name == name)
+		}
+	})
 	return found
 }
 
@@ -494,13 +503,38 @@ func (s *Service) Webhooks() store.WebhookEndpoint {
 // CanPublish reports whether public hostnames are possible (a tunnel is set up).
 func (s *Service) CanPublish() bool { return s != nil && s.Ingress != nil }
 
+// MCPPaths are the paths the public MCP hostname passes on: the MCP
+// endpoint and its OAuth sign-in.
+var MCPPaths = []string{"/mcp", "/oauth/*", "/.well-known/oauth-*"}
+
+// MCP is the public MCP hostname setting (zero if never set).
+func (s *Service) MCP() store.WebhookEndpoint {
+	var out store.WebhookEndpoint
+	s.Store.View(func(st store.State) {
+		if st.MCP != nil {
+			out = *st.MCP
+		}
+	})
+	return out
+}
+
 // SetWebhooks turns the public webhook hostname on or off, or renames it.
 // On, it gets a DNS record through the tunnel and a Caddy route that passes
 // only POSTs to WebhookPath to the platform. Off, the record and route go.
 func (s *Service) SetWebhooks(ctx context.Context, name string, enabled bool) (store.WebhookEndpoint, error) {
+	return s.setEndpoint(ctx, name, enabled, "webhooks", s.Webhooks, func(st *store.State) **store.WebhookEndpoint { return &st.Webhooks })
+}
+
+// SetMCP turns the public MCP hostname on or off, or renames it: a Caddy
+// route that passes only MCPPaths to the platform.
+func (s *Service) SetMCP(ctx context.Context, name string, enabled bool) (store.WebhookEndpoint, error) {
+	return s.setEndpoint(ctx, name, enabled, "mcp", s.MCP, func(st *store.State) **store.WebhookEndpoint { return &st.MCP })
+}
+
+func (s *Service) setEndpoint(ctx context.Context, name string, enabled bool, source string, get func() store.WebhookEndpoint, field func(*store.State) **store.WebhookEndpoint) (store.WebhookEndpoint, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	cur := s.Webhooks()
+	cur := get()
 	if name == "" {
 		name = cur.Host.Name
 	}
@@ -513,15 +547,24 @@ func (s *Service) SetWebhooks(ctx context.Context, name string, enabled bool) (s
 	}
 	if enabled {
 		if name == "" {
-			return cur, errors.New("choose a hostname for webhooks")
+			return cur, errors.New("choose a hostname")
 		}
 		if s.Ingress == nil {
 			return cur, ErrNoTunnel
 		}
-		var taken bool
-		s.Store.View(func(st store.State) { taken = st.FindHostname(name) != nil })
-		if taken {
-			return cur, fmt.Errorf("%s is already a Worker's domain", name)
+		var taken string
+		s.Store.View(func(st store.State) {
+			if st.FindHostname(name) != nil {
+				taken = "a Worker's domain"
+			}
+			for _, e := range []*store.WebhookEndpoint{st.Webhooks, st.MCP} {
+				if e != nil && e.Host.Source != source && e.Host.Name == name {
+					taken = "used by " + e.Host.Source
+				}
+			}
+		})
+		if taken != "" {
+			return cur, fmt.Errorf("%s is already %s", name, taken)
 		}
 	}
 	// The old record goes when the endpoint is turned off or renamed.
@@ -536,7 +579,7 @@ func (s *Service) SetWebhooks(ctx context.Context, name string, enabled bool) (s
 	if h.Name != name {
 		h = store.Hostname{ID: auth.NewID(), Name: name, CreatedOn: now}
 	}
-	h.Exposure, h.Source, h.ModifiedOn = Public, "webhooks", now
+	h.Exposure, h.Source, h.ModifiedOn = Public, source, now
 	if enabled {
 		h = s.syncDNS(ctx, h)
 	} else {
@@ -544,7 +587,7 @@ func (s *Service) SetWebhooks(ctx context.Context, name string, enabled bool) (s
 	}
 	out := store.WebhookEndpoint{Enabled: enabled, Host: h}
 	if err := s.Store.Update(func(st *store.State) error {
-		st.Webhooks = &out
+		*field(st) = &out
 		return nil
 	}); err != nil {
 		return cur, err

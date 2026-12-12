@@ -39,6 +39,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/edge"
 	"github.com/jason-s13r/homeflare/platform/internal/email"
 	"github.com/jason-s13r/homeflare/platform/internal/localdns"
+	"github.com/jason-s13r/homeflare/platform/internal/mcp"
 	dnscf "github.com/jason-s13r/homeflare/platform/internal/providers/dns/cloudflare"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/ingress/cloudflared"
 	"github.com/jason-s13r/homeflare/platform/internal/providers/podman"
@@ -454,6 +455,8 @@ func run(log *slog.Logger) error {
 	}
 	cloudflare.Register(mux, deps)
 	homeflare.Register(mux, deps)
+	// MCP server, at mcp.<domain> (and a public hostname if one is set).
+	(&mcp.Server{Store: st, API: mux, Log: log, Now: time.Now, Version: version.Version}).Register(mux)
 	if cfg.DashboardDir != "" {
 		mux.Handle("/", dashboard(cfg.DashboardDir))
 		log.Info("serving dashboard", "dir", cfg.DashboardDir)

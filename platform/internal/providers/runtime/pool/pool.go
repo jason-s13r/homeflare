@@ -83,11 +83,11 @@ type Runtime struct {
 	// Media is Homeflare's media service (CELLD_MEDIA_URL); empty: none.
 	// Browser is its browser service (HOMEFLARE_BROWSER_URL); empty: none.
 	Browser string
-	Media string
-	Token func(app string) string
-	Hosts func() []string
-	HTTP  *http.Client
-	Now   func() time.Time
+	Media   string
+	Token   func(app string) string
+	Hosts   func() []string
+	HTTP    *http.Client
+	Now     func() time.Time
 
 	mu    sync.Mutex
 	dirty map[string]bool // pools whose instances must restart

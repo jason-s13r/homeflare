@@ -100,9 +100,9 @@ func (s *Service) PutService(ctx context.Context, in ServiceInput) (store.Hostna
 		return store.Hostname{}, ErrNoTunnel
 	}
 	if s.isWebhookHost(name) {
-		return store.Hostname{}, fmt.Errorf("%s is the webhook hostname", name)
+		return store.Hostname{}, fmt.Errorf("%s is the webhook or MCP hostname", name)
 	}
-	if s.Domain != "" && (name == "api."+s.Domain || name == "dash."+s.Domain) {
+	if s.Domain != "" && (name == "api."+s.Domain || name == "dash."+s.Domain || name == "mcp."+s.Domain) {
 		return store.Hostname{}, fmt.Errorf("%s is Homeflare's own", name)
 	}
 

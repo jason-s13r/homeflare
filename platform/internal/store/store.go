@@ -48,6 +48,13 @@ type State struct {
 	Rules []Rule `json:"rules,omitempty"`
 	// Webhooks is the public hostname for git webhooks, if one is set.
 	Webhooks *WebhookEndpoint `json:"webhooks,omitempty"`
+	// MCP is the public hostname for the MCP server, if one is set (it's
+	// always at mcp.<domain> on the LAN).
+	MCP *WebhookEndpoint `json:"mcp,omitempty"`
+	// OAuthClients and OAuthGrants are MCP clients (such as Claude) that
+	// registered themselves, and the sign-ins they hold.
+	OAuthClients []OAuthClient `json:"oauth_clients,omitempty"`
+	OAuthGrants  []OAuthGrant  `json:"oauth_grants,omitempty"`
 	// DNS is the local resolver's settings and extra records.
 	DNS *DNSSettings `json:"dns,omitempty"`
 	// AI is the AI gateway: the model providers Workers' ai bindings reach.
@@ -196,10 +203,33 @@ type DNSRecord struct {
 }
 
 // WebhookEndpoint is a public hostname, through the tunnel, that passes
-// only git webhook requests to the platform. Host.App is empty.
+// only some of the platform's requests: git webhooks, or the MCP server.
+// Host.App is empty.
 type WebhookEndpoint struct {
 	Enabled bool     `json:"enabled"`
 	Host    Hostname `json:"host"`
+}
+
+// OAuthClient is an MCP client registered by OAuth dynamic client
+// registration (a public client: PKCE, no secret).
+type OAuthClient struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	RedirectURIs []string  `json:"redirect_uris"`
+	CreatedOn    time.Time `json:"created_on"`
+}
+
+// OAuthGrant is a sign-in a client holds: its refresh token (hashed) and
+// the API token it was last given. Deleting that token ends the grant.
+type OAuthGrant struct {
+	ID        string    `json:"id"`
+	Hash      string    `json:"hash"`
+	ClientID  string    `json:"client_id"`
+	UserID    string    `json:"user_id"`
+	TokenID   string    `json:"token_id"`
+	Scope     string    `json:"scope"`
+	CreatedOn time.Time `json:"created_on"`
+	ExpiresOn time.Time `json:"expires_on"`
 }
 
 // GitConfig connects an app to a git repository (Settings → Build in

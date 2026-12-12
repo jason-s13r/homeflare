@@ -47,6 +47,7 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	registerMedia(mux, d, h)
 	registerAI(mux, d, h)
 	registerBrowser(mux, d, h)
+	registerMCP(mux, d, h)
 	registerStorage(mux, d, h)
 	registerSource(mux, d, h)
 	registerBuilds(mux, d, h)

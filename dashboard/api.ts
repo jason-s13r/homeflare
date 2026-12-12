@@ -297,6 +297,22 @@ export type WebhookSettings = {
   path: string;
 };
 
+export type MCPClient = {
+  id: string;
+  name: string;
+  access: "admin" | "read";
+  token_id: string;
+  created_on: string;
+  last_used_on?: string;
+  expires_on: string;
+};
+
+export type MCPSettings = Omit<WebhookSettings, "api_url" | "path"> & {
+  lan_url: string;
+  public_url?: string;
+  clients: MCPClient[];
+};
+
 export type S3Bucket = {
   name: string;
   created_on: string;
@@ -1526,6 +1542,11 @@ export const api = {
       "/homeflare/v1/settings/webhooks",
       body,
     ).then((r) => r.result),
+  mcpSettings: () => get<MCPSettings>("/homeflare/v1/settings/mcp"),
+  putMCPSettings: (body: { enabled: boolean; hostname: string }) =>
+    request<MCPSettings>("PUT", "/homeflare/v1/settings/mcp", body).then((r) => r.result),
+  signOutMCPClient: (id: string) =>
+    request<MCPSettings>("DELETE", `/homeflare/v1/settings/mcp/clients/${encodeURIComponent(id)}`).then((r) => r.result),
   setupHook: (app: string) =>
     request<GitConfig>(
       "POST",

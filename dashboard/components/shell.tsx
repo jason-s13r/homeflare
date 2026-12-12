@@ -23,6 +23,7 @@ import {
   HouseIcon,
   InfoIcon,
   KeyIcon,
+  RobotIcon,
   ListIcon,
   ListMagnifyingGlassIcon,
   PackageIcon,
@@ -199,6 +200,9 @@ function UserMenu(props: { user: User; domain: string; version: string; onLogout
         </DropdownMenu.Item>
         <DropdownMenu.Item icon={KeyIcon} onClick={() => navigate("/tokens")}>
           API tokens
+        </DropdownMenu.Item>
+        <DropdownMenu.Item icon={RobotIcon} onClick={() => navigate("/mcp")}>
+          MCP server
         </DropdownMenu.Item>
         <DropdownMenu.Item icon={CubeIcon} onClick={() => navigate("/system")}>
           Homeflare system
