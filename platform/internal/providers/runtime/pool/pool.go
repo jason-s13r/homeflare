@@ -67,7 +67,10 @@ type Runtime struct {
 	Endpoint string
 	// PoolOf names the app's pool; Lookup describes a pool.
 	PoolOf func(app string) string
-	Lookup func(pool string) (Info, bool)
+	// CelldIDs reports whether an app keeps celld's namespace keys (it was
+	// converted from celld).
+	CelldIDs func(app string) bool
+	Lookup   func(pool string) (Info, bool)
 	// Telemetry is the URL the tail Worker posts events to, and Token each
 	// app's token. Hosts are Homeflare's own hostnames, for the egress.
 	// Usage is where pools' meter sinks post counts (<Usage>/<pool>),
@@ -306,6 +309,9 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		return runtime.DeployResult{}, err
 	}
 	app.Modules = mods
+	if r.CelldIDs != nil {
+		app.CelldIDs = r.CelldIDs(req.App)
+	}
 	// A queue has one consumer, as on Cloudflare.
 	for _, other := range info.Apps {
 		if other == req.App {
@@ -362,7 +368,7 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 	}
 	classes := map[string]string{}
 	for _, c := range app.Classes {
-		classes[c.Name] = UniqueKey(app.Name, c.Key)
+		classes[c.Name] = app.ClassKey(c)
 	}
 	cb, _ := json.Marshal(classes)
 	if err := os.WriteFile(filepath.Join(dir, classesFile), cb, 0o644); err != nil {
@@ -378,7 +384,7 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		byKey := map[string]ContainerClass{}
 		for _, c := range app.Classes {
 			if cc, ok := app.Containers[c.Name]; ok {
-				byKey[UniqueKey(app.Name, c.Key)] = cc
+				byKey[app.ClassKey(c)] = cc
 			}
 		}
 		cb, _ := json.Marshal(byKey)

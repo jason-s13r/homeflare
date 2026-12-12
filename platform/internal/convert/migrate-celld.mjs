@@ -1,6 +1,6 @@
 // Imports what migrate-celld.sh read from a celld fleet bucket into the
 // workerd pool an app runs in, through Homeflare's API:
-//   node migrate-celld.mjs APP DIR [--replace] [--dry-run]
+//   node migrate-celld.mjs APP DIR [--replace] [--dry-run] [--by-id]
 // DIR holds cells/<Class>:<id>.sqlite (celld cell export), r2/ (the bucket's
 // r2/ prefix) and r2.json (its listing with metadata).
 import { DatabaseSync } from "node:sqlite";
@@ -10,6 +10,9 @@ import v8 from "node:v8";
 
 const [app, dir, ...flags] = process.argv.slice(2);
 const replace = flags.includes("--replace"), dryRun = flags.includes("--dry-run");
+// --by-id: the Worker was converted and keeps celld's namespace keys, so its
+// objects keep their IDs. Otherwise objects go by their idFromName name.
+const byId = flags.includes("--by-id");
 const base = process.env.HOMEFLARE_API, token = process.env.CLOUDFLARE_API_TOKEN;
 if (!app || !dir || !base || !token) {
   console.error("usage: HOMEFLARE_API=… CLOUDFLARE_API_TOKEN=… node migrate-celld.mjs APP DIR [--replace] [--dry-run]");
@@ -57,28 +60,6 @@ const own = (db) => db.prepare(
   `SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL
      AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE '\\_litestream%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
    ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 ELSE 2 END, rowid`).all();
-
-function rowsOf(db, table) {
-  const st = db.prepare(`SELECT * FROM "${table.replaceAll('"', '""')}"`);
-  st.setReturnArrays?.(true);
-  const columns = st.columns().map((c) => c.name);
-  const rows = st.all().map((r) => (Array.isArray(r) ? r : columns.map((c) => r[c])).map(sqlOut));
-  return { columns, rows };
-}
-
-function cellDump(file, scope) {
-  const db = new DatabaseSync(file, { readOnly: true });
-  try {
-    const name = db.prepare("SELECT actor_name FROM _cf_METADATA WHERE scope = ?").get(scope)?.actor_name ?? null;
-    const tables = own(db).map((o) => (o.type === "table" && !/^CREATE\s+VIRTUAL/i.test(o.sql) ? { ...o, ...rowsOf(db, o.name) } : o));
-    const kv = db.prepare("SELECT k, v FROM _cf_KV WHERE scope = ? ORDER BY k").all(scope)
-      .map(({ k, v }) => [k, enc(v8.deserialize(Buffer.from(v)))]);
-    const alarm = db.prepare("SELECT at_ms FROM _cf_ALARM WHERE scope = ?").get(scope)?.at_ms ?? null;
-    return { name, dump: { tables, kv, alarm: alarm === null ? null : Number(alarm) } };
-  } finally {
-    db.close();
-  }
-}
 
 const literal = (v) => {
   if (v === null || v === undefined) return "NULL";
@@ -222,34 +203,80 @@ async function kvNamespace(scope, file) {
   note(`KV ${id} (${scope.slice(scope.indexOf(":") + 1, scope.indexOf(":") + 9)}): ${puts.length} keys`);
 }
 
-// A Durable Object: through the app's door, under its idFromName name.
+// A Durable Object: through the app's door, by its celld ID (a converted
+// Worker's classes keep celld's namespace keys, so the ID is the same in the
+// pool), in pieces of about PIECE bytes, so an object of any size fits.
+const PIECE = 8 * 1024 * 1024;
 async function durableObject(cls, scope, file) {
-  const { name, dump } = cellDump(file, scope);
-  if (name === null) {
-    note(`${scope}: skipped, it has no name (made with newUniqueId, which can't be carried to another runtime)`);
-    return;
-  }
+  const id = scope.slice(scope.indexOf(":") + 1);
   const path = `/homeflare/v1/apps/${encodeURIComponent(app)}/durable-objects/${encodeURIComponent(cls)}`;
-  const q = "?name=" + encodeURIComponent(name);
-  const count = (d) => ({ rows: d.tables.reduce((n, t) => n + (t.rows?.length ?? 0), 0), kv: d.kv.length });
-  const want = count(dump);
-  if (!replace) {
-    const now = await call("GET", path + "/export" + q);
-    // Its code may have made its tables already (empty): only data counts.
-    const c = count(now);
-    if (c.rows || c.kv) {
-      note(`${cls} ${name}: skipped, it already holds ${c.rows} rows and ${c.kv} keys (--replace to overwrite)`);
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    const name = db.prepare("SELECT actor_name FROM _cf_METADATA WHERE scope = ?").get(scope)?.actor_name ?? null;
+    const label = `${cls} ${name ?? id.slice(0, 12) + "…"}`;
+    if (!byId && name === null) {
+      note(`${label}: skipped, it has no name (made with newUniqueId; only a converted Worker keeps its IDs)`);
       return;
     }
-  }
-  if (!dryRun) {
-    await call("POST", path + "/import" + q, JSON.stringify(dump));
-    const back = count(await call("GET", path + "/export" + q));
-    if (back.rows !== want.rows || back.kv !== want.kv) {
-      throw new Error(`${cls} ${name}: imported ${want.rows} rows and ${want.kv} keys, but it holds ${back.rows} and ${back.kv}`);
+    const q = byId ? "?id=" + encodeURIComponent(id) : "?name=" + encodeURIComponent(name);
+    const objects = own(db);
+    const tables = objects.filter((o) => o.type === "table" && !/^CREATE\s+VIRTUAL/i.test(o.sql));
+    const kv = db.prepare("SELECT k, v FROM _cf_KV WHERE scope = ? ORDER BY k").all(scope)
+      .map(({ k, v }) => [k, enc(v8.deserialize(Buffer.from(v)))]);
+    const alarmRow = db.prepare("SELECT at_ms FROM _cf_ALARM WHERE scope = ?").get(scope);
+    const alarm = alarmRow ? Number(alarmRow.at_ms) : null;
+    let want = 0;
+    for (const t of tables) want += Number(db.prepare(`SELECT count(*) AS n FROM "${t.name.replaceAll('"', '""')}"`).get().n);
+    if (!replace) {
+      const c = await call("GET", path + "/counts" + q);
+      if (c.rows || c.kv) {
+        note(`${label}: skipped, it already holds ${c.rows} rows and ${c.kv} keys (--replace to overwrite)`);
+        return;
+      }
     }
+    if (!dryRun) {
+      const send = (piece) => call("POST", path + "/import" + q, JSON.stringify(piece));
+      // First the tables (without indexes or triggers), replacing all.
+      await send({ tables: tables.map((t) => ({ type: "table", name: t.name, sql: t.sql })), kv: [], more: true });
+      // Then keys and rows, appended.
+      let piece = [], size = 0;
+      for (const kvp of kv) {
+        const n = JSON.stringify(kvp).length;
+        if (piece.length && size + n > PIECE) { await send({ append: true, more: true, kv: piece }); piece = [], size = 0; }
+        piece.push(kvp), size += n;
+      }
+      if (piece.length) await send({ append: true, more: true, kv: piece });
+      for (const t of tables) {
+        const st = db.prepare(`SELECT * FROM "${t.name.replaceAll('"', '""')}"`);
+        st.setReturnArrays?.(true);
+        const columns = st.columns().map((c) => c.name);
+        let rows = [], size = 0;
+        let sent = 0;
+        const flush = async () => {
+          await send({ append: true, more: true, tables: [{ type: "table", name: t.name, columns, rows }] });
+          sent += rows.length;
+          // Progress, not a result: lines starting "… " stay out of the job's log.
+          console.log(`… ${label}: ${t.name}, ${sent} rows`);
+        };
+        for (const r of st.iterate()) {
+          const row = (Array.isArray(r) ? r : columns.map((c) => r[c])).map(sqlOut);
+          const n = JSON.stringify(row).length;
+          if (rows.length && size + n > PIECE) { await flush(); rows = [], size = 0; }
+          rows.push(row), size += n;
+        }
+        if (rows.length) await flush();
+      }
+      // Last, indexes, triggers and views, and the alarm.
+      await send({ append: true, tables: objects.filter((o) => o.type !== "table"), alarm });
+      const back = await call("GET", path + "/counts" + q);
+      if (back.rows !== want || back.kv !== kv.length) {
+        throw new Error(`${label}: imported ${want} rows and ${kv.length} keys, but it holds ${back.rows} and ${back.kv}`);
+      }
+    }
+    note(`${label}: ${tables.length} tables, ${want} rows, ${kv.length} keys${alarm ? ", alarm " + new Date(alarm).toISOString() : ""}`);
+  } finally {
+    db.close();
   }
-  note(`${cls} ${name}: ${dump.tables.filter((t) => t.type === "table").length} tables, ${want.rows} rows, ${want.kv} keys${dump.alarm ? ", alarm " + new Date(dump.alarm).toISOString() : ""}`);
 }
 
 const cells = readdirSync(join(dir, "cells")).filter((f) => f.endsWith(".sqlite")).sort();
@@ -265,7 +292,7 @@ for (const f of cells) {
     else await d1(id, file);
   } else if (cls === "__KvNamespace") {
     await kvNamespace(scope, file);
-  } else if (cls.startsWith("__")) {
+  } else if (cls.startsWith("__") || cls.startsWith(".")) {
     note(`${scope}: skipped, celld's own ${cls} isn't carried over by this script`);
   } else {
     await durableObject(cls, scope, file);

@@ -451,7 +451,7 @@ func (s *Service) UndoConvert(ctx context.Context, app string) error {
 		if a.Runtime == store.PoolRuntime && a.Pool != app {
 			return UserError{fmt.Errorf("%s is in the pool %s, not its own", app, a.Pool)}
 		}
-		a.Runtime, a.Pool = "", ""
+		a.Runtime, a.Pool, a.CelldIDs = "", "", false
 		deployed, stopped = len(a.Deployments) > 0, a.Stopped || a.Archived
 		var refs []store.ResourceRef
 		for _, d := range st.D1 {
@@ -498,6 +498,11 @@ func (s *Service) UndoConvert(ctx context.Context, app string) error {
 // under that ID go on working.
 func (s *Service) ConvertPoolRecord(app string) error {
 	return s.Store.Update(func(st *store.State) error {
+		// Its classes keep celld's namespace keys, so its objects keep
+		// their IDs (an app may have stored them).
+		if a := st.FindApp(app); a != nil {
+			a.CelldIDs = true
+		}
 		if p := st.FindPool(app); p != nil {
 			if p.ID != store.FleetAccountID(app) {
 				return UserError{fmt.Errorf("a workerd pool %s exists already: move %s into it instead", app, app)}

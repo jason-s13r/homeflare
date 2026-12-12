@@ -132,10 +132,14 @@ async function exportObject(ctx) {
   return out;
 }
 
+// An import in pieces: the first replaces everything, later ones (append)
+// add rows to tables already made, and more says another piece follows.
 async function importObject(ctx, dump) {
   const st = ctx.storage;
-  await st.deleteAll();
-  await st.deleteAlarm();
+  if (!dump.append) {
+    await st.deleteAll();
+    await st.deleteAlarm();
+  }
   const counts = { tables: 0, rows: 0, kv: 0 };
   const objects = dump.tables ?? [];
   if (objects.length) {
@@ -143,8 +147,7 @@ async function importObject(ctx, dump) {
     const later = [];
     for (const o of objects) {
       if (o.type !== "table") { later.push(o); continue; }
-      sql.exec(o.sql);
-      counts.tables++;
+      if (o.sql) { sql.exec(o.sql); counts.tables++; }
       if (o.rows?.length) {
         const ins = "INSERT INTO " + quote(o.name) + " (" + o.columns.map(quote).join(", ") + ") VALUES (" + o.columns.map(() => "?").join(", ") + ")";
         for (const r of o.rows) { sql.exec(ins, ...r.map(sqlIn)); counts.rows++; }
@@ -160,6 +163,25 @@ async function importObject(ctx, dump) {
   if (dump.alarm != null) await st.setAlarm(dump.alarm);
   await st.sync?.();
   return counts;
+}
+
+// countObject is what an object holds: rows of its own tables, and keys.
+async function countObject(ctx) {
+  let rows = 0, tables = 0;
+  try {
+    const sql = ctx.storage.sql;
+    const names = schema(sql).filter((o) => o.type === "table" && !/^CREATE\s+VIRTUAL/i.test(o.sql)).map((o) => o.name);
+    for (const n of names) rows += Number([...sql.exec("SELECT count(*) FROM " + quote(n)).raw()][0][0]);
+    tables = names.length;
+  } catch {}
+  let kv = 0, start;
+  for (;;) {
+    const page = await ctx.storage.list({ limit: 1000, ...(start === undefined ? {} : { startAfter: start }) });
+    kv += page.size;
+    if (page.size < 1000) break;
+    start = [...page.keys()].pop();
+  }
+  return { tables, rows, kv, alarm: await ctx.storage.getAlarm() };
 }
 
 // queryObject runs one SQL statement in the object (the Dashboard's data
@@ -199,11 +221,13 @@ export async function objectDoor(state, request) {
       const r = queryObject(state.ctx, await request.json());
       return Response.json(r, { status: r.error ? 400 : 200 });
     }
+    if (op === "counts") return Response.json(await countObject(state.ctx));
     if (op === "import" && request.method === "POST") {
-      const counts = await importObject(state.ctx, await request.json());
+      const dump = await request.json();
+      const counts = await importObject(state.ctx, dump);
       // The object's code read its storage when it started, before the
       // import: start it again, on the imported data, at its next request.
-      setTimeout(() => state.ctx.abort?.("Homeflare imported this object's data"), 0);
+      if (!dump.more) setTimeout(() => state.ctx.abort?.("Homeflare imported this object's data"), 0);
       return Response.json(counts);
     }
     return Response.json({ error: "no door operation " + op }, { status: 404 });

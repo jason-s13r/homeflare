@@ -335,7 +335,11 @@ type PermissionRef struct {
 }
 
 type App struct {
-	Name        string            `json:"name"`
+	Name string `json:"name"`
+	// CelldIDs: converted from celld, its Durable Object classes keep
+	// celld's namespace keys in workerd, so objects keep their IDs. Set once,
+	// for good: the key also places the objects' data.
+	CelldIDs    bool              `json:"celld_ids,omitempty"`
 	CreatedOn   time.Time         `json:"created_on"`
 	ModifiedOn  time.Time         `json:"modified_on"`
 	Deployments []Deployment      `json:"deployments"`

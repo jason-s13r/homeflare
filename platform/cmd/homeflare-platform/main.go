@@ -704,6 +704,15 @@ func newPools(cfg config.Config, st *store.Store, tel *telemetry.Service, pm *po
 			})
 			return name
 		},
+		CelldIDs: func(app string) bool {
+			keep := false
+			st.View(func(s store.State) {
+				if a := s.FindApp(app); a != nil {
+					keep = a.CelldIDs
+				}
+			})
+			return keep
+		},
 		Lookup: func(name string) (pool.Info, bool) {
 			var info pool.Info
 			found := false

@@ -150,6 +150,14 @@ func (s *Service) step(j *Job, text string) {
 	}
 }
 
+// progress replaces the current step's text while it runs (the log keeps
+// the step as it began).
+func (s *Service) progress(j *Job, text string) {
+	s.mu.Lock()
+	j.Step = text
+	s.mu.Unlock()
+}
+
 func (s *Service) note(j *Job, text string) {
 	s.mu.Lock()
 	j.Log = append(j.Log, "  "+text)
@@ -248,7 +256,7 @@ func (s *Service) convert(ctx context.Context, j *Job, moved *bool) error {
 
 	for _, b := range r2s {
 		s.step(j, "Copying the R2 bucket "+b)
-		c, err := s.copyR2(ctx, app, b)
+		c, err := s.copyR2(ctx, app, b, func(n int) { s.progress(j, fmt.Sprintf("Copying the R2 bucket %s: %d objects", b, n)) })
 		if err != nil {
 			return fmt.Errorf("R2 %s: %w", b, err)
 		}
@@ -285,7 +293,7 @@ func retry(ctx context.Context, f func() error) error {
 	return err
 }
 
-func (s *Service) copyR2(ctx context.Context, app, bucket string) (int, error) {
+func (s *Service) copyR2(ctx context.Context, app, bucket string, done func(int)) (int, error) {
 	n, after := 0, ""
 	for {
 		objs, cursor, err := s.CelldR2.R2List(ctx, app, bucket, "", after, 1000)
@@ -313,6 +321,9 @@ func (s *Service) copyR2(ctx context.Context, app, bucket string) (int, error) {
 				return n, fmt.Errorf("%s: %w", o.Key, err)
 			}
 			n++
+			if n%25 == 0 {
+				done(n)
+			}
 		}
 		if cursor == "" || len(objs) == 0 {
 			return n, nil
@@ -379,7 +390,27 @@ func (s *Service) importCells(ctx context.Context, j *Job, dir string) error {
 	}
 	defer s.dropToken(id)
 	log := filepath.Join(dir, "import.log")
-	script := fmt.Sprintf("node %s %s %s --replace > %s 2>&1", shq(filepath.Join(dir, "migrate-celld.mjs")), shq(j.App), shq(dir), shq(log))
+	script := fmt.Sprintf("node %s %s %s --replace --by-id > %s 2>&1", shq(filepath.Join(dir, "migrate-celld.mjs")), shq(j.App), shq(dir), shq(log))
+	// While it runs: its latest line as the step.
+	stop := make(chan struct{})
+	go func() {
+		t := time.NewTicker(2 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				if b, err := os.ReadFile(log); err == nil {
+					lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+					if last := strings.TrimSpace(lines[len(lines)-1]); last != "" {
+						s.progress(j, "Importing: "+strings.TrimPrefix(last, "… "))
+					}
+				}
+			}
+		}
+	}()
+	defer close(stop)
 	var code int
 	err = retry(ctx, func() error {
 		code, err = s.Podman.RunOnce(ctx, podman.RunSpec{
@@ -397,7 +428,7 @@ func (s *Service) importCells(ctx context.Context, j *Job, dir string) error {
 	if f, ferr := os.Open(log); ferr == nil {
 		sc := bufio.NewScanner(f)
 		for sc.Scan() {
-			if line := strings.TrimSpace(sc.Text()); line != "" && !strings.HasPrefix(line, "at ") {
+			if line := strings.TrimSpace(sc.Text()); line != "" && !strings.HasPrefix(line, "at ") && !strings.HasPrefix(line, "… ") {
 				s.note(j, line)
 			}
 		}

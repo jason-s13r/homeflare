@@ -355,6 +355,9 @@ type App struct {
 	R2      []Binding // the bucket name
 	DOs     []DOBinding
 	Classes []DOClass // the Durable Object classes the app exports
+	// CelldIDs: the app was converted from celld, and its classes keep
+	// celld's namespace keys, so every object keeps its celld ID.
+	CelldIDs bool
 	// Assets is the directory the instances see (/pool/...), and AssetsConfig
 	// Wrangler's assets settings; AssetsBinding is the Worker's binding to them.
 	Assets        string
@@ -470,6 +473,21 @@ type DOClass struct {
 
 // UniqueKey is a class's namespace key in the pool: one per app and class.
 func UniqueKey(app, key string) string { return app + "-" + key }
+
+// CelldKey is celld's namespace key for a Worker's class (celld's
+// engine_api.rs namespace_key): workerd derives IDs from it exactly as celld
+// does, so objects keep their celld IDs.
+func CelldKey(app, class string) string {
+	return fmt.Sprintf("cells:v1:%d:%s:%s", len(app), app, class)
+}
+
+// ClassKey is the uniqueKey of one of the app's classes.
+func (a App) ClassKey(c DOClass) string {
+	if a.CelldIDs {
+		return CelldKey(a.Name, c.Name)
+	}
+	return UniqueKey(a.Name, c.Key)
+}
 
 // AppConfig is <app>.capnp, holding the constant `app`.
 func AppConfig(a App) (string, error) {
@@ -621,7 +639,7 @@ func AppConfig(a App) (string, error) {
 			if cc, ok := a.Containers[c.Name]; ok && cc.Image != "" {
 				cont = fmt.Sprintf(", container = (imageName = %s)", str(cc.Image))
 			}
-			ns = append(ns, fmt.Sprintf("(className = %s, uniqueKey = %s, enableSql = %t%s)", str(c.Name), str(UniqueKey(a.Name, c.Key)), c.SQL, cont))
+			ns = append(ns, fmt.Sprintf("(className = %s, uniqueKey = %s, enableSql = %t%s)", str(c.Name), str(a.ClassKey(c)), c.SQL, cont))
 		}
 		w("    durableObjectNamespaces = [%s],\n", strings.Join(ns, ", "))
 		w("    durableObjectStorage = (localDisk = \"do-storage\"),\n")

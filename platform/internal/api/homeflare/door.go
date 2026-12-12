@@ -21,6 +21,7 @@ func registerDoor(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	// The Dashboard's data browser: one object's key-value storage, and SQL
 	// run inside it.
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/durable-objects/{class}/kv", d.Require(auth.WorkersScriptsRead, h.door))
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/durable-objects/{class}/counts", d.Require(auth.WorkersScriptsRead, h.door))
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/durable-objects/{class}/invocations", d.Require(auth.WorkersScriptsRead, h.cellStats))
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/durable-objects-invocations", d.Require(auth.WorkersScriptsRead, h.classStats))
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/durable-objects/{class}/query", d.Require(auth.WorkersScriptsEdit, h.door))
