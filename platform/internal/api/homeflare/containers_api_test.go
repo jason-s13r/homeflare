@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jason-s13r/homeflare/platform/internal/api/cloudflare"
 	"github.com/jason-s13r/homeflare/platform/internal/registry"
 )
 
@@ -64,7 +65,8 @@ func TestContainersWranglerDeploy(t *testing.T) {
 		t.Fatalf("namespaces: %s", r.Result)
 	}
 
-	deploys := len(e.rt.deployed)
+	cloudflare.ContainerQuiet = 20 * time.Millisecond
+	_, deploys := e.rt.lastDeploy()
 	app := map[string]any{
 		"name": "diffinery-runnercontainer", "max_instances": 100, "instances": 0,
 		"configuration":   map[string]any{"image": "registry.homeflare.test/" + me.External + "/diffinery-runner:abc", "instance_type": "standard-4"},
@@ -79,10 +81,11 @@ func TestContainersWranglerDeploy(t *testing.T) {
 	}
 	var created struct{ ID string }
 	_ = json.Unmarshal(r.Result, &created)
-	if len(e.rt.deployed) != deploys+1 {
+	if !waitDeploys(e, deploys+1) {
 		t.Fatal("creating the application didn't redeploy the Worker")
 	}
-	got := e.rt.deployed[len(e.rt.deployed)-1].Containers
+	last, _ := e.rt.lastDeploy()
+	got := last.Containers
 	if b, _ := json.Marshal(got); string(b) != `[{"class_name":"RunnerContainer","image":"registry.homeflare.test/`+me.External+`/diffinery-runner:abc","instance_type":"standard-4","max_instances":100}]` {
 		t.Fatalf("containers entries: %s", b)
 	}
@@ -91,11 +94,11 @@ func TestContainersWranglerDeploy(t *testing.T) {
 	}
 
 	// The next deploy: an unchanged PATCH doesn't redeploy; a new image does.
-	deploys = len(e.rt.deployed)
-	if r := e.json("PATCH", acct+"/containers/applications/"+created.ID, tok, map[string]any{"configuration": map[string]any{"image": "registry.homeflare.test/" + me.External + "/diffinery-runner:abc", "instance_type": "standard-4"}}); !r.Success || len(e.rt.deployed) != deploys {
-		t.Fatalf("unchanged modify: %+v, %d deploys", r.Errors, len(e.rt.deployed)-deploys)
+	_, deploys = e.rt.lastDeploy()
+	if r := e.json("PATCH", acct+"/containers/applications/"+created.ID, tok, map[string]any{"configuration": map[string]any{"image": "registry.homeflare.test/" + me.External + "/diffinery-runner:abc", "instance_type": "standard-4"}}); !r.Success || waitDeploys(e, deploys+1) {
+		t.Fatalf("unchanged modify: %+v", r.Errors)
 	}
-	if r := e.json("PATCH", acct+"/containers/applications/"+created.ID, tok, map[string]any{"configuration": map[string]any{"image": me.External + "/diffinery-runner:def"}}); !r.Success || len(e.rt.deployed) != deploys+1 {
+	if r := e.json("PATCH", acct+"/containers/applications/"+created.ID, tok, map[string]any{"configuration": map[string]any{"image": me.External + "/diffinery-runner:def"}}); !r.Success || !waitDeploys(e, deploys+1) {
 		t.Fatalf("modify: %+v", r.Errors)
 	}
 	r = e.json("POST", acct+"/containers/applications/"+created.ID+"/rollouts", tok, map[string]any{"strategy": "rolling", "kind": "full_auto", "step_percentage": 100, "target_configuration": map[string]any{"image": me.External + "/diffinery-runner:def"}})
@@ -113,7 +116,19 @@ func TestContainersWranglerDeploy(t *testing.T) {
 	if err := json.Unmarshal(r.Result, &list); err != nil || len(list) != 1 || list[0].Rollout != nil || list[0].Config.Image != "registry.homeflare.test/"+me.External+"/diffinery-runner:def" {
 		t.Fatalf("list: %s", r.Result)
 	}
-	if r := e.do("DELETE", acct+"/containers/applications/"+created.ID, tok, nil, ""); !r.Success || len(e.rt.deployed[len(e.rt.deployed)-1].Containers) != 0 {
+	_, before := e.rt.lastDeploy()
+	if r := e.do("DELETE", acct+"/containers/applications/"+created.ID, tok, nil, ""); !r.Success || !waitDeploys(e, before+1) || func() bool { l, _ := e.rt.lastDeploy(); return len(l.Containers) != 0 }() {
 		t.Fatalf("delete: %+v", r.Errors)
 	}
+}
+
+// waitDeploys reports whether the runtime has had n deploys within a
+// moment (container changes redeploy once they stop coming).
+func waitDeploys(e *env, n int) bool {
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if _, got := e.rt.lastDeploy(); got >= n {
+			return true
+		}
+	}
+	return false
 }

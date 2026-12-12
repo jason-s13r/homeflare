@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 )
 
 type fakeRuntime struct {
+	mu       sync.Mutex
 	deployed []runtime.DeployRequest
 	ensured  []string
 	d1       []string
@@ -45,8 +47,20 @@ func (f *fakeRuntime) Deploy(_ context.Context, req runtime.DeployRequest) (runt
 	if err != nil {
 		return runtime.DeployResult{}, err
 	}
+	f.mu.Lock()
 	f.deployed = append(f.deployed, req)
+	f.mu.Unlock()
 	return runtime.DeployResult{RuntimeVersion: "abc123", Routes: cfg.Routes()}, nil
+}
+
+// lastDeploy is the newest deploy and how many there were.
+func (f *fakeRuntime) lastDeploy() (runtime.DeployRequest, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.deployed) == 0 {
+		return runtime.DeployRequest{}, 0
+	}
+	return f.deployed[len(f.deployed)-1], len(f.deployed)
 }
 func (f *fakeRuntime) Ensure(_ context.Context, app string) error {
 	f.ensured = append(f.ensured, app)

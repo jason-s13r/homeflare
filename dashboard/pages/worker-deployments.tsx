@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Badge, Button, Dialog, Empty, LayerCard, Table } from "@cloudflare/kumo";
-import { ArrowCounterClockwiseIcon, GitCommitIcon, WarningIcon } from "@phosphor-icons/react";
+import { ArrowCounterClockwiseIcon, CaretDownIcon, CaretRightIcon, GitCommitIcon, WarningIcon } from "@phosphor-icons/react";
 import { api, type App, type Deployment } from "../api";
 import { ago, fullDate, notifyError, short, toasts, useLoad } from "../lib";
 import { formatMs, seriesColors, Sparkline } from "../components/charts";
@@ -14,7 +14,30 @@ const sourceLabel: Record<string, string> = {
   editor: "Editor",
   dashboard: "Dashboard",
   git: "Git",
+  containers: "Container images",
+  runtime: "Runtime move",
+  queues: "Queue change",
+  schedules: "Schedule change",
 };
+
+// Versions Homeflare makes itself after a deployment, with its build (a
+// container image, queue or schedule changed, the Worker moved runtime):
+// shown inside the deployment they follow.
+const followUps = new Set(["containers", "runtime", "queues", "schedules"]);
+
+type Group = { lead: Deployment; more: Deployment[] }; // more: newest first
+
+// groups the deployments, oldest first, into deployments and the versions
+// that followed each; newest group first.
+function grouped(deps: Deployment[]): Group[] {
+  const out: Group[] = [];
+  for (const d of deps) {
+    const g = out[out.length - 1];
+    if (g && followUps.has(d.source ?? "") && d.build === g.lead.build) g.more.unshift(d);
+    else out.push({ lead: d, more: [] });
+  }
+  return out.reverse();
+}
 
 export function DeploymentsTab({ app, onChange }: { app: App; onChange: () => void }) {
   const list = [...app.deployments].reverse();
@@ -36,8 +59,8 @@ export function DeploymentsTab({ app, onChange }: { app: App; onChange: () => vo
             </Table.Row>
           </Table.Header>
           <Table.Body>
-            {list.map((d, i) => (
-              <Row key={d.id} app={app} dep={d} current={i === 0} onChange={onChange} />
+            {grouped(app.deployments).map((g, i) => (
+              <GroupRows key={g.lead.id} app={app} group={g} current={i === 0} onChange={onChange} />
             ))}
           </Table.Body>
         </Table>
@@ -88,12 +111,57 @@ function ActiveDeployment({ app, dep }: { app: App; dep: Deployment }) {
   );
 }
 
-function Row({ app, dep, current, onChange }: { app: App; dep: Deployment; current: boolean; onChange: () => void }) {
+// GroupRows is a deployment, and (opened) the versions that followed it.
+// The group is active when its newest version is.
+function GroupRows({ app, group, current, onChange }: { app: App; group: Group; current: boolean; onChange: () => void }) {
+  const [open, setOpen] = useState(false);
+  const n = group.more.length;
+  const toggle = n > 0 && (
+    <button
+      type="button"
+      className="flex items-center gap-1 text-xs text-kumo-subtle hover:text-kumo-default"
+      onClick={() => setOpen(!open)}
+      aria-expanded={open}
+      title={open ? "Hide the versions that followed" : "Show the versions that followed"}
+    >
+      {open ? <CaretDownIcon /> : <CaretRightIcon />}+{n}
+    </button>
+  );
   return (
-    <Table.Row>
+    <>
+      <Row app={app} dep={group.lead} current={current} onChange={onChange} extra={toggle} />
+      {open &&
+        group.more.map((d, i) => (
+          <Row key={d.id} app={app} dep={d} current={false} live={current && i === 0} onChange={onChange} nested />
+        ))}
+    </>
+  );
+}
+
+function Row({
+  app,
+  dep,
+  current,
+  live,
+  nested,
+  extra,
+  onChange,
+}: {
+  app: App;
+  dep: Deployment;
+  current: boolean;
+  live?: boolean;
+  nested?: boolean;
+  extra?: React.ReactNode;
+  onChange: () => void;
+}) {
+  return (
+    <Table.Row className={nested ? "bg-kumo-tint/30" : undefined}>
       <Table.Cell>
-        <span className="flex items-center gap-2">
-          <code className="font-mono text-sm">{short(dep.id)}</code>
+        <span className={`flex items-center gap-2 ${nested ? "pl-5" : ""}`}>
+          <code className={`font-mono ${nested ? "text-xs text-kumo-subtle" : "text-sm"}`}>{short(dep.id)}</code>
+          {live && <Badge variant="outline">Running</Badge>}
+          {extra}
           {current && <Badge variant="green">Active</Badge>}
           {!!dep.warnings?.length && (
             <span title={dep.warnings.join("\n")} className="text-kumo-warning">
@@ -116,7 +184,7 @@ function Row({ app, dep, current, onChange }: { app: App; dep: Deployment; curre
       <Table.Cell>
         <span title={fullDate(dep.created_on)}>{ago(dep.created_on)}</span>
       </Table.Cell>
-      <Table.Cell className="text-right">{!current && <RollbackButton app={app} dep={dep} onDone={onChange} />}</Table.Cell>
+      <Table.Cell className="text-right">{!current && !nested && <RollbackButton app={app} dep={dep} onDone={onChange} />}</Table.Cell>
     </Table.Row>
   );
 }

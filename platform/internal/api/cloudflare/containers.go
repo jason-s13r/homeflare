@@ -17,6 +17,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/api"
@@ -266,10 +267,7 @@ func (h *handlers) createApplication(w http.ResponseWriter, r *http.Request, _ a
 		api.Fail(w, http.StatusConflict, codeAppExists, failure)
 		return
 	}
-	if err := h.redeployWith(r.Context(), c.App, "containers"); err != nil {
-		api.Fail(w, http.StatusBadRequest, api.CodeInternal, "The application is saved, but redeploying "+c.App+" with it failed: "+err.Error())
-		return
-	}
+	h.redeploySoon(c.App, "containers")
 	api.OK(w, http.StatusOK, h.applicationView(r.PathValue("account_id"), c))
 }
 
@@ -326,10 +324,7 @@ func (h *handlers) changeApplication(w http.ResponseWriter, r *http.Request, req
 		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
 		return c, false
 	}
-	if err := h.redeployWith(r.Context(), next.App, "containers"); err != nil {
-		api.Fail(w, http.StatusBadRequest, api.CodeInternal, "The application is saved, but redeploying "+next.App+" with it failed: "+err.Error())
-		return c, false
-	}
+	h.redeploySoon(next.App, "containers")
 	return next, true
 }
 
@@ -355,10 +350,7 @@ func (h *handlers) deleteApplication(w http.ResponseWriter, r *http.Request, _ a
 		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
 		return
 	}
-	if err := h.redeployWith(r.Context(), c.App, "containers"); err != nil {
-		api.Fail(w, http.StatusBadRequest, api.CodeInternal, "The application is removed, but redeploying "+c.App+" failed: "+err.Error())
-		return
-	}
+	h.redeploySoon(c.App, "containers")
 	api.OK(w, http.StatusOK, map[string]any{})
 }
 
@@ -409,6 +401,36 @@ func (h *handlers) getRollout(w http.ResponseWriter, r *http.Request, _ auth.Pri
 // redeployWith redeploys app's current build with its stored settings
 // (queue consumers, container applications). An app that isn't deployed
 // yet picks them up on its first deploy.
+// containerRedeploys collects the redeploys container changes ask for:
+// Wrangler updates a Worker's container applications one after another,
+// and one redeploy after the last of them does for all.
+var containerRedeploys = struct {
+	sync.Mutex
+	timers map[string]*time.Timer
+}{timers: map[string]*time.Timer{}}
+
+// ContainerQuiet is how long after a container change its redeploy waits
+// for the next one (shorter in tests).
+var ContainerQuiet = 3 * time.Second
+
+// redeploySoon redeploys app once its container changes stop coming. A
+// failure is logged (and the Worker keeps its running version).
+func (h *handlers) redeploySoon(app, source string) {
+	containerRedeploys.Lock()
+	defer containerRedeploys.Unlock()
+	if t := containerRedeploys.timers[app]; t != nil {
+		t.Stop()
+	}
+	containerRedeploys.timers[app] = time.AfterFunc(ContainerQuiet, func() {
+		containerRedeploys.Lock()
+		delete(containerRedeploys.timers, app)
+		containerRedeploys.Unlock()
+		if err := h.redeployWith(context.Background(), app, source); err != nil && h.d.Log != nil {
+			h.d.Log.Error("redeploy with the changed containers", "app", app, "err", err)
+		}
+	})
+}
+
 func (h *handlers) redeployWith(ctx context.Context, app, source string) error {
 	deployed := false
 	h.d.Store.View(func(st store.State) {
