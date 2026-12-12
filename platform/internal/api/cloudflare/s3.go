@@ -7,6 +7,7 @@ package cloudflare
 // apply. Objects go through the same storage as the R2 API and bindings.
 
 import (
+	"context"
 	"crypto/md5"
 	"encoding/base64"
 	"encoding/hex"
@@ -276,7 +277,29 @@ func internalErr(err error) *s3Error {
 	if errors.Is(err, errBadDigest) {
 		return &s3Error{400, "XAmzContentSHA256Mismatch", err.Error()}
 	}
+	var re *runtime.R2Error
+	if errors.As(err, &re) {
+		if e, ok := r2Errors[re.Code]; ok {
+			return &s3Error{e.status, e.code, re.Message}
+		}
+	}
 	return &s3Error{500, "InternalError", err.Error()}
+}
+
+// r2Errors are R2's error codes as S3 answers them.
+var r2Errors = map[int]struct {
+	status int
+	code   string
+}{
+	10007:  {404, "NoSuchKey"},
+	10011:  {400, "EntityTooSmall"},
+	10012:  {400, "MetadataTooLarge"},
+	10020:  {400, "InvalidArgument"},
+	10024:  {404, "NoSuchUpload"},
+	10025:  {400, "InvalidPart"},
+	10031:  {412, "PreconditionFailed"},
+	10048:  {400, "InvalidPart"}, // parts but the last of unequal size
+	100100: {400, "EntityTooLarge"},
 }
 
 // bucket finds q.bucket in the account and where its objects are, as
@@ -836,8 +859,11 @@ func (s *S3) deleteObjects(q *s3req) *s3Error {
 	return nil
 }
 
-// Multipart uploads: parts wait on the platform's disk, and completing
-// one streams them, in order, into a single object.
+// Multipart uploads. Where the bucket's storage offers R2Multipart (a
+// pool's), each part streams into the store, which joins them on completion;
+// the platform keeps only a record of the upload and its parts, for
+// ListParts and ListMultipartUploads. Elsewhere parts wait on the
+// platform's disk, and completing streams them, in order, into one object.
 
 type upload struct {
 	ID      string        `json:"id"`
@@ -846,7 +872,16 @@ type upload struct {
 	Key     string        `json:"key"`
 	Opts    runtime.R2Put `json:"opts"`
 	Created time.Time     `json:"created"`
+	// Store is the store's upload id, for an upload whose parts it keeps,
+	// in the pool App's bucket Name.
+	Store string `json:"store,omitempty"`
+	App   string `json:"app,omitempty"`
+	Name  string `json:"name,omitempty"`
 }
+
+// maxStorePart is the largest part a pool's store takes: its bucket
+// service holds a part in memory.
+const maxStorePart = 64 << 20
 
 func (s *S3) uploadDir(id string) (string, *s3Error) {
 	if len(id) != 32 || strings.Trim(id, "0123456789abcdef") != "" {
@@ -868,13 +903,27 @@ func (s *S3) loadUpload(q *s3req) (upload, string, *s3Error) {
 	return u, dir, nil
 }
 
-// sweepUploads removes uploads left unfinished for a week.
+// sweepUploads removes uploads left unfinished for a week, aborting those
+// whose parts a store keeps.
 func (s *S3) sweepUploads() {
 	entries, _ := os.ReadDir(s.Uploads)
 	for _, e := range entries {
-		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > uploadMaxAge {
-			_ = os.RemoveAll(filepath.Join(s.Uploads, e.Name()))
+		info, err := e.Info()
+		if err != nil || time.Since(info.ModTime()) <= uploadMaxAge {
+			continue
 		}
+		dir := filepath.Join(s.Uploads, e.Name())
+		var u upload
+		if b, err := os.ReadFile(filepath.Join(dir, "upload.json")); err == nil && json.Unmarshal(b, &u) == nil && u.Store != "" {
+			if m, ok := s.multipart(); ok {
+				go func(u upload) {
+					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+					defer cancel()
+					_ = m.R2AbortUpload(ctx, u.App, u.Name, u.Key, u.Store)
+				}(u)
+			}
+		}
+		_ = os.RemoveAll(dir)
 	}
 }
 
@@ -882,17 +931,25 @@ func (s *S3) createUpload(q *s3req) *s3Error {
 	if e := validKey(q.key); e != nil {
 		return e
 	}
-	if _, _, e := s.bucket(q, true); e != nil {
+	b, st, e := s.bucket(q, true)
+	if e != nil {
 		return e
 	}
 	s.sweepUploads()
 	u := upload{ID: auth.NewID(), Scope: q.scope, Bucket: q.bucket, Key: q.key, Opts: putOpts(q.r.Header), Created: s.h.d.Now()}
+	if m, ok := st.(runtime.R2Multipart); ok {
+		id, err := m.R2CreateUpload(q.r.Context(), b.App, b.Name, q.key, u.Opts)
+		if err != nil {
+			return internalErr(err)
+		}
+		u.Store, u.App, u.Name = id, b.App, b.Name
+	}
 	dir := filepath.Join(s.Uploads, u.ID)
-	b, _ := json.Marshal(u)
+	rec, _ := json.Marshal(u)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return internalErr(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "upload.json"), b, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "upload.json"), rec, 0o600); err != nil {
 		return internalErr(err)
 	}
 	writeXML(q.w, 200, struct {
@@ -914,13 +971,16 @@ func partNumber(v string) (int, *s3Error) {
 }
 
 func (s *S3) uploadPart(q *s3req) *s3Error {
-	_, dir, e := s.loadUpload(q)
+	u, dir, e := s.loadUpload(q)
 	if e != nil {
 		return e
 	}
 	n, e := partNumber(q.r.URL.Query().Get("partNumber"))
 	if e != nil {
 		return e
+	}
+	if u.Store != "" {
+		return s.storePart(q, u, dir, n)
 	}
 	tmp, err := os.CreateTemp(dir, "part-*.tmp")
 	if err != nil {
@@ -954,6 +1014,63 @@ func (s *S3) uploadPart(q *s3req) *s3Error {
 	return nil
 }
 
+// storePart streams a part into the store, and records its etag and size.
+func (s *S3) storePart(q *s3req, u upload, dir string, n int) *s3Error {
+	if q.size > maxStorePart {
+		return &s3Error{400, "EntityTooLarge", "Parts are at most 64 MiB here: use a smaller part size"}
+	}
+	m, ok := s.multipart()
+	if !ok {
+		return &s3Error{404, "NoSuchUpload", "The specified multipart upload does not exist."}
+	}
+	body := &counter{r: io.LimitReader(q.body, maxStorePart+1)}
+	etag, err := m.R2UploadPart(q.r.Context(), u.App, u.Name, u.Key, u.Store, n, body, max(q.size, 0))
+	if err != nil {
+		return internalErr(err)
+	}
+	if body.n > maxStorePart {
+		return &s3Error{400, "EntityTooLarge", "Parts are at most 64 MiB here: use a smaller part size"}
+	}
+	// The record: <part>.<etag>, holding the part's size.
+	old, _ := filepath.Glob(filepath.Join(dir, fmt.Sprintf("%05d.*", n)))
+	name := filepath.Join(dir, fmt.Sprintf("%05d.%s", n, etag))
+	if err := os.WriteFile(name+".tmp", []byte(strconv.FormatInt(body.n, 10)), 0o600); err != nil {
+		return internalErr(err)
+	}
+	if err := os.Rename(name+".tmp", name); err != nil {
+		return internalErr(err)
+	}
+	for _, f := range old {
+		if f != name {
+			_ = os.Remove(f)
+		}
+	}
+	q.w.Header().Set("ETag", `"`+etag+`"`)
+	q.w.WriteHeader(http.StatusOK)
+	return nil
+}
+
+// multipart is the pools' store-kept uploads.
+func (s *S3) multipart() (runtime.R2Multipart, bool) {
+	if s.h.d.Pools == nil {
+		return nil, false
+	}
+	m, ok := s.h.d.Pools.Storage().(runtime.R2Multipart)
+	return m, ok
+}
+
+// counter counts the bytes read through it.
+type counter struct {
+	r io.Reader
+	n int64
+}
+
+func (c *counter) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
 type part struct {
 	n    int
 	etag string
@@ -961,7 +1078,9 @@ type part struct {
 	size int64
 }
 
-func uploadParts(dir string) []part {
+// uploadParts lists an upload's parts: on disk, or (stored) the records of
+// those in the store, which hold their sizes.
+func uploadParts(dir string, stored bool) []part {
 	files, _ := filepath.Glob(filepath.Join(dir, "[0-9][0-9][0-9][0-9][0-9].*"))
 	var out []part
 	for _, f := range files {
@@ -972,7 +1091,12 @@ func uploadParts(dir string) []part {
 		if err != nil || strings.HasSuffix(etag, ".tmp") {
 			continue
 		}
-		out = append(out, part{n, etag, f, info.Size()})
+		size := info.Size()
+		if stored {
+			b, _ := os.ReadFile(f)
+			size, _ = strconv.ParseInt(string(b), 10, 64)
+		}
+		out = append(out, part{n, etag, f, size})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].n < out[j].n })
 	return out
@@ -992,20 +1116,25 @@ func (s *S3) completeUpload(q *s3req) *s3Error {
 	if err := xml.NewDecoder(io.LimitReader(q.body, 4<<20)).Decode(&in); err != nil || len(in.Parts) == 0 {
 		return &s3Error{400, "MalformedXML", "The XML you provided was not well-formed"}
 	}
+	for i, p := range in.Parts {
+		if i > 0 && p.PartNumber <= in.Parts[i-1].PartNumber {
+			return &s3Error{400, "InvalidPartOrder", "Parts must be in ascending order"}
+		}
+	}
+	if u.Store != "" {
+		return s.completeStored(q, u, dir, in.Parts)
+	}
 	have := map[int]part{}
-	for _, p := range uploadParts(dir) {
+	for _, p := range uploadParts(dir, false) {
 		have[p.n] = p
 	}
 	var chosen []part
 	var total int64
 	sum := md5.New()
-	for i, p := range in.Parts {
+	for _, p := range in.Parts {
 		got, ok := have[p.PartNumber]
 		if !ok || strings.Trim(p.ETag, `"`) != got.etag {
 			return &s3Error{400, "InvalidPart", fmt.Sprintf("Part %d wasn't uploaded, or its ETag differs", p.PartNumber)}
-		}
-		if i > 0 && p.PartNumber <= in.Parts[i-1].PartNumber {
-			return &s3Error{400, "InvalidPartOrder", "Parts must be in ascending order"}
 		}
 		raw, _ := hex.DecodeString(got.etag)
 		sum.Write(raw)
@@ -1052,10 +1181,46 @@ func (s *S3) completeUpload(q *s3req) *s3Error {
 	return nil
 }
 
+// completeStored has the store join the parts.
+func (s *S3) completeStored(q *s3req, u upload, dir string, chosen []struct {
+	PartNumber int
+	ETag       string
+}) *s3Error {
+	m, ok := s.multipart()
+	if !ok {
+		return &s3Error{404, "NoSuchUpload", "The specified multipart upload does not exist."}
+	}
+	parts := make([]runtime.R2Part, len(chosen))
+	for i, p := range chosen {
+		parts[i] = runtime.R2Part{Part: p.PartNumber, ETag: strings.Trim(p.ETag, `"`)}
+	}
+	o, err := m.R2CompleteUpload(q.r.Context(), u.App, u.Name, u.Key, u.Store, parts)
+	if err != nil {
+		return internalErr(err)
+	}
+	_ = os.RemoveAll(dir)
+	writeXML(q.w, 200, struct {
+		XMLName  xml.Name `xml:"CompleteMultipartUploadResult"`
+		NS       string   `xml:"xmlns,attr"`
+		Location string
+		Bucket   string
+		Key      string
+		ETag     string
+	}{NS: s3NS, Location: "/" + q.bucket + "/" + u.Key, Bucket: q.bucket, Key: u.Key, ETag: `"` + o.ETag + `"`})
+	return nil
+}
+
 func (s *S3) abortUpload(q *s3req) *s3Error {
-	_, dir, e := s.loadUpload(q)
+	u, dir, e := s.loadUpload(q)
 	if e != nil {
 		return e
+	}
+	if u.Store != "" {
+		if m, ok := s.multipart(); ok {
+			if err := m.R2AbortUpload(q.r.Context(), u.App, u.Name, u.Key, u.Store); err != nil {
+				return internalErr(err)
+			}
+		}
 	}
 	_ = os.RemoveAll(dir)
 	q.w.WriteHeader(http.StatusNoContent)
@@ -1063,7 +1228,7 @@ func (s *S3) abortUpload(q *s3req) *s3Error {
 }
 
 func (s *S3) listParts(q *s3req) *s3Error {
-	_, dir, e := s.loadUpload(q)
+	u, dir, e := s.loadUpload(q)
 	if e != nil {
 		return e
 	}
@@ -1074,7 +1239,7 @@ func (s *S3) listParts(q *s3req) *s3Error {
 		LastModified string
 	}
 	var parts []p
-	for _, x := range uploadParts(dir) {
+	for _, x := range uploadParts(dir, u.Store != "") {
 		mod := ""
 		if info, err := os.Stat(x.path); err == nil {
 			mod = info.ModTime().UTC().Format("2006-01-02T15:04:05.000Z")

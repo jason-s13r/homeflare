@@ -66,6 +66,19 @@ const binding = (env, kind, id) => {
   if (!name) throw Object.assign(new Error(kind + " " + id + " isn't in this pool"), { status: 404 });
   return env[name];
 };
+// An upload's content headers and customMetadata, as the platform sends them.
+const r2Meta = (h) => {
+  const httpMetadata = {}, meta = h.get("x-custom-metadata");
+  for (const [k, n] of [["contentType", "content-type"], ["contentLanguage", "content-language"], ["contentDisposition", "content-disposition"], ["contentEncoding", "x-object-encoding"], ["cacheControl", "cache-control"]]) {
+    if (h.get(n)) httpMetadata[k] = h.get(n);
+  }
+  return { httpMetadata, customMetadata: meta ? JSON.parse(meta) : undefined };
+};
+// A request's body, streamed when its length is known (R2 needs one).
+const sized = async (request) => {
+  const len = Number(request.headers.get("content-length") ?? 0);
+  return len > 0 ? request.body.pipeThrough(new FixedLengthStream(len)) : await request.arrayBuffer();
+};
 const r2Object = (o) => ({
   key: o.key, size: o.size, etag: o.etag, uploaded: o.uploaded.getTime(),
   http_metadata: o.httpMetadata ? Object.fromEntries(Object.entries(o.httpMetadata).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : String(v)])) : undefined,
@@ -139,14 +152,24 @@ export default {
           return o ? new Response(o.body) : new Response("not found", { status: 404 });
         }
         if (op === "put" && request.method === "PUT") {
-          const h = request.headers, meta = h.get("x-custom-metadata");
-          const httpMetadata = {};
-          for (const [k, n] of [["contentType", "content-type"], ["contentLanguage", "content-language"], ["contentDisposition", "content-disposition"], ["contentEncoding", "x-object-encoding"], ["cacheControl", "cache-control"]]) {
-            if (h.get(n)) httpMetadata[k] = h.get(n);
-          }
-          const len = Number(h.get("content-length") ?? 0);
-          const body = len > 0 ? request.body.pipeThrough(new FixedLengthStream(len)) : await request.arrayBuffer();
-          await r2.put(key, body, { httpMetadata, customMetadata: meta ? JSON.parse(meta) : undefined });
+          await r2.put(key, await sized(request), r2Meta(request.headers));
+          return new Response(null, { status: 204 });
+        }
+        // Multipart uploads, whose parts the bucket's store keeps.
+        if (op === "uploads" && request.method === "POST") {
+          return Response.json({ upload: (await r2.createMultipartUpload(key, r2Meta(request.headers))).uploadId });
+        }
+        if (op === "part" && request.method === "PUT") {
+          const p = await r2.resumeMultipartUpload(key, q("upload")).uploadPart(Number(q("part")), await sized(request));
+          return Response.json({ etag: p.etag });
+        }
+        if (op === "complete" && request.method === "POST") {
+          const { parts } = await request.json();
+          const o = await r2.resumeMultipartUpload(key, q("upload")).complete(parts.map((p) => ({ partNumber: p.part, etag: p.etag })));
+          return Response.json(r2Object(o));
+        }
+        if (op === "abort" && request.method === "POST") {
+          await r2.resumeMultipartUpload(key, q("upload")).abort();
           return new Response(null, { status: 204 });
         }
         if (op === "delete" && request.method === "POST") {
@@ -157,7 +180,9 @@ export default {
       if (kind === "meter" && id === "flush") { await env.SINK.flushNow(); return new Response(null, { status: 204 }); }
       if (kind === "ready") return new Response("ok");
     } catch (e) {
-      return Response.json({ error: String(e?.message ?? e) }, { status: e?.status ?? 500 });
+      // R2's errors end with their code, as "(10024)".
+      const m = /\((\d+)\)\s*$/.exec(String(e?.message ?? ""));
+      return Response.json({ error: String(e?.message ?? e), code: m ? Number(m[1]) : undefined }, { status: e?.status ?? 500 });
     }
     return Response.json({ error: "not found" }, { status: 404 });
   },

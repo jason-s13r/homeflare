@@ -88,18 +88,23 @@ func (m *memR2) Cells(context.Context, string, int) ([]runtime.Cell, error) { re
 
 type memPools struct {
 	api.Pools
-	s *memR2
+	s runtime.Storage
 }
 
 func (p memPools) Storage() runtime.Storage { return p.s }
 
-func TestS3(t *testing.T) {
+type s3Do func(method, target, body, keyID, secret string, hdr map[string]string) *httptest.ResponseRecorder
+
+const s3Admin, s3Reader = "admin-token-value", "reader-token-value"
+
+// s3Fixture serves the S3 API for pool shop's bucket files, its objects in mem.
+func s3Fixture(t *testing.T, mem runtime.Storage) (*S3, s3Do) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "state.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	const admin, reader = "admin-token-value", "reader-token-value"
+	admin, reader := s3Admin, s3Reader
 	_ = st.Update(func(s *store.State) error {
 		s.Account.ID = "acct"
 		s.Users = []store.User{{ID: "u", Username: "jo"}}
@@ -114,10 +119,9 @@ func TestS3(t *testing.T) {
 		}
 		return nil
 	})
-	mem := &memR2{objs: map[string]runtime.R2Object{}, data: map[string][]byte{}}
 	d := &api.Deps{Store: st, Now: time.Now, Pools: memPools{s: mem}, Config: config.Config{Domain: "hf.test"}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	s3 := NewS3(d, t.TempDir())
-	do := func(method, target, body, keyID, secret string, hdr map[string]string) *httptest.ResponseRecorder {
+	return s3, func(method, target, body, keyID, secret string, hdr map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, target, strings.NewReader(body))
 		r.Host = "shop.r2.hf.test"
 		for k, v := range hdr {
@@ -128,6 +132,12 @@ func TestS3(t *testing.T) {
 		s3.ServeHTTP(w, r)
 		return w
 	}
+}
+
+func TestS3(t *testing.T) {
+	const admin, reader = s3Admin, s3Reader
+	mem := &memR2{objs: map[string]runtime.R2Object{}, data: map[string][]byte{}}
+	s3, do := s3Fixture(t, mem)
 	adm := func(m, target, body string, hdr map[string]string) *httptest.ResponseRecorder {
 		return do(m, target, body, "aaaa", auth.Hash(admin), hdr)
 	}
@@ -205,5 +215,104 @@ func TestS3(t *testing.T) {
 	}
 	if w := do("PUT", "/files/x", "x", "bbbb", auth.Hash(reader), nil); w.Code != 403 {
 		t.Fatalf("reader put: %d", w.Code)
+	}
+}
+
+// partsR2 keeps multipart uploads' parts, as a pool's store does, with R2's
+// rule that parts but the last are the same size.
+type partsR2 struct {
+	*memR2
+	ups map[string]map[int][]byte
+}
+
+func (m *partsR2) R2CreateUpload(_ context.Context, _, bucket, key string, _ runtime.R2Put) (string, error) {
+	id := fmt.Sprintf("up%d", len(m.ups))
+	m.ups[id] = map[int][]byte{}
+	return id, nil
+}
+func (m *partsR2) R2UploadPart(_ context.Context, _, _, _, upload string, part int, body io.Reader, _ int64) (string, error) {
+	b, _ := io.ReadAll(body)
+	if m.ups[upload] == nil {
+		return "", &runtime.R2Error{Code: 10024, Message: "no such upload (10024)"}
+	}
+	m.ups[upload][part] = b
+	sum := md5.Sum(b)
+	return hex.EncodeToString(sum[:]), nil
+}
+func (m *partsR2) R2CompleteUpload(ctx context.Context, app, bucket, key, upload string, parts []runtime.R2Part) (runtime.R2Object, error) {
+	var all []byte
+	for i, p := range parts {
+		b, ok := m.ups[upload][p.Part]
+		sum := md5.Sum(b)
+		if !ok || hex.EncodeToString(sum[:]) != p.ETag {
+			return runtime.R2Object{}, &runtime.R2Error{Code: 10025, Message: "bad part (10025)"}
+		}
+		if i < len(parts)-1 && len(b) != len(m.ups[upload][parts[0].Part]) {
+			return runtime.R2Object{}, &runtime.R2Error{Code: 10048, Message: "unequal parts (10048)"}
+		}
+		all = append(all, b...)
+	}
+	delete(m.ups, upload)
+	_ = m.R2Put(ctx, app, bucket, key, strings.NewReader(string(all)), runtime.R2Put{})
+	o := m.objs[bucket+"/"+key]
+	o.ETag = fmt.Sprintf("%s-%d", o.ETag, len(parts))
+	return o, nil
+}
+func (m *partsR2) R2AbortUpload(_ context.Context, _, _, _, upload string) error {
+	delete(m.ups, upload)
+	return nil
+}
+
+func TestS3StoredMultipart(t *testing.T) {
+	mem := &partsR2{&memR2{objs: map[string]runtime.R2Object{}, data: map[string][]byte{}}, map[string]map[int][]byte{}}
+	_, do := s3Fixture(t, mem)
+	adm := func(m, target, body string) *httptest.ResponseRecorder {
+		return do(m, target, body, "aaaa", auth.Hash(s3Admin), nil)
+	}
+	start := func() string {
+		b := adm("POST", "/files/big.bin?uploads", "").Body.String()
+		id := b[strings.Index(b, "<UploadId>")+10:]
+		return id[:strings.Index(id, "<")]
+	}
+	id := start()
+	e1 := adm("PUT", "/files/big.bin?partNumber=1&uploadId="+id, "aaaa").Header().Get("ETag")
+	e2 := adm("PUT", "/files/big.bin?partNumber=2&uploadId="+id, "bb").Header().Get("ETag")
+	if len(mem.ups["up0"]) != 2 {
+		t.Fatalf("parts aren't in the store: %v", mem.ups)
+	}
+	if w := adm("GET", "/files/big.bin?uploadId="+id, ""); !strings.Contains(w.Body.String(), "<Size>4</Size>") || !strings.Contains(w.Body.String(), "<Size>2</Size>") {
+		t.Fatalf("list parts: %s", w.Body)
+	}
+	xml := func(etags ...string) string {
+		s := "<CompleteMultipartUpload>"
+		for i, e := range etags {
+			s += fmt.Sprintf("<Part><PartNumber>%d</PartNumber><ETag>%s</ETag></Part>", i+1, e)
+		}
+		return s + "</CompleteMultipartUpload>"
+	}
+	if w := adm("POST", "/files/big.bin?uploadId="+id, xml(e1, `"nope"`)); w.Code != 400 || !strings.Contains(w.Body.String(), "InvalidPart") {
+		t.Fatalf("bad etag: %d %s", w.Code, w.Body)
+	}
+	w := adm("POST", "/files/big.bin?uploadId="+id, xml(e1, e2))
+	if w.Code != 200 || string(mem.data["files/big.bin"]) != "aaaabb" || !strings.Contains(w.Body.String(), "-2&#34;</ETag>") {
+		t.Fatalf("complete: %d %s", w.Code, w.Body)
+	}
+	// Unequal parts, then an abort.
+	id = start()
+	e1 = adm("PUT", "/files/odd.bin?partNumber=1&uploadId="+id, "a").Header().Get("ETag")
+	if e1 != "" {
+		t.Fatal("part for another key")
+	}
+	e1 = adm("PUT", "/files/big.bin?partNumber=1&uploadId="+id, "a").Header().Get("ETag")
+	e2 = adm("PUT", "/files/big.bin?partNumber=2&uploadId="+id, "bb").Header().Get("ETag")
+	e3 := adm("PUT", "/files/big.bin?partNumber=3&uploadId="+id, "c").Header().Get("ETag")
+	if w := adm("POST", "/files/big.bin?uploadId="+id, xml(e1, e2, e3)); w.Code != 400 || !strings.Contains(w.Body.String(), "InvalidPart") {
+		t.Fatalf("unequal parts: %d %s", w.Code, w.Body)
+	}
+	if w := adm("DELETE", "/files/big.bin?uploadId="+id, ""); w.Code != 204 || len(mem.ups) != 0 {
+		t.Fatalf("abort: %d %v", w.Code, mem.ups)
+	}
+	if w := adm("PUT", "/files/big.bin?partNumber=1&uploadId="+id, "a"); w.Code != 404 {
+		t.Fatalf("part after abort: %d", w.Code)
 	}
 }

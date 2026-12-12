@@ -112,6 +112,31 @@ type R2Ranger interface {
 	R2GetRange(ctx context.Context, app, bucket, key string, offset, length int64, w io.Writer) error
 }
 
+// R2Multipart uploads an object in parts that the store keeps until the
+// upload completes. Optional: without it, S3 multipart uploads keep their
+// parts on the platform's disk and send the object in one put.
+type R2Multipart interface {
+	R2CreateUpload(ctx context.Context, app, bucket, key string, opts R2Put) (string, error)
+	R2UploadPart(ctx context.Context, app, bucket, key, upload string, part int, body io.Reader, size int64) (string, error)
+	R2CompleteUpload(ctx context.Context, app, bucket, key, upload string, parts []R2Part) (R2Object, error)
+	R2AbortUpload(ctx context.Context, app, bucket, key, upload string) error
+}
+
+// R2Part names an uploaded part.
+type R2Part struct {
+	Part int    `json:"part"`
+	ETag string `json:"etag"`
+}
+
+// R2Error is an error R2 answered with its code, such as 10024 (no such
+// multipart upload).
+type R2Error struct {
+	Code    int
+	Message string
+}
+
+func (e *R2Error) Error() string { return e.Message }
+
 // D1Files runs a .sql file against a D1 database (imports). Optional.
 type D1Files interface {
 	D1ExecuteFile(ctx context.Context, req DeployRequest, database, path string) ([]map[string]any, error)

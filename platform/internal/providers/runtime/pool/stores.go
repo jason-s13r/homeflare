@@ -85,6 +85,7 @@ func (s Stores) callH(ctx context.Context, pool, method, path string, body io.Re
 		res.Body.Close()
 		var e struct {
 			Error string `json:"error"`
+			Code  int    `json:"code"`
 		}
 		_ = json.Unmarshal(b, &e)
 		if res.StatusCode == http.StatusNotFound && strings.Contains(e.Error, "isn't in this pool") && attempt == 0 {
@@ -95,6 +96,9 @@ func (s Stores) callH(ctx context.Context, pool, method, path string, body io.Re
 		}
 		if res.StatusCode == http.StatusNotFound && e.Error == "" {
 			return runtime.ErrNotFound
+		}
+		if e.Error != "" && e.Code != 0 {
+			return &runtime.R2Error{Code: e.Code, Message: e.Error}
 		}
 		if e.Error != "" {
 			return errors.New(e.Error)
@@ -231,7 +235,8 @@ func (s Stores) R2GetRange(ctx context.Context, pool, bucket, key string, offset
 	return err
 }
 
-func (s Stores) R2Put(ctx context.Context, pool, bucket, key string, body io.Reader, opts runtime.R2Put) error {
+// r2Headers carries an object's metadata to the admin Worker.
+func r2Headers(opts runtime.R2Put) http.Header {
 	h := http.Header{}
 	for k, v := range map[string]string{
 		"Content-Type": opts.ContentType, "Content-Language": opts.ContentLanguage,
@@ -245,12 +250,60 @@ func (s Stores) R2Put(ctx context.Context, pool, bucket, key string, body io.Rea
 		b, _ := json.Marshal(opts.Custom)
 		h.Set("X-Custom-Metadata", string(b))
 	}
+	return h
+}
+
+func (s Stores) R2Put(ctx context.Context, pool, bucket, key string, body io.Reader, opts runtime.R2Put) error {
+	h := r2Headers(opts)
 	// The body streams through, read once: first a small request, which
 	// starts the pool or adds the bucket to it as any other does.
 	if _, _, err := s.R2List(ctx, pool, bucket, "", "", 1); err != nil {
 		return err
 	}
 	return s.call(ctx, pool, http.MethodPut, storePath("r2", bucket, "put", key, nil), streamed{body, opts.Size}, h, nil)
+}
+
+// R2CreateUpload starts a multipart upload in the bucket's store.
+func (s Stores) R2CreateUpload(ctx context.Context, pool, bucket, key string, opts runtime.R2Put) (string, error) {
+	var buf bytes.Buffer
+	if err := s.call(ctx, pool, http.MethodPost, storePath("r2", bucket, "uploads", key, nil), nil, r2Headers(opts), &buf); err != nil {
+		return "", err
+	}
+	var out struct {
+		Upload string `json:"upload"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &out); err != nil || out.Upload == "" {
+		return "", fmt.Errorf("the pool's admin Worker didn't start the upload")
+	}
+	return out.Upload, nil
+}
+
+// R2UploadPart streams one part into the store and returns its etag.
+func (s Stores) R2UploadPart(ctx context.Context, pool, bucket, key, upload string, part int, body io.Reader, size int64) (string, error) {
+	var buf bytes.Buffer
+	q := url.Values{"upload": {upload}, "part": {strconv.Itoa(part)}}
+	if err := s.callH(ctx, pool, http.MethodPut, storePath("r2", bucket, "part", key, q), streamed{body, size}, nil, &buf, nil); err != nil {
+		return "", err
+	}
+	var out struct {
+		ETag string `json:"etag"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &out); err != nil || out.ETag == "" {
+		return "", fmt.Errorf("the pool's admin Worker didn't store the part")
+	}
+	return out.ETag, nil
+}
+
+// R2CompleteUpload joins the parts, in the store, into the object.
+func (s Stores) R2CompleteUpload(ctx context.Context, pool, bucket, key, upload string, parts []runtime.R2Part) (runtime.R2Object, error) {
+	var o runtime.R2Object
+	err := s.json(ctx, pool, http.MethodPost, storePath("r2", bucket, "complete", key, url.Values{"upload": {upload}}), map[string]any{"parts": parts}, &o)
+	return o, err
+}
+
+// R2AbortUpload drops an upload's parts.
+func (s Stores) R2AbortUpload(ctx context.Context, pool, bucket, key, upload string) error {
+	return s.json(ctx, pool, http.MethodPost, storePath("r2", bucket, "abort", key, url.Values{"upload": {upload}}), nil, nil)
 }
 
 // streamed is a request body sent as it's read, with its size when known.
