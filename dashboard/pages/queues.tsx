@@ -183,7 +183,7 @@ export function QueueDetailPage({ name }: { name: string }) {
         <div className="flex flex-col gap-4">
           {q.info_error && (
             <Banner variant="default">
-              celld couldn't report this queue's state: {q.info_error}. Its Worker's runtime has to be running.
+              This queue's state isn't available: {q.info_error}.
             </Banner>
           )}
           <div className="flex flex-wrap gap-3">

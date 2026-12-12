@@ -3,6 +3,7 @@ package homeflare
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sort"
 	"strconv"
@@ -110,8 +111,11 @@ func queueInfo(ctx context.Context, qs runtime.Queues, v queueView) (json.RawMes
 		return nil, "no Worker sends to or consumes this queue yet"
 	}
 	info, err := qs.QueueOp(ctx, v.Fleet, v.Name, "info", 0)
+	if errors.Is(err, runtime.ErrNotOffered) {
+		return nil, "workerd pools don't report a queue's backlog yet; its messages are still delivered"
+	}
 	if err != nil {
-		return nil, err.Error()
+		return nil, "the Worker's runtime has to be running to report it: " + err.Error()
 	}
 	return info, ""
 }
