@@ -1,0 +1,55 @@
+# Using Homeflare
+
+## Deploying
+
+**With Wrangler**, as you would to Cloudflare, pointed at Homeflare:
+
+```sh
+export CLOUDFLARE_API_BASE_URL=https://api.<domain>/client/v4
+export CLOUDFLARE_API_TOKEN=<a token from API Tokens>
+export CLOUDFLARE_ACCOUNT_ID=<an account ID from Pools>
+npx wrangler deploy
+```
+
+`homeflare-wrangler` (installed into `~/.local/bin`) does the same without Node on the host, reading the token and account from `~/.config/homeflare/wrangler.env`.
+
+Each pool is an account, and the Pools page lists their IDs. A pool's name also works as its ID: a new name creates a workerd pool (`CLOUDFLARE_ACCOUNT_ID=shop`). New Workers go to the pool `default` unless their account or the Dashboard picks another.
+
+`deploy`, `versions`, `rollback`, `secret`, `secrets-store`, `tail`, `d1`, `kv` and `r2` work. Bindings: Durable Objects, D1, R2, KV, Queues, Workflows, Rate Limiting, Email Sending, Media Transformations, Containers, Secrets Store, Worker Loaders, version metadata, vars, secrets and static assets. Others are refused by name.
+
+**From git**: connect a repository in the Dashboard (Create → Import a repository). Pushes build and deploy like Cloudflare's Workers Builds, found by polling or a webhook. A static site needs no Wrangler config.
+
+**By upload**: `POST` a tarball of the project to `/homeflare/v1/apps/<app>/deployments`.
+
+Every deployment keeps its build, so any can be rolled back to. Variables and secrets are set in the Dashboard or with Wrangler.
+
+## What else it does
+
+- **Dashboard**: pools and their accounts; Workers with their metrics, logs, deployments, builds, domains, settings and an editor; D1, R2, Durable Objects, Queues and S3 browsers; account-wide logs and analytics; API tokens.
+- **Logs**: every request, cron run and alarm with its console output and trace, live in the Dashboard or `wrangler tail`. Kept 7 days.
+- **Custom domains**: internal (on your network) or public (through the Cloudflare Tunnel). Homeflare writes Caddy's config, the DNS record and the tunnel route.
+- **Services and routes**: Homeflare hostnames for things that aren't Workers (`jellyfin.<domain>` → a port on this machine), and redirects or path routes in front of any hostname.
+- **Processes**: CPU, memory and output of every container and user service on the machine.
+- **Usage**: each pool's month measured against Cloudflare's Workers plans, as a guide for moving there.
+
+![A Worker's metrics](dashboard-metrics.png)
+
+## Differences from Cloudflare
+
+- D1, KV and R2 belong to a pool, and only its Workers can bind them. Service bindings, queue consumers and Workflow bindings reach only Workers in the same pool.
+- Workers AI, Vectorize, Hyperdrive, Browser Rendering, Analytics Engine, Images and dispatch namespaces aren't available.
+- Path and wildcard routes aren't served; routes map whole hostnames. Routes from a config become custom domains and stay when they leave it.
+- D1 results list columns alphabetically. `vars` are strings (others become JSON text).
+- A queue has one consumer, and no pull consumers. A pool queue's backlog can't be read, paused or purged yet.
+
+celld Workers differ in a few more ways: see [celld.md](celld.md).
+
+## Not done yet
+
+- **One machine**: no multi-node fleets or pools.
+- **Sign-in**: no OIDC, and no `wrangler login` (use an API token).
+- **Git**: no GitHub or Forgejo integration (PR comments, checks, a repo picker), preview builds for branches and pull requests, or commit statuses.
+- **Routes**: path and wildcard routes aren't served; they could become rules.
+- **Queues and Workflows**: no message history or Workflow run views; no backlog, pause or purge in pools.
+- **Containers**: each Worker container has a size cap, but nothing caps them all together.
+- **Dashboard**: no light theme yet.
