@@ -6,6 +6,9 @@ import { ago, fullDate, notifyError, toasts, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { WorkerLink } from "./d1";
 import { cfModels, cfTask } from "../components/ai-catalogue";
+import { ModelInput } from "../components/model-input";
+
+const cfNames = cfModels.map((m) => m.name);
 import { StatTile } from "./worker-metrics";
 
 function Card(props: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
@@ -82,17 +85,6 @@ function useModelLists(ai: AIInfo) {
   return lists;
 }
 
-function CfNames() {
-  return (
-    <datalist id="ai-cf-names">
-      {cfModels.map((m) => (
-        <option key={m.name} value={m.name}>
-          {taskLabel[m.task]}
-        </option>
-      ))}
-    </datalist>
-  );
-}
 
 function AIBody({ ai, setAI }: { ai: AIInfo; setAI: (a: AIInfo) => void }) {
   const [editing, setEditing] = useState<AIProvider | "new">();
@@ -173,7 +165,6 @@ function AIBody({ ai, setAI }: { ai: AIInfo; setAI: (a: AIInfo) => void }) {
         )}
       </Card>
 
-      <CfNames />
       {ai.providers.length > 0 && <Routing ai={ai} setAI={setAI} lists={lists} />}
       {ai.providers.length > 0 && <Compare ai={ai} setAI={setAI} lists={lists} />}
       {ai.providers.length > 0 && <TryIt ai={ai} />}
@@ -359,15 +350,9 @@ function Routing({ ai, setAI, lists }: { ai: AIInfo; setAI: (a: AIInfo) => void;
     }
   };
   const providers = Object.fromEntries(ai.providers.map((p) => [p.id, p.id]));
-  const datalist = (provider: string) => {
+  const listed = (provider: string) => {
     const l = lists[provider];
-    return Array.isArray(l) ? (
-      <datalist id={`ai-models-${provider}`}>
-        {l.map((n) => (
-          <option key={n} value={n} />
-        ))}
-      </datalist>
-    ) : null;
+    return Array.isArray(l) ? l : [];
   };
   return (
     <Card
@@ -396,16 +381,15 @@ function Routing({ ai, setAI, lists }: { ai: AIInfo; setAI: (a: AIInfo) => void;
         {rows.length === 0 && <p className="text-sm text-kumo-subtle">No model names yet.</p>}
         {rows.map((m, i) => (
           <div key={i} className="grid items-end gap-2 md:grid-cols-[2fr_1fr_2fr_1fr_auto]">
-            <Input
-              className="w-full font-mono"
+            <ModelInput
               label={i === 0 ? "Name Workers use" : undefined}
-              aria-label="Name Workers use"
-              placeholder="@cf/meta/llama-3.1-8b-instruct"
-              list="ai-cf-names"
+              placeholder="Pick a @cf/… name or type any"
+              items={cfNames}
+              hint={(n) => taskLabel[cfTask(n) ?? ""]}
               value={m.name}
-              onChange={(e) => {
-                const task = cfTask(e.target.value);
-                set(i, task ? { name: e.target.value, task: task === "text-generation" ? undefined : task } : { name: e.target.value });
+              onChange={(v) => {
+                const task = cfTask(v);
+                set(i, task ? { name: v, task: task === "text-generation" ? undefined : task } : { name: v });
               }}
             />
             <Select
@@ -416,16 +400,13 @@ function Routing({ ai, setAI, lists }: { ai: AIInfo; setAI: (a: AIInfo) => void;
               onValueChange={(v) => set(i, { provider: String(v) })}
             />
             <div>
-              <Input
-                className="w-full font-mono"
+              <ModelInput
                 label={i === 0 ? "Provider's model" : undefined}
-                aria-label="Provider's model"
-                placeholder={lists[m.provider] === "loading" ? "Loading its models…" : "llama3.1:8b"}
-                list={`ai-models-${m.provider}`}
+                placeholder={lists[m.provider] === "loading" ? "Loading its models…" : "Pick or type a model"}
+                items={listed(m.provider)}
                 value={m.model}
-                onChange={(e) => set(i, { model: e.target.value })}
+                onChange={(v) => set(i, { model: v })}
               />
-              {datalist(m.provider)}
             </div>
             <Select
               label={i === 0 ? "Task" : undefined}
@@ -446,15 +427,13 @@ function Routing({ ai, setAI, lists }: { ai: AIInfo; setAI: (a: AIInfo) => void;
           />
           {def !== NONE && (
             <div>
-              <Input
-                className="w-full font-mono"
+              <ModelInput
                 label="As the model (optional)"
                 placeholder="the name the Worker gave"
-                list={`ai-models-${def}`}
+                items={listed(def)}
                 value={defModel}
-                onChange={(e) => setDefModel(e.target.value)}
+                onChange={setDefModel}
               />
-              {datalist(def)}
             </div>
           )}
         </div>
@@ -578,7 +557,7 @@ function CompareResult({ run, ai, setAI }: { run: Run; ai: AIInfo; setAI: (a: AI
       {mapped.length > 0 && <div className="text-xs text-kumo-subtle">Answers to {mapped.join(", ")}</div>}
       {!run.busy && !run.error && (
         <div className="flex items-end gap-2">
-          <Input className="w-full font-mono" aria-label="Name Workers use" placeholder="@cf/meta/llama-3.1-8b-instruct" list="ai-cf-names" value={name} onChange={(e) => setName(e.target.value)} />
+          <ModelInput className="w-full" placeholder="Pick a @cf/… name or type any" items={cfNames} hint={(n) => taskLabel[cfTask(n) ?? ""]} value={name} onChange={setName} />
           <Button type="button" size="sm" loading={busy} disabled={!name.trim()} onClick={map}>
             Map
           </Button>
@@ -612,12 +591,7 @@ function TryIt({ ai }: { ai: AIInfo }) {
     <Card title="Try a model">
       <form className="flex flex-col gap-3 p-4" onSubmit={run}>
         <div className="grid items-end gap-2 md:grid-cols-[2fr_auto]">
-          <Input className="w-full font-mono" label="Model name" list="ai-try-models" value={model} onChange={(e) => setModel(e.target.value)} required />
-          <datalist id="ai-try-models">
-            {ai.models.map((m) => (
-              <option key={m.name} value={m.name} />
-            ))}
-          </datalist>
+          <ModelInput label="Model name" items={ai.models.map((m) => m.name)} value={model} onChange={setModel} />
           <Button type="submit" variant="primary" icon={PlayIcon} loading={busy}>
             Run
           </Button>
