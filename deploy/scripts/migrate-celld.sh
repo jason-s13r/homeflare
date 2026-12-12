@@ -65,4 +65,4 @@ rclone copy "$fleet/r2" /r2 2>/dev/null || true
 token="${CLOUDFLARE_API_TOKEN:-$(sed -n 's/^CLOUDFLARE_API_TOKEN=//p' "$HOMEFLARE_CONFIG_DIR/wrangler.env" 2>/dev/null | tail -n 1)}"
 [ -n "$token" ] || die "no API token: set CLOUDFLARE_API_TOKEN or put it in $HOMEFLARE_CONFIG_DIR/wrangler.env"
 HOMEFLARE_API="${HOMEFLARE_API:-https://api.$(env_get HOMEFLARE_DOMAIN)}" CLOUDFLARE_API_TOKEN="$token" \
-  node "$(dirname "$0")/migrate-celld.mjs" "$app" "$dir" "${args[@]}"
+  node "$(dirname "$0")/../../platform/internal/convert/migrate-celld.mjs" "$app" "$dir" "${args[@]}"

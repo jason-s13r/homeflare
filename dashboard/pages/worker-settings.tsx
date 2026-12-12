@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { Banner, Button, Checkbox, ClipboardText, Dialog, Input } from "@cloudflare/kumo";
 import { ArchiveIcon, ArrowClockwiseIcon, PlayIcon, StopIcon, TrashIcon } from "@phosphor-icons/react";
-import { api, type App } from "../api";
+import { api, type App, type ConvertJob } from "../api";
 import { notifyError, toasts, useLoad } from "../lib";
 import { Section } from "./worker";
 import { pickedRuntime, RuntimePicker, runtimeReady } from "../components/runtime-picker";
@@ -112,6 +112,7 @@ export function SettingsTab({ app, onChange }: { app: App; onChange: () => void 
         />
       )}
       {!app.archived && <RuntimeSection app={app} onChange={onChange} />}
+      {!app.archived && <ConvertSection app={app} onChange={onChange} />}
       <Section title="Delete" description="Removes the Worker from Homeflare.">
         <div className="p-4">
           <DeleteWorker app={app} />
@@ -123,7 +124,7 @@ export function SettingsTab({ app, onChange }: { app: App; onChange: () => void 
 
 const runtimes = {
   celld: "A celld pool of its own: just this Worker, in a celld fleet named after it. Its data lives in the fleet's bucket.",
-  pool: "A workerd pool: Workers of the pool run together in a workerd cluster and share its D1, KV and R2. Moving in doesn't copy data: deploy/scripts/migrate-celld.sh copies a celld app's. Service bindings, queue consumers and Workflow bindings reach only Workers in the same pool.",
+  pool: "A workerd pool: Workers of the pool run together in a workerd cluster and share its D1, KV and R2. Moving in doesn't copy data: to bring a celld Worker's data, use Convert to workerd. Service bindings, queue consumers and Workflow bindings reach only Workers in the same pool.",
 } as const;
 
 const describe = (target: string) => (target.startsWith("pool:") ? runtimes.pool : runtimes.celld);
@@ -199,6 +200,95 @@ function RuntimeSection({ app, onChange }: { app: App; onChange: () => void }) {
             </div>
           </Dialog>
         </Dialog.Root>
+      </div>
+    </Section>
+  );
+}
+
+// Converts a celld Worker into a workerd pool of its own, with its data;
+// shows the latest conversion while it runs and after.
+function ConvertSection({ app, onChange }: { app: App; onChange: () => void }) {
+  const onCelld = app.runtime_name !== "pool";
+  const [job, setJob] = useState<ConvertJob>();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = () =>
+      api
+        .convertJob(app.name)
+        .then((j) => {
+          if (!live) return;
+          setJob((prev) => {
+            if (prev?.state === "running" && j.state !== "running") onChange();
+            return j;
+          });
+          if (j.state === "running") timer = setTimeout(poll, 2000);
+        })
+        .catch(() => {});
+    poll();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [app.name, job?.started]);
+  if (!job && (!onCelld || !app.current)) return null;
+  const start = async () => {
+    setBusy(true);
+    try {
+      setJob(await api.convert(app.name));
+      setOpen(false);
+    } catch (e) {
+      notifyError(e, `Couldn't convert ${app.name}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section
+      title="Convert to workerd"
+      description={
+        onCelld
+          ? "Turns this celld Worker into a workerd pool of its own, named after it, and copies its data: Durable Objects, D1, KV and R2. The account ID stays the same."
+          : "This Worker's conversion from celld, since Homeflare last started."
+      }
+    >
+      <div className="flex flex-col gap-3 p-4">
+        {job && (
+          <div className="flex flex-col gap-2 text-sm">
+            <span>
+              {job.state === "running" && <>Converting: <b>{job.step}</b></>}
+              {job.state === "done" && <>Converted to the workerd pool {app.name}.</>}
+              {job.state === "failed" && <>Conversion failed; {app.name} is back on celld with its data.</>}
+            </span>
+            {job.error && <Banner variant="error">{job.error}</Banner>}
+            <pre className="max-h-64 overflow-auto rounded bg-kumo-elevated p-2 font-mono text-xs whitespace-pre-wrap">{job.log.join("\n")}</pre>
+          </div>
+        )}
+        {onCelld && app.current && job?.state !== "running" && (
+          <Dialog.Root open={open} onOpenChange={setOpen}>
+            <div>
+              <Button onClick={() => setOpen(true)}>Convert to workerd</Button>
+            </div>
+            <Dialog size="base" className="p-6">
+              <Dialog.Title className="mb-2 text-lg font-semibold">Convert {app.name} to workerd?</Dialog.Title>
+              <div className="flex flex-col gap-3 text-sm">
+                <p>
+                  {app.name} stops, its data is exported from its fleet bucket, and it's deployed into a new workerd pool {app.name} with the same account ID. Then
+                  its data is imported there.
+                </p>
+                <Banner variant="alert">Requests fail while it converts. If a step fails, {app.name} goes back to celld; its fleet bucket isn't changed.</Banner>
+              </div>
+              <div className="mt-4 flex justify-end gap-2">
+                <Button onClick={() => setOpen(false)}>Cancel</Button>
+                <Button variant="primary" loading={busy} onClick={start}>
+                  Convert
+                </Button>
+              </div>
+            </Dialog>
+          </Dialog.Root>
+        )}
       </div>
     </Section>
   );

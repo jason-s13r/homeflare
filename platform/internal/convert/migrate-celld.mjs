@@ -4,7 +4,7 @@
 // DIR holds cells/<Class>:<id>.sqlite (celld cell export), r2/ (the bucket's
 // r2/ prefix) and r2.json (its listing with metadata).
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import v8 from "node:v8";
 
@@ -99,7 +99,21 @@ const account = `/client/v4/accounts/${pool.id}`;
 console.log(`${app} is in pool ${poolName}${dryRun ? " (dry run: nothing is written)" : ""}`);
 
 // D1 databases: the cell's name is the database id, the same on Homeflare.
+// Whether Homeflare knows the resource at path (in the pool): a cell can
+// outlive its database or namespace in the fleet bucket.
+async function known(path) {
+  const res = await fetch(base + path, { headers: { authorization: "Bearer " + token } });
+  await res.body?.cancel();
+  if (res.status === 404) return false;
+  if (!res.ok) throw new Error(`GET ${path}: HTTP ${res.status}`);
+  return true;
+}
+
 async function d1(id, file) {
+  if (!(await known(`${account}/d1/database/${id}`))) {
+    note(`D1 ${id}: skipped, no such database (the cell outlived it)`);
+    return;
+  }
   const query = (sql) => call("POST", `${account}/d1/database/${id}/query`, JSON.stringify({ sql }));
   const db = new DatabaseSync(file, { readOnly: true });
   const objects = own(db);
@@ -152,6 +166,62 @@ async function d1(id, file) {
   note(`D1 ${id}: ${tables.length} tables, ${rows} rows${held ? " (replaced " + held + " rows)" : ""}`);
 }
 
+// KV values celld kept apart from the namespace's cell (large ones), under
+// kv/ of the fleet bucket: DIR/kv holds them when it was copied, by digest.
+const kvBlobs = new Map();
+const walk = (d) => {
+  if (!existsSync(d)) return;
+  for (const e of readdirSync(d, { withFileTypes: true })) {
+    const p = join(d, e.name);
+    if (e.isDirectory()) walk(p);
+    else kvBlobs.set(e.name, p);
+  }
+};
+walk(join(dir, "kv"));
+
+// A KV namespace: celld shards one into cells named <namespace id>/<shard>,
+// each holding its keys in __kv.
+async function kvNamespace(scope, file) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  let id, rows;
+  try {
+    id = db.prepare("SELECT actor_name FROM _cf_METADATA WHERE scope = ?").get(scope)?.actor_name?.split("/")[0];
+    const has = db.prepare("SELECT 1 FROM sqlite_master WHERE name = '__kv'").get();
+    rows = has ? db.prepare("SELECT name, value, blob_id, metadata, expires_at FROM __kv").all() : [];
+  } finally {
+    db.close();
+  }
+  if (!id) {
+    note(`${scope}: skipped, a KV namespace without its id`);
+    return;
+  }
+  if (!(await known(`${account}/storage/kv/namespaces/${id}`))) {
+    note(`KV ${id}: skipped, no such namespace (the cell outlived it)`);
+    return;
+  }
+  const now = Date.now();
+  const puts = [];
+  for (const r of rows) {
+    if (r.expires_at !== null && Number(r.expires_at) <= now) continue;
+    let value = r.value;
+    if (r.blob_id !== null && r.blob_id !== undefined) {
+      const path = kvBlobs.get(String(r.blob_id).split(":").pop());
+      if (!path) throw new Error(`KV ${id}: the value of ${r.name} is kept apart (${r.blob_id}) and wasn't copied`);
+      value = readFileSync(path);
+    }
+    const put = { key: r.name, value: b64(value ?? new Uint8Array()), base64: true };
+    if (r.metadata) put.metadata = JSON.parse(r.metadata);
+    if (r.expires_at !== null) put.expiration = Math.ceil(Number(r.expires_at) / 1000);
+    puts.push(put);
+  }
+  if (!dryRun) {
+    for (let i = 0; i < puts.length; i += 1000) {
+      await call("PUT", `${account}/storage/kv/namespaces/${id}/bulk`, JSON.stringify(puts.slice(i, i + 1000)));
+    }
+  }
+  note(`KV ${id} (${scope.slice(scope.indexOf(":") + 1, scope.indexOf(":") + 9)}): ${puts.length} keys`);
+}
+
 // A Durable Object: through the app's door, under its idFromName name.
 async function durableObject(cls, scope, file) {
   const { name, dump } = cellDump(file, scope);
@@ -193,6 +263,8 @@ for (const f of cells) {
     db.close();
     if (!id) note(`${scope}: skipped, a D1 database without its id`);
     else await d1(id, file);
+  } else if (cls === "__KvNamespace") {
+    await kvNamespace(scope, file);
   } else if (cls.startsWith("__")) {
     note(`${scope}: skipped, celld's own ${cls} isn't carried over by this script`);
   } else {
@@ -202,7 +274,8 @@ for (const f of cells) {
 
 // R2: each object with its HTTP and custom metadata (celld keeps both in
 // its celld-r2 metadata).
-const objects = JSON.parse(readFileSync(join(dir, "r2.json"), "utf8"));
+// Without r2.json (the platform's convert copies R2 itself), no R2 here.
+const objects = existsSync(join(dir, "r2.json")) ? JSON.parse(readFileSync(join(dir, "r2.json"), "utf8")) : [];
 for (const o of objects) {
   const [bucket, ...rest] = o.Path.split("/");
   const key = rest.join("/");

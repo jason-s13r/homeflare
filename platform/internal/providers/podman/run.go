@@ -20,10 +20,12 @@ type RunSpec struct {
 	Name    string
 	Image   string
 	Command []string
-	Env     map[string]string
-	Volumes []RunVolume
-	Network string
-	Memory  int64 // bytes; 0 for no limit
+	// Entrypoint replaces the image's (nil keeps it).
+	Entrypoint []string
+	Env        map[string]string
+	Volumes    []RunVolume
+	Network    string
+	Memory     int64 // bytes; 0 for no limit
 	// Label marks the job's kind (e.g. homeflare.build): stopped containers
 	// carrying it are pruned before each run.
 	Label string
@@ -45,6 +47,9 @@ func (c *Client) RunOnce(ctx context.Context, s RunSpec) (int, error) {
 		"labels":   map[string]string{s.Label: "true"},
 		"netns":    map[string]string{"nsmode": "bridge"},
 		"Networks": map[string]any{s.Network: map[string]any{}},
+	}
+	if len(s.Entrypoint) > 0 {
+		gen["entrypoint"] = s.Entrypoint
 	}
 	if len(s.Env) > 0 {
 		gen["env"] = s.Env

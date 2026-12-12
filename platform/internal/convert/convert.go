@@ -1,0 +1,448 @@
+// Package convert turns a celld Worker (a celld pool of one) into a workerd
+// pool of its own, with its data: the pool keeps the Worker's name and
+// account ID, so deploys under that ID go on working.
+//
+// The job: stop the celld runtime (its requests fail until the pool serves),
+// export every object from the fleet bucket with `celld cell export`, deploy
+// the Worker into the new pool, start it, copy R2 objects, then import D1
+// databases, KV namespaces and Durable Objects with migrate-celld.mjs in a
+// one-off builder container (Node reads the objects' V8-serialized values).
+// If a step fails the Worker goes back to celld; the fleet bucket is only
+// read, so it still holds everything.
+package convert
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	_ "embed"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jason-s13r/homeflare/platform/internal/auth"
+	"github.com/jason-s13r/homeflare/platform/internal/builds"
+	"github.com/jason-s13r/homeflare/platform/internal/deploy"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/podman"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/s3"
+	"github.com/jason-s13r/homeflare/platform/internal/store"
+)
+
+//go:embed migrate-celld.mjs
+var migrateJS []byte
+
+// Job is one conversion, as the Dashboard shows it.
+type Job struct {
+	App     string    `json:"app"`
+	State   string    `json:"state"` // running, done, failed (back on celld)
+	Step    string    `json:"step"`
+	Log     []string  `json:"log"`
+	Error   string    `json:"error,omitempty"`
+	Started time.Time `json:"started"`
+	Ended   time.Time `json:"ended,omitzero"`
+}
+
+// Runner runs a one-off container to its end (podman.Client).
+type Runner interface {
+	RunOnce(ctx context.Context, s podman.RunSpec) (int, error)
+}
+
+// Service runs conversions, one per Worker at a time.
+type Service struct {
+	Store  *store.Store
+	Deploy *deploy.Service
+	// CelldBin and BucketFor export the fleet (celld's CLI, which reads
+	// S3_ENDPOINT and the AWS_* credentials from the environment).
+	CelldBin  string
+	BucketFor func(app string) string
+	// Celld and Pool storage: the celld runtime takes the app, the pools
+	// take the pool. S3 reads the fleet bucket.
+	CelldR2, PoolR2 runtime.Storage
+	S3              *s3.Client
+	// The import's container: the builder image (Node), on the volume
+	// mounted at Dir in both containers, on the network that reaches the
+	// platform at APIURL.
+	Podman  Runner
+	Image   string
+	Volume  string
+	Dir     string
+	Network string
+	APIURL  string
+	Now     func() time.Time
+	Log     *slog.Logger
+
+	mu   sync.Mutex
+	jobs map[string]*Job
+}
+
+// Get is the app's latest conversion, if any.
+func (s *Service) Get(app string) (Job, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, ok := s.jobs[app]
+	if !ok {
+		return Job{}, false
+	}
+	c := *j
+	c.Log = append([]string(nil), j.Log...)
+	return c, true
+}
+
+// StartJSON and GetJSON serve the API (api.Converter).
+func (s *Service) StartJSON(app string) (any, error) { return s.Start(app) }
+func (s *Service) GetJSON(app string) (any, bool)    { return s.Get(app) }
+
+// Start begins converting app, which must be a deployed celld Worker.
+func (s *Service) Start(app string) (Job, error) {
+	var a store.App
+	found := false
+	s.Store.View(func(st store.State) {
+		if x := st.FindApp(app); x != nil {
+			a, found = *x, true
+		}
+	})
+	switch {
+	case !found:
+		return Job{}, fmt.Errorf("no Worker %s", app)
+	case a.Runtime == store.PoolRuntime:
+		return Job{}, deploy.UserError{Err: fmt.Errorf("%s is in the workerd pool %s already", app, a.Pool)}
+	case len(a.Deployments) == 0:
+		return Job{}, deploy.UserError{Err: fmt.Errorf("%s isn't deployed: deploy it into a pool instead", app)}
+	}
+	s.mu.Lock()
+	if s.jobs == nil {
+		s.jobs = map[string]*Job{}
+	}
+	if j := s.jobs[app]; j != nil && j.State == "running" {
+		s.mu.Unlock()
+		return Job{}, deploy.UserError{Err: fmt.Errorf("%s is being converted already", app)}
+	}
+	j := &Job{App: app, State: "running", Started: s.now()}
+	s.jobs[app] = j
+	s.mu.Unlock()
+	go s.run(j, a.Stopped)
+	c, _ := s.Get(app)
+	return c, nil
+}
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+func (s *Service) step(j *Job, text string) {
+	s.mu.Lock()
+	j.Step = text
+	j.Log = append(j.Log, text)
+	s.mu.Unlock()
+	if s.Log != nil {
+		s.Log.Info("convert", "app", j.App, "step", text)
+	}
+}
+
+func (s *Service) note(j *Job, text string) {
+	s.mu.Lock()
+	j.Log = append(j.Log, "  "+text)
+	s.mu.Unlock()
+}
+
+func (s *Service) finish(j *Job, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j.Ended = s.now()
+	if err != nil {
+		j.State, j.Error = "failed", err.Error()
+		j.Log = append(j.Log, "Failed: "+err.Error())
+		return
+	}
+	j.State, j.Step = "done", "Done"
+	j.Log = append(j.Log, "Done")
+}
+
+func (s *Service) run(j *Job, wasStopped bool) {
+	ctx := context.Background()
+	app := j.App
+	moved := false
+	err := s.convert(ctx, j, &moved)
+	if err != nil && moved {
+		s.step(j, "Moving "+app+" back to celld (its fleet bucket is unchanged)")
+		if rerr := s.Deploy.UndoConvert(ctx, app); rerr != nil {
+			err = errors.Join(err, fmt.Errorf("move back to celld: %w", rerr))
+		}
+	}
+	if err != nil && !wasStopped {
+		if serr := s.Deploy.Start(ctx, app); serr != nil {
+			err = errors.Join(err, fmt.Errorf("start it again: %w", serr))
+		}
+	}
+	s.finish(j, err)
+}
+
+func (s *Service) convert(ctx context.Context, j *Job, moved *bool) error {
+	app := j.App
+	bucket := s.BucketFor(app)
+	var r2s []string
+	s.Store.View(func(st store.State) {
+		for _, b := range st.R2 {
+			if b.App == app && b.Pool == "" {
+				r2s = append(r2s, b.Name)
+			}
+		}
+	})
+
+	s.step(j, "Stopping "+app+"'s celld runtime (requests fail until the pool serves)")
+	if err := s.Deploy.Stop(ctx, app); err != nil {
+		return fmt.Errorf("stop: %w", err)
+	}
+
+	dir := filepath.Join(s.Dir, "convert", app+"-"+s.now().UTC().Format("20060102150405"))
+	cells := filepath.Join(dir, "cells")
+	if err := os.MkdirAll(cells, 0o755); err != nil {
+		return err
+	}
+	s.step(j, "Exporting its objects from "+bucket)
+	out, err := s.celld(ctx, "cell", "list", "--all", "--bucket", bucket)
+	if err != nil {
+		return fmt.Errorf("list cells: %w", err)
+	}
+	n := 0
+	for _, cell := range strings.Fields(out) {
+		if _, err := s.celld(ctx, "cell", "export", cell, "--out", filepath.Join(cells, cell+".sqlite"), "--bucket", bucket); err != nil {
+			return fmt.Errorf("export %s: %w", cell, err)
+		}
+		n++
+	}
+	s.note(j, fmt.Sprintf("%d objects", n))
+	// KV values too large for a namespace's cell are kept apart, under kv/.
+	if c, err := s.copyKVBlobs(ctx, bucket, filepath.Join(dir, "kv")); err != nil {
+		return fmt.Errorf("KV values: %w", err)
+	} else if c > 0 {
+		s.note(j, fmt.Sprintf("%d large KV values", c))
+	}
+	if err := os.WriteFile(filepath.Join(dir, "migrate-celld.mjs"), migrateJS, 0o644); err != nil {
+		return err
+	}
+
+	s.step(j, "Deploying "+app+" into the workerd pool "+app)
+	if err := s.Deploy.ConvertPoolRecord(app); err != nil {
+		return err
+	}
+	*moved = true
+	if err := s.Deploy.SetRuntime(ctx, app, "pool:"+app); err != nil {
+		return fmt.Errorf("deploy into the pool: %w", err)
+	}
+	s.step(j, "Starting the pool")
+	if err := s.Deploy.Start(ctx, app); err != nil {
+		return fmt.Errorf("start the pool: %w", err)
+	}
+
+	for _, b := range r2s {
+		s.step(j, "Copying the R2 bucket "+b)
+		c, err := s.copyR2(ctx, app, b)
+		if err != nil {
+			return fmt.Errorf("R2 %s: %w", b, err)
+		}
+		s.note(j, fmt.Sprintf("%d objects", c))
+	}
+	s.step(j, "Importing D1 databases, KV namespaces and Durable Objects")
+	return s.importCells(ctx, j, dir)
+}
+
+// celld runs celld's CLI, answering its standard output.
+func (s *Service) celld(ctx context.Context, args ...string) (string, error) {
+	var out, errb bytes.Buffer
+	cmd := exec.CommandContext(ctx, s.CelldBin, args...)
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(errb.String()))
+	}
+	return out.String(), nil
+}
+
+// retry runs f until it succeeds, a few times while the pool starts.
+func retry(ctx context.Context, f func() error) error {
+	var err error
+	for i := 0; i < 12; i++ {
+		if err = f(); err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+		}
+	}
+	return err
+}
+
+func (s *Service) copyR2(ctx context.Context, app, bucket string) (int, error) {
+	n, after := 0, ""
+	for {
+		objs, cursor, err := s.CelldR2.R2List(ctx, app, bucket, "", after, 1000)
+		if err != nil {
+			return n, err
+		}
+		for _, o := range objs {
+			head, err := s.CelldR2.R2Head(ctx, app, bucket, o.Key)
+			if err != nil {
+				return n, err
+			}
+			var body bytes.Buffer
+			if err := s.CelldR2.R2Get(ctx, app, bucket, o.Key, &body); err != nil {
+				return n, err
+			}
+			h := head.HTTPMetadata
+			opts := runtime.R2Put{
+				ContentType: h["contentType"], ContentLanguage: h["contentLanguage"], ContentDisposition: h["contentDisposition"],
+				ContentEncoding: h["contentEncoding"], CacheControl: h["cacheControl"], Custom: head.Custom,
+			}
+			data := body.Bytes()
+			if err := retry(ctx, func() error {
+				return s.PoolR2.R2Put(ctx, app, bucket, o.Key, bytes.NewReader(data), opts)
+			}); err != nil {
+				return n, fmt.Errorf("%s: %w", o.Key, err)
+			}
+			n++
+		}
+		if cursor == "" || len(objs) == 0 {
+			return n, nil
+		}
+		after = cursor
+	}
+}
+
+// copyKVBlobs downloads the fleet bucket's kv/ objects into dir, by key.
+func (s *Service) copyKVBlobs(ctx context.Context, fleet, dir string) (int, error) {
+	if s.S3 == nil {
+		return 0, errors.New("no S3 client for the fleet bucket")
+	}
+	bucket, prefix, _ := strings.Cut(strings.TrimPrefix(fleet, "s3://"), "/")
+	if prefix != "" {
+		prefix = strings.TrimSuffix(prefix, "/") + "/"
+	}
+	n, token := 0, ""
+	for {
+		l, err := s.S3.List(ctx, bucket, prefix+"kv/", "", token, 1000)
+		if err != nil {
+			return n, err
+		}
+		for _, o := range l.Objects {
+			rel := strings.TrimPrefix(o.Key, prefix)
+			if strings.Contains(rel, "..") {
+				continue
+			}
+			res, err := s.S3.Get(ctx, bucket, o.Key)
+			if err != nil {
+				return n, err
+			}
+			path := filepath.Join(dir, filepath.FromSlash(rel))
+			err = os.MkdirAll(filepath.Dir(path), 0o755)
+			var f *os.File
+			if err == nil {
+				f, err = os.Create(path)
+			}
+			if err == nil {
+				_, err = io.Copy(f, res.Body)
+				if cerr := f.Close(); err == nil {
+					err = cerr
+				}
+			}
+			res.Body.Close()
+			if err != nil {
+				return n, err
+			}
+			n++
+		}
+		if l.Next == "" {
+			return n, nil
+		}
+		token = l.Next
+	}
+}
+
+// importCells runs migrate-celld.mjs against the pool, with a token that
+// lasts the import.
+func (s *Service) importCells(ctx context.Context, j *Job, dir string) error {
+	secret, id, err := s.token(j.App)
+	if err != nil {
+		return err
+	}
+	defer s.dropToken(id)
+	log := filepath.Join(dir, "import.log")
+	script := fmt.Sprintf("node %s %s %s --replace > %s 2>&1", shq(filepath.Join(dir, "migrate-celld.mjs")), shq(j.App), shq(dir), shq(log))
+	var code int
+	err = retry(ctx, func() error {
+		code, err = s.Podman.RunOnce(ctx, podman.RunSpec{
+			Name: "homeflare-convert-" + j.App, Image: s.Image,
+			Entrypoint: []string{"sh", "-c"}, Command: []string{script},
+			Env:     map[string]string{"HOMEFLARE_API": s.APIURL, "CLOUDFLARE_API_TOKEN": secret},
+			Volumes: []podman.RunVolume{{Source: s.Volume, Dest: s.Dir, Options: []string{"z"}}},
+			Network: s.Network, Label: "homeflare.convert",
+		})
+		if err == nil && code != 0 {
+			return fmt.Errorf("the import exited with %d", code)
+		}
+		return err
+	})
+	if f, ferr := os.Open(log); ferr == nil {
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			if line := strings.TrimSpace(sc.Text()); line != "" && !strings.HasPrefix(line, "at ") {
+				s.note(j, line)
+			}
+		}
+		f.Close()
+	}
+	return err
+}
+
+func (s *Service) token(app string) (secret, id string, err error) {
+	secret, id = auth.NewSecret(), auth.NewID()
+	now := s.now()
+	exp := now.Add(2 * time.Hour)
+	err = s.Store.Update(func(st *store.State) error {
+		if len(st.Users) == 0 {
+			return errors.New("no users")
+		}
+		user := st.Users[0].ID
+		var groups []store.PermissionRef
+		for _, g := range builds.DeployGroups {
+			groups = append(groups, store.PermissionRef{ID: g})
+		}
+		st.Tokens = append(st.Tokens, store.Token{
+			ID: id, UserID: user, Name: "Convert " + app, Hash: auth.Hash(secret), Status: "active",
+			IssuedOn: now, ModifiedOn: now, ExpiresOn: &exp,
+			Policies: []store.Policy{{
+				ID: auth.NewID(), Effect: "allow", PermissionGroups: groups,
+				Resources: map[string]string{"com.cloudflare.api.account." + st.Account.ID: "*", "com.cloudflare.api.user." + user: "*"},
+			}},
+		})
+		return nil
+	})
+	return secret, id, err
+}
+
+func (s *Service) dropToken(id string) {
+	_ = s.Store.Update(func(st *store.State) error {
+		for i, t := range st.Tokens {
+			if t.ID == id {
+				st.Tokens = append(st.Tokens[:i], st.Tokens[i+1:]...)
+				break
+			}
+		}
+		return nil
+	})
+}
+
+// shq quotes s for sh.
+func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

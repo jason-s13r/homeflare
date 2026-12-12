@@ -212,6 +212,11 @@ func (s *Service) Delete(ctx context.Context, app string, withData bool) (Delete
 	if err := os.RemoveAll(filepath.Join(s.BuildDir, app)); err != nil {
 		res.Warnings = append(res.Warnings, "stored builds: "+err.Error())
 	}
+	// A pool Worker's default domain is an edge rule: drop it, or a Worker
+	// made again under this name on celld is sent to the pool.
+	if s.Edge != nil {
+		s.Edge.Apply(ctx)
+	}
 	s.Log.Info("deleted worker", "app", app, "with_data", withData, "objects", res.Objects)
 	return res, nil
 }
@@ -424,8 +429,89 @@ func (s *Service) SetRuntime(ctx context.Context, app, name string) error {
 	return nil
 }
 
+// UndoConvert puts a Worker that was converting into its own workerd pool
+// back on celld: its D1, KV and R2 records are its own again, the pool
+// (holding only the copy) is deleted, and the current deployment deployed
+// on celld unless the Worker is stopped.
+func (s *Service) UndoConvert(ctx context.Context, app string) error {
+	if l, ok := s.Runtime.(runtime.Lifecycle); ok {
+		unlock := s.lock(app)
+		err := l.Remove(ctx, app)
+		unlock()
+		if err != nil {
+			return fmt.Errorf("leave the pool: %w", err)
+		}
+	}
+	var deployed, stopped bool
+	err := s.Store.Update(func(st *store.State) error {
+		a := st.FindApp(app)
+		if a == nil {
+			return fmt.Errorf("app %w", ErrNotFound)
+		}
+		if a.Runtime == store.PoolRuntime && a.Pool != app {
+			return UserError{fmt.Errorf("%s is in the pool %s, not its own", app, a.Pool)}
+		}
+		a.Runtime, a.Pool = "", ""
+		deployed, stopped = len(a.Deployments) > 0, a.Stopped || a.Archived
+		var refs []store.ResourceRef
+		for _, d := range st.D1 {
+			if d.Pool == app {
+				refs = append(refs, store.ResourceRef{Kind: "d1", ID: d.UUID})
+			}
+		}
+		for _, b := range st.R2 {
+			if b.Pool == app {
+				refs = append(refs, store.ResourceRef{Kind: "r2", ID: b.Name})
+			}
+		}
+		for _, n := range st.KV {
+			if n.Pool == app {
+				refs = append(refs, store.ResourceRef{Kind: "kv", ID: n.ID})
+			}
+		}
+		st.ReturnToApp(app, refs)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if s.Pools != nil {
+		if err := s.DeletePool(ctx, app); err != nil && !errors.Is(err, ErrNotFound) {
+			s.Log.Warn("delete a converting Worker's pool", "pool", app, "err", err)
+		}
+	}
+	if deployed && !stopped {
+		if _, err := s.Redeploy(ctx, app, "", "runtime"); err != nil {
+			return fmt.Errorf("deploy on celld again: %w", err)
+		}
+	}
+	if s.Edge != nil {
+		s.Edge.Apply(ctx)
+	}
+	return nil
+}
+
 // EnsurePoolRecord makes the pool if it doesn't exist (a workerd pool with
 // one instance, named after its use).
+// ConvertPoolRecord makes the workerd pool a celld Worker converts into: its
+// own name, and the account ID it already has as a pool of one, so deploys
+// under that ID go on working.
+func (s *Service) ConvertPoolRecord(app string) error {
+	return s.Store.Update(func(st *store.State) error {
+		if p := st.FindPool(app); p != nil {
+			if p.ID != store.FleetAccountID(app) {
+				return UserError{fmt.Errorf("a workerd pool %s exists already: move %s into it instead", app, app)}
+			}
+			return nil
+		}
+		st.Pools = append(st.Pools, store.Pool{
+			ID: store.FleetAccountID(app), Name: app, Runtime: "workerd",
+			Instances: 1, CreatedOn: now(s.Now),
+		})
+		return nil
+	})
+}
+
 func (s *Service) EnsurePoolRecord(name string) error {
 	if !poolName.MatchString(name) {
 		return UserError{fmt.Errorf("pool names are 1-40 lowercase letters, digits and hyphens, starting with a letter: %q", name)}

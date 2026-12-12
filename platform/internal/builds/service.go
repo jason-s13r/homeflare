@@ -460,7 +460,7 @@ func (s *Service) appendLog(id, text string) {
 
 // The deploy token can do what `wrangler deploy` needs, for this Worker's
 // owner, and expires shortly after the build's timeout.
-var deployGroups = []string{
+var DeployGroups = []string{
 	"a1b6f3c0e1d24f7f9a2b3c4d5e6f7001", // User Details Read
 	"a1b6f3c0e1d24f7f9a2b3c4d5e6f7006", // Workers Scripts Write
 	"a1b6f3c0e1d24f7f9a2b3c4d5e6f7009", // D1 Write
@@ -483,7 +483,7 @@ func (s *Service) createToken(b store.Build, g store.GitConfig) (secret, id stri
 			user = st.Users[0].ID
 		}
 		var groups []store.PermissionRef
-		for _, gid := range deployGroups {
+		for _, gid := range DeployGroups {
 			groups = append(groups, store.PermissionRef{ID: gid})
 		}
 		st.Tokens = append(st.Tokens, store.Token{

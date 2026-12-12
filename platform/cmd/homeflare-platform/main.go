@@ -31,6 +31,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
 	"github.com/jason-s13r/homeflare/platform/internal/builds"
 	"github.com/jason-s13r/homeflare/platform/internal/config"
+	"github.com/jason-s13r/homeflare/platform/internal/convert"
 	"github.com/jason-s13r/homeflare/platform/internal/deploy"
 	"github.com/jason-s13r/homeflare/platform/internal/diskusage"
 	"github.com/jason-s13r/homeflare/platform/internal/edge"
@@ -263,6 +264,18 @@ func run(log *slog.Logger) error {
 	}
 
 	deps.Podman = pm
+
+	// Converting a celld Worker into a workerd pool: exports with celld's
+	// CLI here, imports in a builder container on the builds volume.
+	if pm != nil && units != nil && os.Getenv("HOMEFLARE_BUILDS") != "off" && os.Getenv("HOMEFLARE_BUILDS") != "local" {
+		deps.Convert = &convert.Service{
+			Store: st, Deploy: deps.Deploy, CelldBin: cfg.CelldBin, BucketFor: cfg.AppBucket,
+			CelldR2: rt, PoolR2: pools.Storage(), S3: s3.FromEnv(),
+			Podman: pm, Image: getenv("HOMEFLARE_BUILDER_IMAGE", "localhost/homeflare-builder:latest"),
+			Volume: "homeflare-builds", Dir: getenv("HOMEFLARE_BUILDS_DIR", "/builds"), Network: "homeflare",
+			APIURL: getenv("HOMEFLARE_CONVERT_API_URL", "http://homeflare:8787"), Now: time.Now, Log: log,
+		}
+	}
 
 	// Resource use of containers, user units and the machine, sampled
 	// every 10s; the last hour in memory, minute rollups on disk.

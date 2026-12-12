@@ -395,6 +395,17 @@ export type About = {
 
 export type Var = { name: string; type: "plain_text" | "json"; value: string };
 
+// A celld Worker's conversion into a workerd pool of its own.
+export type ConvertJob = {
+  app: string;
+  state: "running" | "done" | "failed";
+  step: string;
+  log: string[];
+  error?: string;
+  started: string;
+  ended?: string;
+};
+
 export type App = {
   name: string;
   created_on: string;
@@ -1328,6 +1339,10 @@ export const api = {
       `/homeflare/v1/apps/${encodeURIComponent(app)}/runtime`,
       { runtime },
     ).then((r) => r.result),
+  convert: (app: string) =>
+    request<ConvertJob>("POST", `/homeflare/v1/apps/${encodeURIComponent(app)}/convert`).then((r) => r.result),
+  convertJob: (app: string) =>
+    request<ConvertJob>("GET", `/homeflare/v1/apps/${encodeURIComponent(app)}/convert`).then((r) => r.result),
   deleteApp: (app: string, withData: boolean) =>
     request<{ objects: number; warnings: string[] }>(
       "DELETE",

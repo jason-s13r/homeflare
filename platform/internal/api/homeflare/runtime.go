@@ -16,6 +16,7 @@ import (
 
 func registerRuntime(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/runtime", d.Require(auth.WorkersScriptsRead, h.runtimeInfo))
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/convert", d.Require(auth.WorkersScriptsRead, h.convertJob))
 }
 
 type classCount struct {

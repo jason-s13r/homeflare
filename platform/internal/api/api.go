@@ -44,12 +44,20 @@ type Pools interface {
 	Door(ctx context.Context, pool, app, class, op, name, id string, body io.Reader, extra map[string]string) (int, []byte, error)
 }
 
+// Converter turns a celld Worker into a workerd pool of its own, with its
+// data (convert.Service); the job's view is JSON.
+type Converter interface {
+	StartJSON(app string) (any, error)
+	GetJSON(app string) (any, bool)
+}
+
 // Deps are the platform services route handlers use.
 type Deps struct {
 	Config  config.Config
 	Store   *store.Store
 	Runtime runtime.Runtime
 	Deploy  *deploy.Service
+	Convert Converter
 	Edge    *edge.Service
 	Workers *workers.Builder // script uploads (wrangler deploy)
 	Pools   Pools            // workerd pools; nil when they can't run

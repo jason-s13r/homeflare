@@ -6,7 +6,7 @@
 # builds it when it isn't published (deploy/scripts/lib.sh, ensure_celld).
 # install.sh replaces it with HOMEFLARE_CELLD_IMAGE, or with a celld built
 # from HOMEFLARE_CELLD_SOURCE. Upstream's is ghcr.io/denoland/celld:v0.6.3.
-ARG CELLD_IMAGE=ghcr.io/jason-s13r/homeflare-celld:7edf3d00c5e8
+ARG CELLD_IMAGE=ghcr.io/jason-s13r/homeflare-celld:9a710848ac31
 ARG ESBUILD_VERSION=0.28.2
 # workerd, for apps whose runtime setting is workerd (homeflare-workerd@.container):
 # Cloudflare's release build, from its npm platform package.

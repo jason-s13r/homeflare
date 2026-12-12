@@ -38,6 +38,24 @@ func (h *handlers) lifecycle(w http.ResponseWriter, r *http.Request, _ auth.Prin
 			return
 		}
 		err = h.d.Deploy.SetRuntime(r.Context(), app, body.Runtime)
+	case "convert":
+		// Turn a celld Worker into a workerd pool of its own, with its
+		// data: a job, followed with GET /apps/{app}/convert.
+		if h.d.Convert == nil {
+			api.Fail(w, http.StatusNotImplemented, api.CodeInvalidRequest, "Converting needs the celld runtime and git builds (the builder image)")
+			return
+		}
+		job, cerr := h.d.Convert.StartJSON(app)
+		var ue deploy.UserError
+		switch {
+		case errors.As(cerr, &ue):
+			api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, cerr.Error())
+		case cerr != nil:
+			api.Fail(w, http.StatusNotFound, api.CodeNotFound, cerr.Error())
+		default:
+			api.OK(w, http.StatusAccepted, job)
+		}
+		return
 	default:
 		api.Fail(w, http.StatusNotFound, api.CodeNotFound, "No route for that URI")
 		return
@@ -61,6 +79,17 @@ func (h *handlers) lifecycle(w http.ResponseWriter, r *http.Request, _ auth.Prin
 		}
 	})
 	api.OK(w, http.StatusOK, h.appView(r, a))
+}
+
+// convertJob: GET /apps/{app}/convert is the app's latest conversion.
+func (h *handlers) convertJob(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	if h.d.Convert != nil {
+		if job, ok := h.d.Convert.GetJSON(r.PathValue("app")); ok {
+			api.OK(w, http.StatusOK, job)
+			return
+		}
+	}
+	api.Fail(w, http.StatusNotFound, api.CodeNotFound, "No conversion of this Worker")
 }
 
 // deleteApp: DELETE /apps/{app}?data=true also deletes the fleet's data.
