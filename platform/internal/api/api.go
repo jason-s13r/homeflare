@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"github.com/jason-s13r/homeflare/platform/internal/aigw"
 	"github.com/jason-s13r/homeflare/platform/internal/appmetrics"
 	"github.com/jason-s13r/homeflare/platform/internal/builds"
 	"github.com/jason-s13r/homeflare/platform/internal/diskusage"
@@ -78,6 +79,7 @@ type Deps struct {
 	// DiskUsage measures disks, images, volumes and buckets every 10 minutes.
 	DiskUsage *diskusage.Collector
 	LocalDNS  *localdns.Service // Homeflare's resolver (CoreDNS) for the LAN and tailnet; nil when off
+	AI        *aigw.Gateway     // the AI gateway for Workers' ai bindings
 	Log       *slog.Logger
 	Now       func() time.Time
 }

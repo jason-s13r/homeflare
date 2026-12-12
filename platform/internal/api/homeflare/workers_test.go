@@ -255,8 +255,8 @@ func TestWranglerDeployFlow(t *testing.T) {
 		t.Fatalf("other Worker binding the same db: %d %+v", r.Status, r.Errors)
 	}
 	// Unsupported bindings are named.
-	body, ct = scriptUpload(t, map[string]any{"main_module": "index.js", "bindings": []map[string]any{{"name": "AI", "type": "ai"}}}, map[string]string{"index.js": "export default {}"})
-	if r := e.upload("PUT", acct+"/workers/scripts/other", tok, body, ct); r.Status != 400 || !strings.Contains(r.Errors[0].Message, "AI (ai)") {
+	body, ct = scriptUpload(t, map[string]any{"main_module": "index.js", "bindings": []map[string]any{{"name": "VEC", "type": "vectorize"}}}, map[string]string{"index.js": "export default {}"})
+	if r := e.upload("PUT", acct+"/workers/scripts/other", tok, body, ct); r.Status != 400 || !strings.Contains(r.Errors[0].Message, "VEC (vectorize)") {
 		t.Fatalf("unsupported binding: %d %+v", r.Status, r.Errors)
 	}
 	// Cron triggers redeploy with the crons.

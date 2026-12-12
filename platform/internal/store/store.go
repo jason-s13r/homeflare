@@ -50,6 +50,8 @@ type State struct {
 	Webhooks *WebhookEndpoint `json:"webhooks,omitempty"`
 	// DNS is the local resolver's settings and extra records.
 	DNS *DNSSettings `json:"dns,omitempty"`
+	// AI is the AI gateway: the model providers Workers' ai bindings reach.
+	AI *AISettings `json:"ai,omitempty"`
 	// AppMetrics are the Prometheus endpoints scraped for processes, by
 	// process key (container:<name>, unit:<name>).
 	AppMetrics map[string]string `json:"app_metrics,omitempty"`
@@ -120,6 +122,54 @@ type DNSSettings struct {
 	LogQueries bool        `json:"log_queries,omitempty"`
 	Zones      []DNSZone   `json:"zones,omitempty"` // besides Homeflare's own domain
 	Records    []DNSRecord `json:"records,omitempty"`
+}
+
+// AISettings are the AI gateway's providers and model names.
+type AISettings struct {
+	Providers []AIProvider `json:"providers,omitempty"`
+	// Models name models for Workers: env.AI.run(name) runs the provider's
+	// model. Names nothing matches go to Default, as DefaultModel if set.
+	Models       []AIModel `json:"models,omitempty"`
+	Default      string    `json:"default,omitempty"`
+	DefaultModel string    `json:"default_model,omitempty"`
+}
+
+// AIProvider is a model provider the gateway calls. Its ID also prefixes
+// model names: env.AI.run("<id>/<model>").
+type AIProvider struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"` // openai (any compatible API), ollama, anthropic, cloudflare
+	BaseURL   string    `json:"base_url,omitempty"`
+	AccountID string    `json:"account_id,omitempty"` // cloudflare
+	Key       *Secret   `json:"key,omitempty"`        // sealed with AIKeySealApp
+	CreatedOn time.Time `json:"created_on"`
+}
+
+// AIKeySealApp is the name provider keys are sealed under (with the
+// provider's ID).
+const AIKeySealApp = "ai-provider"
+
+// AIModel is a model name Workers use, run as the provider's Model.
+type AIModel struct {
+	Name     string `json:"name"`
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	// Task is text-generation (empty), text-embeddings, text-to-image or
+	// speech-recognition.
+	Task string `json:"task,omitempty"`
+}
+
+// FindAIProvider finds the provider id, or nil.
+func (a *AISettings) FindAIProvider(id string) *AIProvider {
+	if a == nil {
+		return nil
+	}
+	for i := range a.Providers {
+		if a.Providers[i].ID == id {
+			return &a.Providers[i]
+		}
+	}
+	return nil
 }
 
 // DNSZone is a domain the resolver answers for. Names in it without a

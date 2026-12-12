@@ -507,6 +507,9 @@ func convertBindings(app string, prev store.App, st store.State, meta Metadata) 
 			c.config["version_metadata"] = map[string]any{"binding": name}
 		case "assets":
 			c.assetsBinding = name
+		case "ai":
+			// Workers AI: Homeflare's AI gateway (workerd pools).
+			c.config["ai"] = map[string]any{"binding": name}
 		case "media":
 			// Media Transformations: served by homeflare-media when it's on;
 			// the conversion refuses it otherwise.

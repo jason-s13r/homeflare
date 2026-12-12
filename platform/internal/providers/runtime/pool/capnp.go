@@ -315,9 +315,10 @@ func BaseConfig(b Base) string {
 	w("    (name = \"admin\", address = \"*:%d\", http = (), service = \"admin\"),\n", AdminPort)
 	w("  ],\n")
 	w("  cluster = (bucket = %s, address = \"0.0.0.0:%d\"),\n", str(b.Bucket), ClusterPort)
-	// Bindings that wrap these modules: Email Sending and Media.
-	w("  extensions = [(modules = [(name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s)])],\n",
-		str(sendEmailModule), str(sendEmailJS), str(mediaModule), str(mediaJS), str(secretsStoreModule), str(secretsStoreJS))
+	// Bindings that wrap these modules: Email Sending, Media, Secrets Store
+	// and Workers AI.
+	w("  extensions = [(modules = [(name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s)])],\n",
+		str(sendEmailModule), str(sendEmailJS), str(mediaModule), str(mediaJS), str(secretsStoreModule), str(secretsStoreJS), str(aiModule), str(aiJS))
 	s.WriteString(");\n")
 	return s.String()
 }
@@ -383,6 +384,9 @@ type App struct {
 	// at SecretsURL/<store>/<name> with PlatformToken.
 	SecretsStore              []SecretRef
 	SecretsURL, PlatformToken string
+	// AI is the ai binding's name, run by the platform's AI gateway at
+	// AIURL with PlatformToken.
+	AI, AIURL string
 	// Containers are the Durable Object classes with a container, by
 	// class name; Engine is the pool's container engine socket and session
 	// (see the pool engine) when any is set.
@@ -577,6 +581,13 @@ func AppConfig(a App) (string, error) {
 		add(`(name = %s, wrapped = (moduleName = %s, innerBindings = [(name = "binding", text = %s), (name = "platform", service = "platform"), (name = "url", text = %s), (name = "token", text = %s)]))`,
 			str(sr.Binding), str(secretsStoreModule), str(sr.Binding),
 			str(a.SecretsURL+"/"+url.PathEscape(sr.StoreID)+"/"+url.PathEscape(sr.Name)), str(a.PlatformToken))
+	}
+	if a.AI != "" {
+		if a.AIURL == "" {
+			return "", fmt.Errorf("ai needs the platform's address (telemetry on)")
+		}
+		add(`(name = %s, wrapped = (moduleName = %s, innerBindings = [(name = "binding", text = %s), (name = "platform", service = "platform"), (name = "url", text = %s), (name = "token", text = %s)]))`,
+			str(a.AI), str(aiModule), str(a.AI), str(a.AIURL), str(a.PlatformToken))
 	}
 	for _, m := range a.Media {
 		add(`(name = %s, wrapped = (moduleName = %s, innerBindings = [(name = "binding", text = %s), (name = "service", service = "media")]))`,

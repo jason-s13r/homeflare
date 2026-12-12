@@ -15,7 +15,7 @@ journalctl --user -u homeflare-runtime@hello -f
 
 - A D1 database, R2 bucket, KV namespace or queue belongs to the one Worker that binds it, and reaching its data (`d1 execute --remote`, `kv key get`, …) needs that Worker running.
 - A D1 database created before any Worker binds it is held by a holding Worker, `d1-hold-<id>`, until one does.
-- Secrets Store, Worker Loaders and Workflow schedules are workerd only.
+- Secrets Store, Workers AI, Worker Loaders and Workflow schedules are workerd only.
 - WebCrypto can't import raw EC public keys; use JWK or SPKI.
 - Worker containers share the user's Podman with their own containers.
 

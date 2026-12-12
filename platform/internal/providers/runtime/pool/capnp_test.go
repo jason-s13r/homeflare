@@ -371,3 +371,26 @@ func TestWorkflowSchedules(t *testing.T) {
 		t.Error("an app without crons is called on the Workflow's schedule")
 	}
 }
+
+// An ai binding runs on the platform's AI gateway with the app's token.
+func TestAI(t *testing.T) {
+	a, err := appFromConfig("x", map[string]any{"ai": map[string]any{"binding": "AI"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Modules = []Module{{Name: "index.js", File: "index.js"}}
+	if _, err := AppConfig(a); err == nil {
+		t.Error("ai without the platform's address")
+	}
+	a.AIURL, a.PlatformToken = "http://homeflare:8788/runtime/ai/x", "tok"
+	text, err := AppConfig(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, `(name = "AI", wrapped = (moduleName = "homeflare-internal:ai", innerBindings = [(name = "binding", text = "AI"), (name = "platform", service = "platform"), (name = "url", text = "http://homeflare:8788/runtime/ai/x"), (name = "token", text = "tok")]))`) {
+		t.Errorf("binding:\n%s", text)
+	}
+	if !strings.Contains(BaseConfig(Base{}), `"homeflare-internal:ai"`) {
+		t.Error("the base config doesn't carry the ai module")
+	}
+}

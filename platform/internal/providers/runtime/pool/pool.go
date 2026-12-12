@@ -259,7 +259,7 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		Vars: req.Vars, QueueConsumers: req.QueueConsumers, JSONVars: true,
 		// The pool runs workerd's own rate limit Worker, and its own
 		// send_email binding to the relay.
-		Features: map[string]bool{"ratelimits": true, "send-email": true, "media": true, "secrets-store": true}, Email: r.Email != nil, Media: r.Media != "",
+		Features: map[string]bool{"ratelimits": true, "send-email": true, "media": true, "secrets-store": true, "ai": true}, Email: r.Email != nil, Media: r.Media != "",
 		Containers: r.Containers != nil, ContainerApps: req.Containers,
 	})
 	if err != nil {
@@ -347,6 +347,7 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 	if u, err := url.Parse(r.Telemetry); err == nil && r.Telemetry != "" && r.Token != nil {
 		app.SecretsURL = u.Scheme + "://" + u.Host + "/runtime/secrets-store/" + url.PathEscape(req.App)
 		app.PlatformToken = r.Token(req.App)
+		app.AIURL = u.Scheme + "://" + u.Host + "/runtime/ai/" + url.PathEscape(req.App)
 	}
 	if a, ok := conv.Config["assets"].(map[string]any); ok {
 		src, _ := a["directory"].(string)
@@ -594,6 +595,11 @@ func appFromConfig(name string, c map[string]any) (App, error) {
 			if qc.Queue != "" {
 				a.Consumers = append(a.Consumers, qc)
 			}
+		}
+	}
+	if m, ok := c["ai"].(map[string]any); ok {
+		if b := str0(m["binding"]); b != "" {
+			a.AI = b
 		}
 	}
 	if m, ok := c["media"].(map[string]any); ok {

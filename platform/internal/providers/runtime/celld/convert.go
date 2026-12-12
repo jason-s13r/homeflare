@@ -119,6 +119,11 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 		case k == "secrets_store_secrets" && opt.Features["secrets-store"]:
 			// Read at run time from Homeflare's Secrets Store (workerd pools).
 			out.Config[k] = v
+		case k == "ai" && opt.Features["ai"]:
+			// Run by Homeflare's AI gateway (workerd pools).
+			out.Config[k] = v
+		case k == "ai":
+			bad = append(bad, `"ai" (Workers AI runs on Homeflare's AI gateway, in workerd pools: convert the Worker to workerd)`)
 		case k == "media" && opt.Media && opt.Features["media"]:
 			out.Config[k] = v
 		case k == "media" && opt.Media:

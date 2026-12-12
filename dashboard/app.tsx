@@ -33,6 +33,7 @@ import { DurableObjectsPage } from "./pages/durable-objects";
 import { DurableObjectPage } from "./pages/durable-object";
 import { QueueDetailPage, QueuesPage } from "./pages/queues";
 import { MediaPage } from "./pages/media";
+import { AIPage } from "./pages/ai";
 import { ContainersPage } from "./pages/containers";
 import { StoragePage } from "./pages/storage";
 import { PoolsPage } from "./pages/pools";
@@ -133,6 +134,7 @@ export function App() {
             <Route path="/queues" component={QueuesPage} />
             <Route path="/queues/:name">{(p) => <QueueDetailPage name={decodeURIComponent(p.name)} />}</Route>
             <Route path="/media" component={MediaPage} />
+            <Route path="/ai" component={AIPage} />
             <Route path="/containers" component={ContainersPage} />
             <Route path="/storage" component={StoragePage} />
             <Route path="/domains" component={DomainsPage} />

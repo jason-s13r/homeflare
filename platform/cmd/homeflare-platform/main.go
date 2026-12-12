@@ -25,6 +25,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jason-s13r/homeflare/platform/internal/aigw"
 	"github.com/jason-s13r/homeflare/platform/internal/api"
 	"github.com/jason-s13r/homeflare/platform/internal/api/cloudflare"
 	"github.com/jason-s13r/homeflare/platform/internal/api/homeflare"
@@ -206,6 +207,7 @@ func run(log *slog.Logger) error {
 		Now:       time.Now,
 		Runtime:   router,
 		Telemetry: tel,
+		AI:        &aigw.Gateway{Store: st, Cipher: cipher, Log: log, Now: time.Now},
 		Deploy: &deploy.Service{
 			Store: st, Runtime: router, Cipher: cipher, Log: log, Now: time.Now, NewAppRuntime: cfg.NewAppRuntime,
 			BuildDir: filepath.Join(cfg.DataDir, "builds"), Pools: pools,
@@ -411,6 +413,9 @@ func run(log *slog.Logger) error {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte(v))
 	})
+	// Their ai bindings run on the AI gateway (with the app's token, for a
+	// Worker that binds ai).
+	mux.Handle("/runtime/ai/", deps.AI.Runtime(tel.Token))
 	// ... and their pool's meter sink posts usage counts.
 	mux.Handle("POST /otlp/usage/{pool}", usage.Ingest{
 		Store: deps.Usage,

@@ -136,6 +136,51 @@ export type MediaJob = {
   error?: string;
 };
 
+export type AIProvider = {
+  id: string;
+  kind: string;
+  base_url: string;
+  default_base_url: string;
+  account_id?: string;
+  has_key: boolean;
+  created_on: string;
+};
+export type AIModel = { name: string; provider: string; model: string; task?: string };
+export type AICall = {
+  at: string;
+  app: string;
+  model: string;
+  provider?: string;
+  upstream?: string;
+  task?: string;
+  ms: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  error?: string;
+};
+export type AIModelStats = {
+  app: string;
+  model: string;
+  provider?: string;
+  requests: number;
+  errors: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_ms: number;
+};
+export type AIInfo = {
+  providers: AIProvider[];
+  models: AIModel[];
+  default: string;
+  default_model: string;
+  workers: { app: string; binding: string }[];
+  stats: { since: string; models: AIModelStats[]; recent: AICall[] };
+  kinds: string[];
+  tasks: string[];
+};
+export type AIProviderInput = { kind: string; base_url: string; account_id: string; key?: string; clear_key?: boolean };
+export type AITryResult = { content_type: string; result?: unknown; text?: string; bytes?: string };
+
 export type MediaInfo = {
   enabled: boolean;
   url?: string;
@@ -1234,6 +1279,15 @@ export const api = {
   queueAction: (name: string, action: QueueAction) =>
     request<Record<string, unknown>>("POST", `/homeflare/v1/queues/${encodeURIComponent(name)}/${action}`).then((r) => r.result),
   media: () => get<MediaInfo>("/homeflare/v1/media"),
+  ai: () => get<AIInfo>("/homeflare/v1/ai"),
+  putAIProvider: (id: string, body: AIProviderInput) =>
+    request<AIInfo>("PUT", `/homeflare/v1/ai/providers/${enc(id)}`, body).then((r) => r.result),
+  deleteAIProvider: (id: string) => request<AIInfo>("DELETE", `/homeflare/v1/ai/providers/${enc(id)}`).then((r) => r.result),
+  aiProviderModels: (id: string) => get<string[]>(`/homeflare/v1/ai/providers/${enc(id)}/models`),
+  putAIRouting: (models: AIModel[], def: string, defaultModel: string) =>
+    request<AIInfo>("PUT", "/homeflare/v1/ai/routing", { models, default: def, default_model: defaultModel }).then((r) => r.result),
+  tryAI: (model: string, inputs: Record<string, unknown>) =>
+    request<AITryResult>("POST", "/homeflare/v1/ai/try", { model, inputs }).then((r) => r.result),
   storage: () => get<StorageInfo>("/homeflare/v1/storage"),
   fleetList: (app: string, prefix: string, token = "") =>
     get<FleetListing>(
