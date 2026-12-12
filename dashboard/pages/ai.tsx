@@ -5,6 +5,7 @@ import { api, type AIInfo, type AIModel, type AIProvider, type AITryResult } fro
 import { ago, fullDate, notifyError, toasts, useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { WorkerLink } from "./d1";
+import { cfModels, cfTask } from "../components/ai-catalogue";
 import { StatTile } from "./worker-metrics";
 
 function Card(props: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
@@ -61,8 +62,41 @@ export function AIPage() {
   );
 }
 
+type Lists = Record<string, string[] | "loading" | "failed">;
+
+/** Each provider's models, listed once the page opens. */
+function useModelLists(ai: AIInfo) {
+  const [lists, setLists] = useState<Lists>({});
+  const ids = ai.providers.map((p) => p.id + p.base_url).join(",");
+  useEffect(() => {
+    setLists({});
+    for (const p of ai.providers) {
+      setLists((l) => ({ ...l, [p.id]: "loading" }));
+      api
+        .aiProviderModels(p.id)
+        .then((names) => setLists((l) => ({ ...l, [p.id]: names })))
+        .catch(() => setLists((l) => ({ ...l, [p.id]: "failed" })));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ids]);
+  return lists;
+}
+
+function CfNames() {
+  return (
+    <datalist id="ai-cf-names">
+      {cfModels.map((m) => (
+        <option key={m.name} value={m.name}>
+          {taskLabel[m.task]}
+        </option>
+      ))}
+    </datalist>
+  );
+}
+
 function AIBody({ ai, setAI }: { ai: AIInfo; setAI: (a: AIInfo) => void }) {
   const [editing, setEditing] = useState<AIProvider | "new">();
+  const lists = useModelLists(ai);
   const totals = ai.stats.models.reduce(
     (t, m) => ({ requests: t.requests + m.requests, errors: t.errors + m.errors, tokens: t.tokens + m.input_tokens + m.output_tokens }),
     { requests: 0, errors: 0, tokens: 0 },
@@ -139,7 +173,9 @@ function AIBody({ ai, setAI }: { ai: AIInfo; setAI: (a: AIInfo) => void }) {
         )}
       </Card>
 
-      {ai.providers.length > 0 && <Routing ai={ai} setAI={setAI} />}
+      <CfNames />
+      {ai.providers.length > 0 && <Routing ai={ai} setAI={setAI} lists={lists} />}
+      {ai.providers.length > 0 && <Compare ai={ai} setAI={setAI} lists={lists} />}
       {ai.providers.length > 0 && <TryIt ai={ai} />}
 
       <div className="grid gap-4 md:grid-cols-[1fr_2fr]">
@@ -298,11 +334,10 @@ function ProviderDialog({ provider, onClose, onSaved }: { provider?: AIProvider;
 const NONE = "__none__";
 
 /** Model names Workers use, and where names nothing matches go. */
-function Routing({ ai, setAI }: { ai: AIInfo; setAI: (a: AIInfo) => void }) {
+function Routing({ ai, setAI, lists }: { ai: AIInfo; setAI: (a: AIInfo) => void; lists: Lists }) {
   const [rows, setRows] = useState<AIModel[]>(ai.models);
   const [def, setDef] = useState(ai.default || NONE);
   const [defModel, setDefModel] = useState(ai.default_model);
-  const [lists, setLists] = useState<Record<string, string[] | "loading" | "failed">>({});
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     setRows(ai.models);
@@ -311,14 +346,6 @@ function Routing({ ai, setAI }: { ai: AIInfo; setAI: (a: AIInfo) => void }) {
   }, [ai]);
   const dirty =
     JSON.stringify(rows) !== JSON.stringify(ai.models) || (def === NONE ? "" : def) !== ai.default || defModel !== ai.default_model;
-  const load = (provider: string) => {
-    if (!provider || provider === NONE || lists[provider]) return;
-    setLists((l) => ({ ...l, [provider]: "loading" }));
-    api
-      .aiProviderModels(provider)
-      .then((names) => setLists((l) => ({ ...l, [provider]: names })))
-      .catch(() => setLists((l) => ({ ...l, [provider]: "failed" })));
-  };
   const set = (i: number, patch: Partial<AIModel>) => setRows((r) => r.map((m, j) => (i === j ? { ...m, ...patch } : m)));
   const save = async () => {
     setBusy(true);
@@ -374,8 +401,12 @@ function Routing({ ai, setAI }: { ai: AIInfo; setAI: (a: AIInfo) => void }) {
               label={i === 0 ? "Name Workers use" : undefined}
               aria-label="Name Workers use"
               placeholder="@cf/meta/llama-3.1-8b-instruct"
+              list="ai-cf-names"
               value={m.name}
-              onChange={(e) => set(i, { name: e.target.value })}
+              onChange={(e) => {
+                const task = cfTask(e.target.value);
+                set(i, task ? { name: e.target.value, task: task === "text-generation" ? undefined : task } : { name: e.target.value });
+              }}
             />
             <Select
               label={i === 0 ? "Provider" : undefined}
@@ -392,7 +423,6 @@ function Routing({ ai, setAI }: { ai: AIInfo; setAI: (a: AIInfo) => void }) {
                 placeholder={lists[m.provider] === "loading" ? "Loading its models…" : "llama3.1:8b"}
                 list={`ai-models-${m.provider}`}
                 value={m.model}
-                onFocus={() => load(m.provider)}
                 onChange={(e) => set(i, { model: e.target.value })}
               />
               {datalist(m.provider)}
@@ -422,7 +452,6 @@ function Routing({ ai, setAI }: { ai: AIInfo; setAI: (a: AIInfo) => void }) {
                 placeholder="the name the Worker gave"
                 list={`ai-models-${def}`}
                 value={defModel}
-                onFocus={() => load(def)}
                 onChange={(e) => setDefModel(e.target.value)}
               />
               {datalist(def)}
@@ -439,6 +468,123 @@ function Routing({ ai, setAI }: { ai: AIInfo; setAI: (a: AIInfo) => void }) {
         )}
       </div>
     </Card>
+  );
+}
+
+type Run = { target: string; ms?: number; text?: string; tokens?: number; error?: string; busy?: boolean };
+
+/** Side by side: one prompt to several models, then map a name to the best. */
+function Compare({ ai, setAI, lists }: { ai: AIInfo; setAI: (a: AIInfo) => void; lists: Lists }) {
+  const [picked, setPicked] = useState<string[]>([]);
+  const [filter, setFilter] = useState("");
+  const [prompt, setPrompt] = useState("Explain what a Durable Object is in two sentences.");
+  const [runs, setRuns] = useState<Run[]>([]);
+  const targets = ai.providers.flatMap((p) => {
+    const l = lists[p.id];
+    return Array.isArray(l) ? l.map((m) => `${p.id}/${m}`) : [];
+  });
+  const shown = targets.filter((t) => t.toLowerCase().includes(filter.toLowerCase())).slice(0, 60);
+  const toggle = (t: string) => setPicked((p) => (p.includes(t) ? p.filter((x) => x !== t) : p.length < 4 ? [...p, t] : p));
+  const run = (e: FormEvent) => {
+    e.preventDefault();
+    setRuns(picked.map((target) => ({ target, busy: true })));
+    for (const target of picked) {
+      const start = performance.now();
+      api
+        .tryAI(target, { prompt })
+        .then((out) => {
+          const r = out.result as { response?: string; usage?: { completion_tokens?: number } } | undefined;
+          const text = typeof r?.response === "string" ? r.response : JSON.stringify(out.result ?? out.text, null, 2);
+          return { target, ms: performance.now() - start, text, tokens: r?.usage?.completion_tokens };
+        })
+        .catch((x) => ({ target, ms: performance.now() - start, error: x instanceof Error ? x.message : String(x) }))
+        .then((done: Run) => setRuns((rs) => rs.map((x) => (x.target === target ? done : x))));
+    }
+  };
+  const loading = ai.providers.some((p) => lists[p.id] === "loading");
+  return (
+    <Card title="Compare models">
+      <form className="flex flex-col gap-3 p-4" onSubmit={run}>
+        <p className="text-sm text-kumo-subtle">
+          Pick up to four of your providers' models, run one prompt on each, and give the one you like a name Workers use.
+        </p>
+        {targets.length === 0 ? (
+          <p className="text-sm text-kumo-subtle">{loading ? "Listing your providers' models…" : "No provider could list its models."}</p>
+        ) : (
+          <>
+            {targets.length > 12 && <Input className="w-full md:w-72" aria-label="Filter models" placeholder="Filter models" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+            <div className="flex flex-wrap gap-2">
+              {shown.map((t) => (
+                <Button key={t} type="button" size="sm" variant={picked.includes(t) ? "primary" : "secondary"} className="font-mono" onClick={() => toggle(t)}>
+                  {t}
+                </Button>
+              ))}
+            </div>
+          </>
+        )}
+        <Textarea aria-label="Prompt" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} className="w-full resize-y" />
+        <div>
+          <Button type="submit" variant="primary" icon={PlayIcon} disabled={picked.length === 0} loading={runs.some((r) => r.busy)}>
+            Run on {picked.length || "the"} model{picked.length === 1 ? "" : "s"}
+          </Button>
+        </div>
+        {runs.length > 0 && (
+          <div className="grid gap-3 md:grid-cols-2">
+            {runs.map((r) => (
+              <CompareResult key={r.target} run={r} ai={ai} setAI={setAI} />
+            ))}
+          </div>
+        )}
+      </form>
+    </Card>
+  );
+}
+
+function CompareResult({ run, ai, setAI }: { run: Run; ai: AIInfo; setAI: (a: AIInfo) => void }) {
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const slash = run.target.indexOf("/");
+  const provider = run.target.slice(0, slash), model = run.target.slice(slash + 1);
+  const mapped = ai.models.filter((m) => m.provider === provider && m.model === model).map((m) => m.name);
+  const map = async () => {
+    const n = name.trim();
+    if (!n) return;
+    setBusy(true);
+    try {
+      const task = cfTask(n);
+      const rows = [...ai.models.filter((m) => m.name !== n), { name: n, provider, model, task: task && task !== "text-generation" ? task : undefined }];
+      setAI(await api.putAIRouting(rows, ai.default, ai.default_model));
+      toasts.add({ title: `${n} now runs ${run.target}`, variant: "success" });
+      setName("");
+    } catch (x) {
+      notifyError(x, "Couldn't save the model name");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-kumo-line p-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="truncate font-mono text-sm font-medium">{run.target}</span>
+        {run.ms !== undefined && (
+          <span className="shrink-0 text-xs text-kumo-subtle">
+            {(run.ms / 1000).toFixed(1)} s{run.tokens ? ` · ${run.tokens} tokens` : ""}
+          </span>
+        )}
+      </div>
+      {run.busy && <Loader />}
+      {run.error && <Banner variant="error">{run.error}</Banner>}
+      {run.text !== undefined && <div className="max-h-72 overflow-auto whitespace-pre-wrap rounded bg-kumo-recessed p-2 text-sm">{run.text}</div>}
+      {mapped.length > 0 && <div className="text-xs text-kumo-subtle">Answers to {mapped.join(", ")}</div>}
+      {!run.busy && !run.error && (
+        <div className="flex items-end gap-2">
+          <Input className="w-full font-mono" aria-label="Name Workers use" placeholder="@cf/meta/llama-3.1-8b-instruct" list="ai-cf-names" value={name} onChange={(e) => setName(e.target.value)} />
+          <Button type="button" size="sm" loading={busy} disabled={!name.trim()} onClick={map}>
+            Map
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 
