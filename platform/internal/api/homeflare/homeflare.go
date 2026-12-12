@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"time"
 
@@ -256,9 +257,12 @@ type appView struct {
 	Crons []string `json:"crons"`
 	// Consumes are the queues whose messages this Worker consumes.
 	Consumes []string `json:"consumes"`
-	Git      *appGit  `json:"git,omitempty"`
-	Stopped  bool     `json:"stopped"`
-	Archived bool     `json:"archived"`
+	// DeadLetters are the dead-letter queues its consumers send failed
+	// messages to.
+	DeadLetters []string `json:"dead_letters"`
+	Git         *appGit  `json:"git,omitempty"`
+	Stopped     bool     `json:"stopped"`
+	Archived    bool     `json:"archived"`
 	// RuntimeName is what runs it: celld, workerd or pool.
 	RuntimeName string `json:"runtime_name"`
 	// Pool is the workerd pool it runs in (runtime pool).
@@ -363,7 +367,7 @@ func (h *handlers) appView(r *http.Request, a store.App) appView {
 		Deployments: a.Deployments, Secrets: []string{}, Domains: h.domains(a.Name),
 		Vars: deploy.ListVars(a), RuntimeName: a.RuntimeName(), Pool: poolOf(a),
 	}
-	v.Crons, v.Consumes = []string{}, []string{}
+	v.Crons, v.Consumes, v.DeadLetters = []string{}, []string{}, []string{}
 	if a.Crons != nil {
 		v.Crons = append(v.Crons, *a.Crons...)
 	}
@@ -372,6 +376,9 @@ func (h *handlers) appView(r *http.Request, a store.App) appView {
 		for _, q := range st.Queues {
 			if q.Consumer != nil && q.Consumer.Script == a.Name {
 				v.Consumes = append(v.Consumes, q.Name)
+				if d := q.Consumer.DeadLetterQueue; d != "" && !slices.Contains(v.DeadLetters, d) {
+					v.DeadLetters = append(v.DeadLetters, d)
+				}
 			}
 		}
 	})

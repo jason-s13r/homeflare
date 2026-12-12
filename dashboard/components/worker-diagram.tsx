@@ -95,12 +95,16 @@ export function WorkerGraph({ app, focus }: { app: App; focus?: boolean }) {
         </Section>
       </Card>,
     );
+  const deadLetters = (app.dead_letters ?? []).filter((q) => !app.consumes.includes(q));
   if (app.consumes.length)
     left.push(
-      <Card key="queues" title="Queues" count={app.consumes.length}>
+      <Card key="queues" title="Queues" count={app.consumes.length + deadLetters.length}>
         <Section>
           {app.consumes.map((q) => (
             <Item key={q} icon={StackIcon} href={`/queues/${encodeURIComponent(q)}`} label="Consumer">{q}</Item>
+          ))}
+          {deadLetters.map((q) => (
+            <Item key={q} icon={StackIcon} href={`/queues/${encodeURIComponent(q)}`} label="Dead letters">{q}</Item>
           ))}
         </Section>
       </Card>,

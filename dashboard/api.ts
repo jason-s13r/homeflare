@@ -424,6 +424,8 @@ export type App = {
   crons: string[];
   /** Queues whose messages this Worker consumes. */
   consumes: string[];
+  /** Dead-letter queues its consumers send failed messages to. */
+  dead_letters?: string[];
   git?: { repo: string; branch: string };
   stopped: boolean;
   archived: boolean;

@@ -37,7 +37,7 @@ export function QueuesPage() {
     <>
       <PageHeader
         title="Queues"
-        description="Queues your Workers send to and consume, with their backlog from celld. Messages live in the fleet of the Worker that owns the queue."
+        description="Queues your Workers send to and consume. A dead-letter queue's producer is the queue whose failed messages land in it."
       />
       {error && <Banner variant="error">{error.message}</Banner>}
       {loading && !data && <Loader />}
@@ -72,15 +72,23 @@ export function QueuesPage() {
                     {q.dead_letter_queue_for.length > 0 && <span className="ml-2 text-xs text-kumo-subtle">dead letters</span>}
                   </Table.Cell>
                   <Table.Cell className="text-sm">
-                    {q.producers.length === 0 ? (
+                    {q.producers.length === 0 && q.dead_letter_queue_for.length === 0 ? (
                       <span className="text-kumo-subtle">None</span>
                     ) : (
-                      q.producers.map((p, i) => (
-                        <span key={p.app + p.binding}>
-                          {i > 0 && ", "}
-                          <WorkerLink name={p.app} />
-                        </span>
-                      ))
+                      <>
+                        {q.producers.map((p, i) => (
+                          <span key={p.app + p.binding}>
+                            {i > 0 && ", "}
+                            <WorkerLink name={p.app} />
+                          </span>
+                        ))}
+                        {q.dead_letter_queue_for.map((source, i) => (
+                          <span key={source}>
+                            {(i > 0 || q.producers.length > 0) && ", "}
+                            <QueueLink name={source} />
+                          </span>
+                        ))}
+                      </>
                     )}
                   </Table.Cell>
                   <Table.Cell>
