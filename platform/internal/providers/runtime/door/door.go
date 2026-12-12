@@ -247,42 +247,54 @@ const flush = (cfg, ctx) => {
   try { ctx?.waitUntil?.(p); } catch {}
 };
 const pass = (t, k) => { const v = Reflect.get(t, k, t); return typeof v === "function" ? v.bind(t) : v; };
+// meterProxy keeps what the app assigns to a metered object (its own
+// wrappers, as for timing) on the proxy, never on the binding beneath: the
+// meter always calls the binding's own methods, so the app's wrappers and
+// the meter's stack instead of calling each other forever.
+const meterProxy = (target, get) => {
+  const own = new Map();
+  return new Proxy(target, {
+    get(t, k) { return own.has(k) ? own.get(k) : get(t, k); },
+    set(t, k, v) { own.set(k, v); return true; },
+    deleteProperty(t, k) { return own.delete(k) || true; },
+  });
+};
 const d1Result = (r) => { count("d1_queries"); count("d1_rows_read", r?.meta?.rows_read ?? 0); count("d1_rows_written", r?.meta?.rows_written ?? 0); return r; };
 function meterStmt(s, tick) {
-  const p = new Proxy(s, { get(t, k) {
+  const p = meterProxy(s, (t, k) => {
     if (k === "bind") return (...a) => meterStmt(t.bind(...a), tick);
     if (k === "all" || k === "run") return async (...a) => { const r = d1Result(await t[k](...a)); tick(); return r; };
     if (k === "raw") return async (...a) => { const r = await t.raw(...a); count("d1_queries"); count("d1_rows_read", Array.isArray(r) ? r.length : 0); tick(); return r; };
     if (k === "first") return async (...a) => { const r = await t.first(...a); count("d1_queries"); count("d1_rows_read", r == null ? 0 : 1); tick(); return r; };
     return pass(t, k);
-  } });
+  });
   unwrapped.set(p, s);
   return p;
 }
 function meterD1(db, tick) {
-  return new Proxy(db, { get(t, k) {
+  return meterProxy(db, (t, k) => {
     if (k === "prepare") return (sql) => meterStmt(t.prepare(sql), tick);
     if (k === "batch") return async (list, ...a) => { const out = await t.batch(list.map((s) => unwrapped.get(s) ?? s), ...a); for (const r of out ?? []) d1Result(r); tick(); return out; };
     if (k === "exec") return async (...a) => { const out = await t.exec(...a); count("d1_queries", out?.count ?? 1); tick(); return out; };
     if (k === "withSession") return (...a) => meterD1(t.withSession(...a), tick);
     return pass(t, k);
-  } });
+  });
 }
 function meterKV(kv, tick) {
   const ops = { get: "kv_reads", getWithMetadata: "kv_reads", put: "kv_writes", delete: "kv_deletes", list: "kv_lists" };
-  return new Proxy(kv, { get(t, k) {
+  return meterProxy(kv, (t, k) => {
     if (!ops[k]) return pass(t, k);
     return async (...a) => { const r = await t[k](...a); count(ops[k], Array.isArray(a[0]) ? a[0].length : 1); tick(); return r; };
-  } });
+  });
 }
 function meterUpload(u, tick) {
-  return new Proxy(u, { get(t, k) {
+  return meterProxy(u, (t, k) => {
     if (k === "uploadPart" || k === "complete" || k === "abort") return async (...a) => { const r = await t[k](...a); count("r2_class_a"); tick(); return r; };
     return pass(t, k);
-  } });
+  });
 }
 function meterR2(b, tick) {
-  return new Proxy(b, { get(t, k) {
+  return meterProxy(b, (t, k) => {
     if (k === "resumeMultipartUpload") return (...a) => meterUpload(t.resumeMultipartUpload(...a), tick);
     if (!R2_CLASS_A.has(k) && !R2_CLASS_B.has(k)) return pass(t, k);
     return async (...a) => {
@@ -290,7 +302,7 @@ function meterR2(b, tick) {
       count(R2_CLASS_A.has(k) ? "r2_class_a" : "r2_class_b"); tick();
       return k === "createMultipartUpload" ? meterUpload(r, tick) : r;
     };
-  } });
+  });
 }
 const meters = { d1: meterD1, kv: meterKV, r2: meterR2 };
 export function meterEnv(env, ctx) {
