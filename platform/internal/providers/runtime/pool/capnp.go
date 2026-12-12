@@ -93,6 +93,9 @@ type Base struct {
 	// Media is Homeflare's media service (http://host:port), for media
 	// bindings; empty: none.
 	Media string
+	// Browser is Homeflare's browser service (http://host:port), for
+	// browser bindings.
+	Browser string
 	// Consumers are the pool's queues' consumers, by queue.
 	Consumers map[string]PoolConsumer
 	// Crons are each app's cron expressions. workerd arms the cron Workers
@@ -186,6 +189,9 @@ func BaseConfig(b Base) string {
 	}
 	if b.Media != "" {
 		w("    (name = \"media\", external = (address = %s, http = ())),\n", str(hostPort(b.Media)))
+	}
+	if b.Browser != "" {
+		w("    (name = \"browser\", external = (address = %s, http = ())),\n", str(hostPort(b.Browser)))
 	}
 	if b.EmailRelay != "" {
 		w("    (name = \"email-relay\", external = (address = %s, http = ())),\n", str(hostPort(b.EmailRelay)))
@@ -315,10 +321,10 @@ func BaseConfig(b Base) string {
 	w("    (name = \"admin\", address = \"*:%d\", http = (), service = \"admin\"),\n", AdminPort)
 	w("  ],\n")
 	w("  cluster = (bucket = %s, address = \"0.0.0.0:%d\"),\n", str(b.Bucket), ClusterPort)
-	// Bindings that wrap these modules: Email Sending, Media, Secrets Store
-	// and Workers AI.
-	w("  extensions = [(modules = [(name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s)])],\n",
-		str(sendEmailModule), str(sendEmailJS), str(mediaModule), str(mediaJS), str(secretsStoreModule), str(secretsStoreJS), str(aiModule), str(aiJS))
+	// Bindings that wrap these modules: Email Sending, Media, Secrets Store,
+	// Workers AI and Browser Rendering.
+	w("  extensions = [(modules = [(name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s), (name = %s, internal = true, esModule = %s)])],\n",
+		str(sendEmailModule), str(sendEmailJS), str(mediaModule), str(mediaJS), str(secretsStoreModule), str(secretsStoreJS), str(aiModule), str(aiJS), str(browserModule), str(browserJS))
 	s.WriteString(");\n")
 	return s.String()
 }
@@ -387,6 +393,8 @@ type App struct {
 	// AI is the ai binding's name, run by the platform's AI gateway at
 	// AIURL with PlatformToken.
 	AI, AIURL string
+	// Browser is the browser binding's name, run by the browser service.
+	Browser string
 	// Containers are the Durable Object classes with a container, by
 	// class name; Engine is the pool's container engine socket and session
 	// (see the pool engine) when any is set.
@@ -581,6 +589,10 @@ func AppConfig(a App) (string, error) {
 		add(`(name = %s, wrapped = (moduleName = %s, innerBindings = [(name = "binding", text = %s), (name = "platform", service = "platform"), (name = "url", text = %s), (name = "token", text = %s)]))`,
 			str(sr.Binding), str(secretsStoreModule), str(sr.Binding),
 			str(a.SecretsURL+"/"+url.PathEscape(sr.StoreID)+"/"+url.PathEscape(sr.Name)), str(a.PlatformToken))
+	}
+	if a.Browser != "" {
+		add(`(name = %s, wrapped = (moduleName = %s, innerBindings = [(name = "app", text = %s), (name = "service", service = "browser")]))`,
+			str(a.Browser), str(browserModule), str(a.Name))
 	}
 	if a.AI != "" {
 		if a.AIURL == "" {

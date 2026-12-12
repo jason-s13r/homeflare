@@ -181,6 +181,33 @@ export type AIInfo = {
 export type AIProviderInput = { kind: string; base_url: string; account_id: string; key?: string; clear_key?: boolean };
 export type AITryResult = { content_type: string; result?: unknown; text?: string; bytes?: string };
 
+export type BrowserSession = {
+  sessionId: string;
+  app: string;
+  startTime: number;
+  connectionId?: string;
+  connectionStartTime?: number;
+  keepAliveMs: number;
+  lastActive: number;
+};
+export type BrowserRecord = {
+  sessionId: string;
+  app: string;
+  startTime: number;
+  endTime: number;
+  closeReason: number;
+  closeReasonText: string;
+};
+export type BrowserInfo = {
+  enabled: boolean;
+  url?: string;
+  reachable: boolean;
+  error?: string;
+  stats?: { maxConcurrentSessions: number; launched: number; failed: number; active: BrowserSession[]; history: BrowserRecord[] };
+  workers: { app: string; binding: string }[];
+  service_process: string;
+};
+
 export type MediaInfo = {
   enabled: boolean;
   url?: string;
@@ -1280,6 +1307,7 @@ export const api = {
     request<Record<string, unknown>>("POST", `/homeflare/v1/queues/${encodeURIComponent(name)}/${action}`).then((r) => r.result),
   media: () => get<MediaInfo>("/homeflare/v1/media"),
   ai: () => get<AIInfo>("/homeflare/v1/ai"),
+  browser: () => get<BrowserInfo>("/homeflare/v1/browser"),
   putAIProvider: (id: string, body: AIProviderInput) =>
     request<AIInfo>("PUT", `/homeflare/v1/ai/providers/${enc(id)}`, body).then((r) => r.result),
   deleteAIProvider: (id: string) => request<AIInfo>("DELETE", `/homeflare/v1/ai/providers/${enc(id)}`).then((r) => r.result),

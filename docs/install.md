@@ -50,6 +50,7 @@ Optional services, each switched on in `homeflare.env`:
 
 - `HOMEFLARE_DNS=on`: a resolver for your LAN and tailnet that answers for Homeflare's names.
 - `HOMEFLARE_MEDIA=on`: ffmpeg for the `media` binding.
+- `HOMEFLARE_BROWSER=on`: headless Chromium for the `browser` binding (Browser Rendering).
 - `HOMEFLARE_CONTAINERS=on`: Durable Object containers on rootless Podman.
 - `HOMEFLARE_BACKUP_BUCKET`: a daily rclone mirror of every bucket and the platform's state.
 

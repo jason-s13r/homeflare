@@ -394,3 +394,22 @@ func TestAI(t *testing.T) {
 		t.Error("the base config doesn't carry the ai module")
 	}
 }
+
+// A browser binding reaches homeflare-browser, naming the app.
+func TestBrowser(t *testing.T) {
+	a, err := appFromConfig("shop", map[string]any{"browser": map[string]any{"binding": "MYBROWSER"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Modules = []Module{{Name: "index.js", File: "index.js"}}
+	text, err := AppConfig(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, `(name = "MYBROWSER", wrapped = (moduleName = "homeflare-internal:browser", innerBindings = [(name = "app", text = "shop"), (name = "service", service = "browser")]))`) {
+		t.Errorf("binding:\n%s", text)
+	}
+	if base := BaseConfig(Base{Browser: "http://homeflare-browser:8080"}); !strings.Contains(base, `(name = "browser", external = (address = "homeflare-browser:8080", http = ()))`) {
+		t.Errorf("no browser service in\n%s", base)
+	}
+}

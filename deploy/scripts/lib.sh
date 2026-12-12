@@ -12,9 +12,11 @@ CADDY_IMAGE="localhost/homeflare-caddy:latest"
 PLATFORM_IMAGE="localhost/homeflare-platform:latest"
 BUILDER_IMAGE="localhost/homeflare-builder:latest"
 MEDIA_IMAGE="localhost/homeflare-media:latest"
+BROWSER_IMAGE="localhost/homeflare-browser:latest"
 # Where releases publish Homeflare's images (install.sh pulls them from here).
 IMAGE_REGISTRY="ghcr.io/jason-s13r"
 MEDIA_URL="http://homeflare-media:8080"
+BROWSER_URL="http://homeflare-browser:8080"
 
 die() { echo "error: $*" >&2; exit 1; }
 info() { echo "==> $*"; }

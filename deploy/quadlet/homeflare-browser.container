@@ -1,0 +1,24 @@
+# Optional: homeflare-browser, Browser Rendering on headless Chromium for
+# Workers' `browser` bindings (@cloudflare/puppeteer, @cloudflare/playwright)
+# in workerd pools. install.sh adds it when HOMEFLARE_BROWSER=on and points
+# the platform at it with HOMEFLARE_BROWSER_URL=http://homeflare-browser:8080.
+#
+# On the homeflare network only; not published on the host. Each session is
+# a Chromium of its own with a temporary profile.
+[Unit]
+Description=Homeflare browser service (headless Chromium)
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=localhost/homeflare-browser:latest
+ContainerName=homeflare-browser
+Network=homeflare.network
+EnvironmentFile=%h/.config/homeflare/homeflare.env
+ShmSize=1g
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

@@ -67,6 +67,7 @@ saved() {
 publish caddy "$repo/deploy/caddy"
 publish builder "$repo/deploy/builder"
 publish media -f "$repo/deploy/media/Containerfile" "$repo"
+publish browser -f "$repo/deploy/browser/Containerfile" "$repo"
 
 # celld: the image pinned in deploy/runtime/Containerfile. The first release
 # that needs it builds it from jason-s13r/celld at its commit and pushes it

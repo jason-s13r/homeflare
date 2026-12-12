@@ -119,6 +119,13 @@ func Convert(cfg wrangler.Config, opt Options) (Converted, error) {
 		case k == "secrets_store_secrets" && opt.Features["secrets-store"]:
 			// Read at run time from Homeflare's Secrets Store (workerd pools).
 			out.Config[k] = v
+		case k == "browser" && opt.Features["browser"]:
+			// Run by homeflare-browser (workerd pools).
+			out.Config[k] = v
+		case k == "browser" && opt.Features["ai"]: // a workerd pool, without the service
+			bad = append(bad, `"browser" (Browser Rendering needs HOMEFLARE_BROWSER=on in homeflare.env, then install.sh)`)
+		case k == "browser":
+			bad = append(bad, `"browser" (Browser Rendering runs on homeflare-browser, in workerd pools: convert the Worker to workerd)`)
 		case k == "ai" && opt.Features["ai"]:
 			// Run by Homeflare's AI gateway (workerd pools).
 			out.Config[k] = v

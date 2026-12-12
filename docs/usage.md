@@ -15,7 +15,7 @@ npx wrangler deploy
 
 Each pool is an account, and the Pools page lists their IDs. A pool's name also works as its ID: a new name creates a workerd pool (`CLOUDFLARE_ACCOUNT_ID=shop`). New Workers go to the pool `default` unless their account or the Dashboard picks another.
 
-`deploy`, `versions`, `rollback`, `secret`, `secrets-store`, `tail`, `d1`, `kv` and `r2` work. Bindings: Durable Objects, D1, R2, KV, Queues, Workflows, Rate Limiting, Email Sending, Media Transformations, Workers AI, Containers, Secrets Store, Worker Loaders, version metadata, vars, secrets and static assets. Others are refused by name.
+`deploy`, `versions`, `rollback`, `secret`, `secrets-store`, `tail`, `d1`, `kv` and `r2` work. Bindings: Durable Objects, D1, R2, KV, Queues, Workflows, Rate Limiting, Email Sending, Media Transformations, Workers AI, Browser Rendering, Containers, Secrets Store, Worker Loaders, version metadata, vars, secrets and static assets. Others are refused by name.
 
 **From git**: connect a repository in the Dashboard (Create → Import a repository). Pushes build and deploy like Cloudflare's Workers Builds, found by polling or a webhook. A static site needs no Wrangler config.
 
@@ -33,6 +33,7 @@ Every deployment keeps its build, so any can be rolled back to. Variables and se
 - **Services and routes**: Homeflare hostnames for things that aren't Workers (`jellyfin.<domain>` → a port on this machine), and redirects or path routes in front of any hostname.
 - **Processes**: CPU, memory and output of every container and user service on the machine.
 - **Workers AI**: an `ai` binding runs on Homeflare's model gateway. Add providers on the Workers AI page: Ollama (on this machine or your network), any OpenAI-compatible API, Anthropic or Cloudflare Workers AI. Map the names Workers use (`@cf/meta/llama-3.1-8b-instruct`) to a provider's model, or name one directly (`ollama/qwen3:4b`). Text (with streaming and tools), embeddings, images and speech to text; results keep Workers AI's shapes.
+- **Browser Rendering**: a `browser` binding opens headless Chromium in homeflare-browser (`HOMEFLARE_BROWSER=on`), through `@cloudflare/puppeteer` or `@cloudflare/playwright` as on Cloudflare. Each session is a browser of its own; it closes after its `keep_alive` without traffic.
 - **Usage**: each pool's month measured against Cloudflare's Workers plans, as a guide for moving there.
 
 ![A Worker's metrics](dashboard-metrics.png)
@@ -40,11 +41,11 @@ Every deployment keeps its build, so any can be rolled back to. Variables and se
 ## Differences from Cloudflare
 
 - D1, KV and R2 belong to a pool, and only its Workers can bind them. Service bindings, queue consumers and Workflow bindings reach only Workers in the same pool.
-- Vectorize, Hyperdrive, Browser Rendering, Analytics Engine, Images and dispatch namespaces aren't available.
+- Vectorize, Hyperdrive, Analytics Engine, Images and dispatch namespaces aren't available.
 - Path and wildcard routes aren't served; routes map whole hostnames. Routes from a config become custom domains and stay when they leave it.
 - D1 results list columns alphabetically. `vars` are strings (others become JSON text).
 - A queue has one consumer, and no pull consumers. A pool queue's backlog can't be read, paused or purged yet.
-- Workers AI runs the models your providers have, not Cloudflare's catalogue; `env.AI.gateway()` isn't available.
+- Workers AI runs the models your providers have, not Cloudflare's catalogue; `env.AI.gateway()` isn't available. Browser Rendering has no REST API (screenshot, PDF, markdown), only the binding.
 
 celld Workers differ in a few more ways: see [celld.md](celld.md).
 

@@ -1,0 +1,24 @@
+# homeflare-browser: Browser Rendering on headless Chromium, for Workers'
+# `browser` bindings in workerd pools. Pools reach it at
+# http://homeflare-browser:8080 (HOMEFLARE_BROWSER_URL).
+#
+# Build from the repo root (install.sh does, with HOMEFLARE_BROWSER=on):
+#   podman build -f deploy/browser/Containerfile -t localhost/homeflare-browser:latest .
+ARG GO_VERSION=1.27
+
+FROM docker.io/library/golang:${GO_VERSION}-trixie AS build
+WORKDIR /src
+COPY platform/go.mod platform/go.sum ./
+RUN go mod download
+COPY platform/ ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/homeflare-browser ./cmd/homeflare-browser
+
+FROM docker.io/library/debian:trixie-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends chromium fonts-liberation2 fonts-noto-color-emoji fonts-noto-cjk ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=build /out/homeflare-browser /usr/local/bin/homeflare-browser
+ENV HOME=/tmp
+USER nobody
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/homeflare-browser"]

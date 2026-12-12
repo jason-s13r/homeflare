@@ -201,6 +201,11 @@ if [ "$media" = on ]; then
   image "$images_mode" MEDIA_IMAGE media -f "$REPO_DIR/deploy/media/Containerfile" "$REPO_DIR"
   in_use+=("$MEDIA_IMAGE")
 fi
+browser="$(env_get HOMEFLARE_BROWSER)"
+if [ "$browser" = on ]; then
+  image "$images_mode" BROWSER_IMAGE browser -f "$REPO_DIR/deploy/browser/Containerfile" "$REPO_DIR"
+  in_use+=("$BROWSER_IMAGE")
+fi
 # Each build leaves the previous images and build stages untagged, a gigabyte
 # or more each time. Those older than a day go (recent ones are the next
 # build's cache), and so do the Homeflare and celld images this install no
@@ -306,6 +311,15 @@ else
     media_changed=1
   fi
 fi
+# Browser Rendering (HOMEFLARE_BROWSER=on): HOMEFLARE_BROWSER_URL tells the
+# platform to accept `browser` bindings and where pools reach the service.
+if [ "$browser" = on ]; then
+  install -m 644 "$DEPLOY_DIR/quadlet/homeflare-browser.container" "$QUADLET_DIR/"
+  [ "$(env_get HOMEFLARE_BROWSER_URL)" = "$BROWSER_URL" ] || env_set HOMEFLARE_BROWSER_URL "$BROWSER_URL"
+else
+  rm -f "$QUADLET_DIR/homeflare-browser.container"
+  sed -i '/^HOMEFLARE_BROWSER_URL=/d' "$HOMEFLARE_ENV_FILE"
+fi
 # Container registry for Workers' containers (HOMEFLARE_CONTAINERS=on).
 containers="$(env_get HOMEFLARE_CONTAINERS)"
 if [ "$containers" = on ]; then
@@ -399,6 +413,8 @@ sed -i -e "s#^Image=localhost/homeflare-runtime:latest\$#Image=$RUNTIME_IMAGE#" 
   "$QUADLET_DIR/homeflare-platform.container" "$QUADLET_DIR/homeflare-caddy.container"
 [ -f "$QUADLET_DIR/homeflare-media.container" ] &&
   sed -i "s#^Image=localhost/homeflare-media:latest\$#Image=$MEDIA_IMAGE#" "$QUADLET_DIR/homeflare-media.container"
+[ -f "$QUADLET_DIR/homeflare-browser.container" ] &&
+  sed -i "s#^Image=localhost/homeflare-browser:latest\$#Image=$BROWSER_IMAGE#" "$QUADLET_DIR/homeflare-browser.container"
 mkdir -p "$QUADLET_DIR/homeflare-platform.container.d"
 cat > "$QUADLET_DIR/homeflare-platform.container.d/10-images.conf" <<EOF
 # Written by install.sh: the images this install uses.
@@ -458,6 +474,11 @@ if [ "$media" = on ]; then
   systemctl --user restart homeflare-media.service
 else
   systemctl --user stop homeflare-media.service 2>/dev/null || true
+fi
+if [ "$browser" = on ]; then
+  systemctl --user restart homeflare-browser.service
+else
+  systemctl --user stop homeflare-browser.service 2>/dev/null || true
 fi
 if [ "$containers" = on ]; then
   systemctl --user restart homeflare-registry.service

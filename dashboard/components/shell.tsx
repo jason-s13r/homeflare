@@ -11,6 +11,7 @@ import {
   CubeIcon,
   PlugIcon,
   SparkleIcon,
+  BrowserIcon,
   DatabaseIcon,
   FilmStripIcon,
   GitBranchIcon,
@@ -111,6 +112,7 @@ export function Shell(props: {
             <Item icon={CubeIcon} to="/durable-objects">Durable Objects</Item>
             <Item icon={PlugIcon} to="/bindings">Bindings</Item>
             <Item icon={SparkleIcon} to="/ai">Workers AI</Item>
+            <Item icon={BrowserIcon} to="/browser">Browser Rendering</Item>
           </Group>
           <Group label="Worker data">
             <Item icon={DatabaseIcon} to="/d1">D1 databases</Item>

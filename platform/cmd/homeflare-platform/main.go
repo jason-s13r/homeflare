@@ -768,6 +768,7 @@ func newPools(cfg config.Config, st *store.Store, tel *telemetry.Service, pm *po
 		pr.Email = relay.Env
 	}
 	pr.Media = os.Getenv("CELLD_MEDIA_URL")
+	pr.Browser = os.Getenv("HOMEFLARE_BROWSER_URL")
 	pr.Schedules = func(app string) (out map[string][]string) {
 		st.View(func(s store.State) { out = s.WorkflowSchedules(app) })
 		return out
@@ -937,11 +938,15 @@ func pruneExpired(ctx context.Context, st *store.Store, log *slog.Logger) {
 
 // The containers joined to each runtime's own network, by the name the
 // runtime reaches them at: the homeflare pod (platform, Caddy, RustFS) and
-// the media worker.
+// the optional media and browser services.
 const (
 	homeflarePod   = "homeflare"
 	mediaContainer = "homeflare-media"
 )
+
+// optionalServices are services that run only when they're turned on
+// (HOMEFLARE_MEDIA, HOMEFLARE_BROWSER).
+var optionalServices = []string{mediaContainer, "homeflare-browser"}
 
 // joinRuntimeNetwork connects the homeflare pod and the media worker (if
 // it runs) to a runtime's network, and reports whether it connected any.
@@ -956,11 +961,13 @@ func joinRuntimeNetwork(ctx context.Context, pm *podman.Client, network string) 
 	if err != nil {
 		return false, err
 	}
-	// Media is optional (HOMEFLARE_MEDIA); a missing container isn't an error.
-	if ok, err := pm.Join(ctx, network, mediaContainer, mediaContainer); err == nil {
-		joined = joined || ok
-	} else if !strings.Contains(err.Error(), "no such container") && !strings.Contains(err.Error(), "404") {
-		return joined, err
+	// A service that isn't on has no container, which isn't an error.
+	for _, c := range optionalServices {
+		if ok, err := pm.Join(ctx, network, c, c); err == nil {
+			joined = joined || ok
+		} else if !strings.Contains(err.Error(), "no such container") && !strings.Contains(err.Error(), "404") {
+			return joined, err
+		}
 	}
 	return joined, nil
 }
@@ -978,7 +985,9 @@ func leaveRuntimeNetwork(ctx context.Context, pm *podman.Client, network string)
 	if infra, err := pm.PodInfra(ctx, homeflarePod); err == nil {
 		_ = pm.Leave(ctx, network, infra)
 	}
-	_ = pm.Leave(ctx, network, mediaContainer)
+	for _, c := range optionalServices {
+		_ = pm.Leave(ctx, network, c)
+	}
 	if err := pm.RemoveNetwork(ctx, network); err != nil && !strings.Contains(err.Error(), "404") {
 		return err
 	}

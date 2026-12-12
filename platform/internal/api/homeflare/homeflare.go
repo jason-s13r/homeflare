@@ -46,6 +46,7 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	registerQueues(mux, d, h)
 	registerMedia(mux, d, h)
 	registerAI(mux, d, h)
+	registerBrowser(mux, d, h)
 	registerStorage(mux, d, h)
 	registerSource(mux, d, h)
 	registerBuilds(mux, d, h)
@@ -321,6 +322,8 @@ func bindingViews(st store.State, a store.App) []bindingView {
 			v.Target = "homeflare-media"
 		case "ai":
 			v.Target = "AI gateway"
+		case "browser":
+			v.Target = "homeflare-browser"
 		case "secrets_store_secret":
 			v.Target = str("secret_name")
 			v.ID = str("store_id")

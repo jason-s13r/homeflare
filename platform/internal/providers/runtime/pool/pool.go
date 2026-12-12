@@ -81,6 +81,8 @@ type Runtime struct {
 	// (CELLD_EMAIL_URL, CELLD_EMAIL_TOKEN); nil: no relay.
 	Email func(app string) map[string]string
 	// Media is Homeflare's media service (CELLD_MEDIA_URL); empty: none.
+	// Browser is its browser service (HOMEFLARE_BROWSER_URL); empty: none.
+	Browser string
 	Media string
 	Token func(app string) string
 	Hosts func() []string
@@ -259,7 +261,7 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 		Vars: req.Vars, QueueConsumers: req.QueueConsumers, JSONVars: true,
 		// The pool runs workerd's own rate limit Worker, and its own
 		// send_email binding to the relay.
-		Features: map[string]bool{"ratelimits": true, "send-email": true, "media": true, "secrets-store": true, "ai": true}, Email: r.Email != nil, Media: r.Media != "",
+		Features: map[string]bool{"ratelimits": true, "send-email": true, "media": true, "secrets-store": true, "ai": true, "browser": r.Browser != ""}, Email: r.Email != nil, Media: r.Media != "",
 		Containers: r.Containers != nil, ContainerApps: req.Containers,
 	})
 	if err != nil {
@@ -597,6 +599,11 @@ func appFromConfig(name string, c map[string]any) (App, error) {
 			}
 		}
 	}
+	if m, ok := c["browser"].(map[string]any); ok {
+		if b := str0(m["binding"]); b != "" {
+			a.Browser = b
+		}
+	}
 	if m, ok := c["ai"].(map[string]any); ok {
 		if b := str0(m["binding"]); b != "" {
 			a.AI = b
@@ -884,6 +891,7 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 		base.Hosts = r.Hosts()
 	}
 	base.Media = r.Media
+	base.Browser = r.Browser
 	if r.Email != nil {
 		base.EmailRelay = r.Email("")["CELLD_EMAIL_URL"]
 	}
