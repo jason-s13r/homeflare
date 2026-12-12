@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.10.0 (2026-12-12)
+
+### Features
+
+- compare AI models side by side, and suggest Workers AI names to map them to
+
+- add an S3 access dialog to R2 pages, with R2-only credentials and client setups
+
+- serve R2's S3 API at <account or pool>.r2.<domain>, signed with API tokens
+
+- serve an MCP server at mcp.<domain>, with OAuth sign-in and an optional public hostname
+
+- run Images bindings on ffmpeg in homeflare-media
+
+- run Browser Rendering bindings on headless Chromium in homeflare-browser
+
+- run Workers AI bindings on Homeflare's model gateway, with any provider or Ollama
+
+### Fixes
+
+- give internal names under the domain no DNS records, relying on its wildcard
+
+- remove a pool instance's volume with the instance
+
+
 ## v0.9.0 (2026-12-12)
 
 ### Features
