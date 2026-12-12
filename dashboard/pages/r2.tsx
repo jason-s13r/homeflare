@@ -9,8 +9,9 @@ import { PageHeader } from "../components/page-header";
 import { CreateStore } from "../components/create-store";
 import { useAccountId, WorkerLink } from "./d1";
 import { PoolTag } from "../components/pool-tag";
+import { S3Access, s3Endpoint } from "../components/s3-access";
 
-export function R2Page() {
+export function R2Page({ domain }: { domain: string }) {
   const acct = useAccountId();
   const { data, error, loading, reload } = useLoad(async () => (acct ? api.r2Buckets(acct) : undefined), [acct]);
   return (
@@ -20,11 +21,15 @@ export function R2Page() {
         description={
           <>
             Created here, by wrangler r2 bucket create, or on first deploy. In a workerd pool a bucket is shared by the pool's Workers; otherwise its objects
-            live with the celld Worker that binds it. S3 clients reach a pool's buckets at <code>{`https://<pool>.r2.${location.hostname.replace(/^dash\./, "")}`}</code>{" "}
-            with an API token's S3 credentials (shown when you create it).
+            live with the celld Worker that binds it. S3 clients reach a pool's buckets at <code>{s3Endpoint(domain)}</code>.
           </>
         }
-        actions={<CreateStore kind="r2" onDone={reload} />}
+        actions={
+          <>
+            <S3Access domain={domain} />
+            <CreateStore kind="r2" onDone={reload} />
+          </>
+        }
       />
       <div className="mb-6">
         <TierUsage all metrics={["r2_class_a", "r2_class_b"]} title="Workers Free usage, all of Homeflare" />
@@ -84,7 +89,7 @@ export function bytes(n: number) {
   return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
 }
 
-export function R2BucketPage({ bucket }: { bucket: string }) {
+export function R2BucketPage({ bucket, domain }: { bucket: string; domain: string }) {
   const acct = useAccountId();
   const search = useSearch();
   const [, navigate] = useLocation();
@@ -174,6 +179,7 @@ export function R2BucketPage({ bucket }: { bucket: string }) {
         actions={
           (info?.homeflare_worker || info?.homeflare_pool) && (
             <>
+              <S3Access domain={domain} owner={info.homeflare_pool || info.homeflare_worker} bucket={bucket} />
               <input ref={fileInput} type="file" multiple hidden onChange={upload} />
               <Button variant="primary" icon={UploadSimpleIcon} loading={uploading > 0} onClick={() => fileInput.current?.click()}>
                 Upload{prefix && ` to ${parts[parts.length - 1]}/`}

@@ -127,9 +127,11 @@ export function App() {
             <Route path="/workflows" component={WorkflowsPage} />
             <Route path="/d1" component={D1Page} />
             <Route path="/d1/:id">{(p) => <D1DatabasePage id={p.id} />}</Route>
-            <Route path="/r2" component={R2Page} />
+            <Route path="/r2">
+              <R2Page domain={gate.domain} />
+            </Route>
             <Route path="/r2/:bucket">
-              {(p) => <R2BucketPage bucket={p.bucket} />}
+              {(p) => <R2BucketPage bucket={p.bucket} domain={gate.domain} />}
             </Route>
             <Route path="/durable-objects" component={DurableObjectsPage} />
             <Route path="/durable-objects/:id">{(p) => <DurableObjectPage id={p.id} />}</Route>
