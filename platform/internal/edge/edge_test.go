@@ -295,3 +295,36 @@ func TestDefaultDomainRuleSkipsOwnHostname(t *testing.T) {
 		t.Fatalf("rules: %+v", rules)
 	}
 }
+
+// Internal names one level below the domain rely on the *.<domain> record:
+// none of their own, and old ones are deleted (going public adds one).
+func TestWildcardCoveredName(t *testing.T) {
+	s, _, d, _ := newService(t)
+	ctx := context.Background()
+	h, err := s.Put(ctx, "arx.homeflare.example.com", "tessera", "", "manual")
+	if err != nil || h.Status != "active" || h.DNSRecordID != "" || len(d.records) != 0 {
+		t.Fatalf("covered: %+v %v %+v", h, err, d.records)
+	}
+	// Two levels below isn't covered by the wildcard.
+	if _, err := s.Put(ctx, "a.b.homeflare.example.com", "tessera", "", "manual"); err != nil || len(d.records) != 1 {
+		t.Fatalf("deeper: %v %+v", err, d.records)
+	}
+	if h, _ = s.Put(ctx, "arx.homeflare.example.com", "tessera", Public, "manual"); h.DNSRecordID == "" || len(d.records) != 2 {
+		t.Fatalf("public: %+v %+v", h, d.records)
+	}
+	// A record made before: Apply deletes it.
+	d.records["old"] = dns.Record{Name: "old.homeflare.example.com"}
+	_ = s.Store.Update(func(st *store.State) error {
+		st.Hostnames = append(st.Hostnames, store.Hostname{Name: "old.homeflare.example.com", App: "tessera", Exposure: Internal, DNSRecordID: "old", ZoneID: "z"})
+		return nil
+	})
+	s.Apply(ctx)
+	if _, ok := d.records["old"]; ok {
+		t.Fatal("old record kept")
+	}
+	s.Store.View(func(st store.State) {
+		if x := st.FindHostname("old.homeflare.example.com"); x.DNSRecordID != "" {
+			t.Fatalf("old hostname: %+v", x)
+		}
+	})
+}

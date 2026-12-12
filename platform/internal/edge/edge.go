@@ -197,7 +197,28 @@ func (s *Service) Delete(ctx context.Context, name string) error {
 func (s *Service) Apply(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.dropCoveredRecords(ctx)
 	s.applyRoutes(ctx)
+}
+
+// dropCoveredRecords deletes the DNS records of internal names that the
+// *.<domain> wildcard covers (made before they relied on it).
+func (s *Service) dropCoveredRecords(ctx context.Context) {
+	var covered []store.Hostname
+	s.Store.View(func(st store.State) {
+		for _, h := range st.Hostnames {
+			if h.Exposure != Public && h.DNSRecordID != "" && s.Domain != "" && levelsBelow(h.Name, s.Domain) == 1 {
+				covered = append(covered, h)
+			}
+		}
+	})
+	for _, h := range covered {
+		h = s.syncDNS(ctx, h)
+		s.saveStatus(h)
+		if s.Log != nil {
+			s.Log.Info("dropped a DNS record the wildcard covers", "host", h.Name, "status", h.Status, "err", h.Error)
+		}
+	}
 }
 
 // FromRoutes adds hostnames from a deployed Wrangler config's routes and
@@ -236,6 +257,20 @@ func splitPattern(p string) (host, path string) {
 // syncDNS creates/updates the hostname's record and returns it with status set.
 func (s *Service) syncDNS(ctx context.Context, h store.Hostname) store.Hostname {
 	h.Status, h.Error, h.Note, h.Warning = "active", "", "", ""
+	// An internal name one level below the domain resolves through the
+	// *.<domain> record install needs, so it gets no record of its own:
+	// records name hosts for anyone who lists or guesses them. A record
+	// left from before goes.
+	if h.Exposure != Public && s.Domain != "" && levelsBelow(h.Name, s.Domain) == 1 {
+		if h.DNSRecordID != "" && s.DNS != nil {
+			if err := s.DNS.Delete(ctx, dns.Ref{ZoneID: h.ZoneID, ZoneName: h.ZoneName, ID: h.DNSRecordID}); err != nil {
+				h.Status, h.Error = "error", "delete the old DNS record: "+err.Error()
+				return h
+			}
+			h.ZoneID, h.ZoneName, h.DNSRecordID = "", "", ""
+		}
+		return h
+	}
 	if s.DNS == nil {
 		h.Note = "DNS isn't managed (no CF_API_TOKEN): point " + h.Name + " at Homeflare yourself."
 		return h
