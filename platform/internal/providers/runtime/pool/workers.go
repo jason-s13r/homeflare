@@ -119,7 +119,9 @@ export default {
         const r2 = binding(env, "r2", id);
         if (op === "list") {
           const r = await r2.list({ prefix: q("prefix"), cursor: q("cursor"), startAfter: q("after"), limit: Number(q("limit") ?? 1000), include: ["httpMetadata", "customMetadata"] });
-          return Response.json({ objects: r.objects.map(r2Object), cursor: r.truncated ? r.cursor : "" });
+          // The cursor is the page's last key: Homeflare passes it back as
+          // startAfter (R2's own cursor isn't a key).
+          return Response.json({ objects: r.objects.map(r2Object), cursor: r.truncated && r.objects.length ? r.objects[r.objects.length - 1].key : "" });
         }
         if (op === "head") {
           const o = await r2.head(key);
