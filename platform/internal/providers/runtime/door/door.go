@@ -256,6 +256,7 @@ const meterProxy = (target, get) => {
   return new Proxy(target, {
     get(t, k) { return own.has(k) ? own.get(k) : get(t, k); },
     set(t, k, v) { own.set(k, v); return true; },
+    defineProperty(t, k, d) { own.set(k, "value" in d ? d.value : d.get?.call(target)); return true; },
     deleteProperty(t, k) { return own.delete(k) || true; },
   });
 };

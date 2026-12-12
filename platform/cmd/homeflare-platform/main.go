@@ -148,7 +148,7 @@ func run(log *slog.Logger) error {
 			return hex.EncodeToString(m.Sum(nil))
 		},
 	}
-	if os.Getenv("HOMEFLARE_CELLD_METER") == "on" && cfg.TelemetryURL != "" && cfg.TelemetryURL != "off" { // off by default until tried on a copy of diffinery
+	if os.Getenv("HOMEFLARE_CELLD_METER") != "off" && cfg.TelemetryURL != "" && cfg.TelemetryURL != "off" { // HOMEFLARE_CELLD_METER=off turns it off
 		// celld doesn't meter D1, KV and R2: each app's wrapper counts them
 		// and posts here (see usageApp below).
 		rt.Meter = func(app string) (string, string) {
