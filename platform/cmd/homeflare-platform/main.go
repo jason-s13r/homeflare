@@ -269,13 +269,16 @@ func run(log *slog.Logger) error {
 	// Converting a celld Worker into a workerd pool: exports with celld's
 	// CLI here, imports in a builder container on the builds volume.
 	if pm != nil && units != nil && os.Getenv("HOMEFLARE_BUILDS") != "off" && os.Getenv("HOMEFLARE_BUILDS") != "local" {
-		deps.Convert = &convert.Service{
+		conv := &convert.Service{
 			Store: st, Deploy: deps.Deploy, CelldBin: cfg.CelldBin, BucketFor: cfg.AppBucket,
 			CelldR2: rt, PoolR2: pools.Storage(), S3: s3.FromEnv(),
 			Podman: pm, Image: getenv("HOMEFLARE_BUILDER_IMAGE", "localhost/homeflare-builder:latest"),
 			Volume: "homeflare-builds", Dir: getenv("HOMEFLARE_BUILDS_DIR", "/builds"), Network: "homeflare",
 			APIURL: getenv("HOMEFLARE_CONVERT_API_URL", "http://homeflare:8787"), Now: time.Now, Log: log,
 		}
+		deps.Convert = conv
+		// Undo a conversion a restart cut off.
+		go conv.Recover(ctx)
 	}
 
 	// Resource use of containers, user units and the machine, sampled

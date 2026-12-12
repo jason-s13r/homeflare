@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -48,6 +49,13 @@ type Job struct {
 	Error   string    `json:"error,omitempty"`
 	Started time.Time `json:"started"`
 	Ended   time.Time `json:"ended,omitzero"`
+
+	// What a restart needs to undo a conversion it interrupted, saved with
+	// the job: whether the Worker was moved into its pool, whether it was
+	// stopped before, and its export folder.
+	Moved      bool   `json:"moved,omitempty"`
+	WasStopped bool   `json:"was_stopped,omitempty"`
+	Export     string `json:"export,omitempty"`
 }
 
 // Runner runs a one-off container to its end (podman.Client).
@@ -125,10 +133,11 @@ func (s *Service) Start(app string) (Job, error) {
 		s.mu.Unlock()
 		return Job{}, deploy.UserError{Err: fmt.Errorf("%s is being converted already", app)}
 	}
-	j := &Job{App: app, State: "running", Started: s.now()}
+	j := &Job{App: app, State: "running", Started: s.now(), WasStopped: a.Stopped}
 	s.jobs[app] = j
+	s.saveLocked(j)
 	s.mu.Unlock()
-	go s.run(j, a.Stopped)
+	go s.run(j)
 	c, _ := s.Get(app)
 	return c, nil
 }
@@ -144,6 +153,7 @@ func (s *Service) step(j *Job, text string) {
 	s.mu.Lock()
 	j.Step = text
 	j.Log = append(j.Log, text)
+	s.saveLocked(j)
 	s.mu.Unlock()
 	if s.Log != nil {
 		s.Log.Info("convert", "app", j.App, "step", text)
@@ -161,12 +171,71 @@ func (s *Service) progress(j *Job, text string) {
 func (s *Service) note(j *Job, text string) {
 	s.mu.Lock()
 	j.Log = append(j.Log, "  "+text)
+	s.saveLocked(j)
 	s.mu.Unlock()
+}
+
+// set changes the job's saved fields.
+func (s *Service) set(j *Job, f func(*Job)) {
+	s.mu.Lock()
+	f(j)
+	s.saveLocked(j)
+	s.mu.Unlock()
+}
+
+// jobFile is where a Worker's latest conversion is saved, so a platform
+// restart can finish (undo) one it interrupted.
+func (s *Service) jobFile(app string) string {
+	return filepath.Join(s.Dir, "convert", app+".job.json")
+}
+
+func (s *Service) saveLocked(j *Job) {
+	b, err := json.Marshal(j)
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(s.jobFile(j.App)), 0o755)
+	}
+	if err == nil {
+		tmp := s.jobFile(j.App) + ".tmp"
+		if err = os.WriteFile(tmp, b, 0o644); err == nil {
+			err = os.Rename(tmp, s.jobFile(j.App))
+		}
+	}
+	if err != nil && s.Log != nil {
+		s.Log.Warn("save a conversion", "app", j.App, "err", err)
+	}
+}
+
+// Recover loads the saved conversions at startup. One still running was
+// cut off by a restart: it's undone as a failed conversion would be (back
+// to celld, started again unless it was stopped).
+func (s *Service) Recover(ctx context.Context) {
+	files, _ := filepath.Glob(filepath.Join(s.Dir, "convert", "*.job.json"))
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		var j Job
+		if err == nil {
+			err = json.Unmarshal(b, &j)
+		}
+		if err != nil || j.App == "" {
+			continue
+		}
+		s.mu.Lock()
+		if s.jobs == nil {
+			s.jobs = map[string]*Job{}
+		}
+		s.jobs[j.App] = &j
+		s.mu.Unlock()
+		if j.State == "running" {
+			s.step(&j, "Homeflare restarted during the conversion")
+			s.finish(&j, s.undo(ctx, &j, errors.New("interrupted by a platform restart")))
+		}
+	}
 }
 
 func (s *Service) finish(j *Job, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.saveLocked(j)
 	j.Ended = s.now()
 	if err != nil {
 		j.State, j.Error = "failed", err.Error()
@@ -177,26 +246,49 @@ func (s *Service) finish(j *Job, err error) {
 	j.Log = append(j.Log, "Done")
 }
 
-func (s *Service) run(j *Job, wasStopped bool) {
+func (s *Service) run(j *Job) {
 	ctx := context.Background()
-	app := j.App
-	moved := false
-	err := s.convert(ctx, j, &moved)
-	if err != nil && moved {
-		s.step(j, "Moving "+app+" back to celld (its fleet bucket is unchanged)")
-		if rerr := s.Deploy.UndoConvert(ctx, app); rerr != nil {
-			err = errors.Join(err, fmt.Errorf("move back to celld: %w", rerr))
-		}
-	}
-	if err != nil && !wasStopped {
-		if serr := s.Deploy.Start(ctx, app); serr != nil {
-			err = errors.Join(err, fmt.Errorf("start it again: %w", serr))
-		}
+	err := s.convert(ctx, j)
+	if err != nil {
+		err = s.undo(ctx, j, err)
+	} else {
+		s.removeExports(j.App)
 	}
 	s.finish(j, err)
 }
 
-func (s *Service) convert(ctx context.Context, j *Job, moved *bool) error {
+// undo puts a Worker whose conversion failed back on celld, its fleet
+// bucket unchanged, and starts it unless it was stopped. The export stays
+// for a look at what failed; the next successful conversion removes it.
+func (s *Service) undo(ctx context.Context, j *Job, err error) error {
+	if j.Moved {
+		s.step(j, "Moving "+j.App+" back to celld (its fleet bucket is unchanged)")
+		if rerr := s.Deploy.UndoConvert(ctx, j.App); rerr != nil {
+			err = errors.Join(err, fmt.Errorf("move back to celld: %w", rerr))
+		} else {
+			s.set(j, func(j *Job) { j.Moved = false })
+		}
+	}
+	if !j.WasStopped {
+		if serr := s.Deploy.Start(ctx, j.App); serr != nil {
+			err = errors.Join(err, fmt.Errorf("start it again: %w", serr))
+		}
+	}
+	return err
+}
+
+// removeExports deletes the app's export folders, this conversion's and
+// any a failed one left: once in the pool, its data lives there.
+func (s *Service) removeExports(app string) {
+	dirs, _ := filepath.Glob(filepath.Join(s.Dir, "convert", app+"-"+strings.Repeat("[0-9]", 14)))
+	for _, d := range dirs {
+		if err := os.RemoveAll(d); err != nil && s.Log != nil {
+			s.Log.Warn("remove a conversion's export", "dir", d, "err", err)
+		}
+	}
+}
+
+func (s *Service) convert(ctx context.Context, j *Job) error {
 	app := j.App
 	bucket := s.BucketFor(app)
 	var r2s []string
@@ -218,6 +310,7 @@ func (s *Service) convert(ctx context.Context, j *Job, moved *bool) error {
 	if err := os.MkdirAll(cells, 0o755); err != nil {
 		return err
 	}
+	s.set(j, func(j *Job) { j.Export = dir })
 	s.step(j, "Exporting its objects from "+bucket)
 	out, err := s.celld(ctx, "cell", "list", "--all", "--bucket", bucket)
 	if err != nil {
@@ -245,7 +338,7 @@ func (s *Service) convert(ctx context.Context, j *Job, moved *bool) error {
 	if err := s.Deploy.ConvertPoolRecord(app); err != nil {
 		return err
 	}
-	*moved = true
+	s.set(j, func(j *Job) { j.Moved = true })
 	if err := s.Deploy.SetRuntime(ctx, app, "pool:"+app); err != nil {
 		return fmt.Errorf("deploy into the pool: %w", err)
 	}

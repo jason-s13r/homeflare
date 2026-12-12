@@ -503,6 +503,16 @@ func (s *Service) ConvertPoolRecord(app string) error {
 		if a := st.FindApp(app); a != nil {
 			a.CelldIDs = true
 		}
+		// Its queues go with it by owner. A dead-letter queue nobody owns
+		// that its consumers send to goes too, or the pool wouldn't list it.
+		for _, q := range st.Queues {
+			if q.Consumer == nil || q.Consumer.Script != app || q.Consumer.DeadLetterQueue == "" {
+				continue
+			}
+			if d := st.FindQueue(q.Consumer.DeadLetterQueue); d != nil && d.App == "" && d.Pool == "" {
+				d.App = app
+			}
+		}
 		if p := st.FindPool(app); p != nil {
 			if p.ID != store.FleetAccountID(app) {
 				return UserError{fmt.Errorf("a workerd pool %s exists already: move %s into it instead", app, app)}
