@@ -1,5 +1,108 @@
 # Changelog
 
+## v0.9.0 (2026-12-12)
+
+### Features
+
+- convert a celld Worker into its own workerd pool, with its data, from the Dashboard
+
+- container changes redeploy a Worker once, and later versions open under their deployment
+
+- celld Workers' D1, KV and R2 operations count toward Workers Free usage
+
+- diagram links to bound D1 databases, Durable Object classes and KV namespaces
+
+- browse Durable Object storage on celld Workers too
+
+- nested diagrams in Cloudflare's Worker layout, each box opening in place
+
+- Workers Free meters per pool and Homeflare-wide; Usage drops costs
+
+- p90 and p95 durations, and Workers Free usage on resource pages
+
+- Durable Object class pages with per-object invocations and a storage browser
+
+- wrangler delete removes a Worker, keeping its data
+
+- CLOUDFLARE_ACCOUNT_ID=celld_<worker> deploys a Worker into a celld pool of its own
+
+- create D1, KV and R2 from their own pages, choosing the pool
+
+- every account is a pool: workerd, or celld with one Worker named after it
+
+- delete an empty pool and everything it holds
+
+- create a pool from a new Worker, a move, or a Wrangler deploy to a new pool name
+
+- copyable account IDs, and Wrangler setup with an account picker
+
+- Secrets Store, read by pool Workers at run time
+
+- pool Workers get Containers, with no workerd patch
+
+- pool Workers get Media Transformations through homeflare-media
+
+- pool Workers get Email Sending through the email relay
+
+- pool Workers get Worker Loaders
+
+- pool builds take Wrangler's define and module rules
+
+- pool Workers get Workflows
+
+- pool Workers get Queues
+
+- pool Workers get cron triggers, rate limits and service bindings
+
+- pool Workers get the Cache API, shared by the pool's instances
+
+- migrate-celld.sh copies a Worker's celld data into its workerd pool
+
+- R2 uploads keep x-amz-meta-* custom metadata
+
+- import and export pool Workers' Durable Objects
+
+- Pools and Usage pages, and moving Workers into pools from the Dashboard
+
+- meter pool storage and report usage against Cloudflare's tiers
+
+- cap each runtime's memory and tasks, relative to the machine
+
+- KV editor, R2 browser and D1 console for pool storage
+
+- run Workers in workerd pools that share D1, KV and R2
+
+- sort logs by oldest or slowest, and filter by status, type, duration or any field
+
+### Fixes
+
+- a dead-letter queue lists its source queue as producer, and its Worker's diagram shows it
+
+- don't rejoin a runtime network while it's being removed
+
+- an account lists and deletes only its own queues
+
+- a celld Worker made again under a deleted one's name gets its network
+
+- install.sh restarts only the services it changed, so Workers keep serving
+
+- deleting a celld Worker with its data also removes its local volume
+
+- the api host serves only the API and redirects anything else to dash
+
+- own hostnames beat the default domain's off rule; env file accounts win in homeflare-wrangler
+
+- read D1 bindings' database_id as newer Wrangler writes it
+
+- draw idle cells in the fleet grid with a visible fill and border
+
+- count every stored cell in the fleet grid, green only for those in memory
+
+- stop stacking the deployment stats and Process buttons on narrow screens
+
+- drop the hints beside the sidebar's group labels
+
+
 ## v0.8.0 (2026-12-10)
 
 ### Features
