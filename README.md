@@ -23,7 +23,7 @@ Everything runs as rootless Podman Quadlets in `~/.config/containers/systemd/hom
 - **workerd pool** (the default, `default`): stock [workerd](https://github.com/cloudflare/workerd) in cluster mode, running many Workers that share its D1, KV and R2.
 - **celld pool**: one Worker in a [celld](https://celld.dev) fleet of its own, named after it.
 
-Storage is S3: RustFS in the pod, or a bucket. A Worker moves between pools in Settings → Runtime; its data doesn't move with it. [SPEC.md](SPEC.md) has the design.
+Storage is S3: RustFS in the pod, or a bucket. A Worker moves between pools in Settings → Runtime; its data doesn't move with it. Converting does (below).
 
 ## Requirements
 
@@ -78,6 +78,15 @@ Each pool is an account, and the Pools page lists their IDs. A pool's name also 
 
 Every deployment keeps its build, so any can be rolled back to. Variables and secrets are set in the Dashboard or with Wrangler; secrets are encrypted with `HOMEFLARE_SECRET_KEY` (back it up).
 
+## Convert a celld Worker to workerd
+
+Settings → Convert to workerd moves a celld Worker, with its data, into a workerd pool of its own, named after it (same account ID). It stops the Worker, exports its fleet, deploys it into the pool, copies its R2 buckets and imports its D1 databases, KV namespaces and Durable Objects, showing each step as it goes. The Worker is offline until the pool serves.
+
+- Durable Objects keep their IDs, including `newUniqueId()` ones an app has stored: the converted Worker's classes keep celld's namespace keys in workerd.
+- Its queues go with it, dead-letter queues included, but pending messages and Workflow instances still running don't.
+- If a step fails, or Homeflare restarts mid-way, the Worker goes back to celld with its fleet bucket unchanged. A failed run's export stays under `/builds/convert` for a look; the next successful one removes it.
+- The celld fleet bucket is left as it was: delete it once you're happy with the pool.
+
 ## What else it does
 
 - **Dashboard**: pools and their accounts; Workers with their metrics, logs, deployments, builds, domains, settings and an editor; D1, R2, Durable Objects, Queues and S3 browsers; account-wide logs and analytics; API tokens.
@@ -100,9 +109,20 @@ Every deployment keeps its build, so any can be rolled back to. Variables and se
 - Workers AI, Vectorize, Hyperdrive, Browser Rendering, Analytics Engine, Images and dispatch namespaces aren't available.
 - Path and wildcard routes aren't served; routes map whole hostnames. Routes from a config become custom domains and stay when they leave it.
 - D1 results list columns alphabetically. `vars` are strings (others become JSON text).
-- A queue has one consumer, and no pull consumers.
+- A queue has one consumer, and no pull consumers. In a workerd pool, a queue's backlog can't be read, paused or purged yet.
 - WebCrypto can't import raw EC public keys; use JWK or SPKI.
 - celld is [jason-s13r/celld](https://github.com/jason-s13r/celld), upstream's v0.6.3 plus the patches Homeflare needs (its `HOMEFLARE.md` lists them). `HOMEFLARE_CELLD_IMAGE` or `HOMEFLARE_CELLD_SOURCE` picks another.
+
+## Not done yet
+
+- **One machine**: no multi-node fleets or pools.
+- **Sign-in**: no OIDC, and no `wrangler login` (use an API token).
+- **Git**: no GitHub or Forgejo integration (PR comments, checks, a repo picker), preview builds for branches and pull requests, or commit statuses.
+- **Routes**: path and wildcard routes aren't served; they could become rules.
+- **Queues and Workflows**: no message history or Workflow run views; no backlog, pause or purge in workerd pools.
+- **Containers**: each Worker container has a size cap, but nothing caps them all together. On celld, Worker containers share the user's Podman with their own containers.
+- **Converting**: pending queue messages and running Workflow instances aren't carried over, and the Worker is offline while it runs.
+- **Dashboard**: no light theme yet.
 
 ## Day-to-day
 
