@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -937,6 +938,8 @@ const (
 // joinRuntimeNetwork connects the homeflare pod and the media worker (if
 // it runs) to a runtime's network, and reports whether it connected any.
 func joinRuntimeNetwork(ctx context.Context, pm *podman.Client, network string) (bool, error) {
+	runtimeNetworks.Lock()
+	defer runtimeNetworks.Unlock()
 	infra, err := pm.PodInfra(ctx, homeflarePod)
 	if err != nil {
 		return false, err
@@ -954,9 +957,16 @@ func joinRuntimeNetwork(ctx context.Context, pm *podman.Client, network string) 
 	return joined, nil
 }
 
+// runtimeNetworks serializes joining and leaving runtime networks: the
+// rejoin loop joining between a leave and the network's removal makes
+// Podman refuse the removal ("network is being used").
+var runtimeNetworks sync.Mutex
+
 // leaveRuntimeNetwork disconnects them from a removed runtime's network and
 // removes it.
 func leaveRuntimeNetwork(ctx context.Context, pm *podman.Client, network string) error {
+	runtimeNetworks.Lock()
+	defer runtimeNetworks.Unlock()
 	if infra, err := pm.PodInfra(ctx, homeflarePod); err == nil {
 		_ = pm.Leave(ctx, network, infra)
 	}
