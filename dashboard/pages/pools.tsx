@@ -1,8 +1,8 @@
 import { TierUsage } from "../components/tier-usage";
 import type { UsageReport } from "../api";
 import { useState, type FormEvent } from "react";
-import { Link } from "wouter";
-import { Badge, Banner, Button, ClipboardText, Dialog, Input, LayerCard, Loader, Table } from "@cloudflare/kumo";
+import { Link, Redirect } from "wouter";
+import { Badge, Banner, Breadcrumbs, Button, ClipboardText, Dialog, Input, LayerCard, Loader, Table } from "@cloudflare/kumo";
 import { PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { api, type Pool } from "../api";
 import { ago, fullDate, notifyError, toasts, useLoad } from "../lib";
@@ -46,13 +46,9 @@ export function PoolsPage({ domain }: { domain: string }) {
               {list.map((p) => (
                 <Table.Row key={p.id}>
                   <Table.Cell className="whitespace-nowrap font-medium">
-                    {p.worker ? (
-                      <Link href={`/workers/${encodeURIComponent(p.worker)}`} className="text-kumo-link hover:underline">
-                        {p.name}
-                      </Link>
-                    ) : (
-                      p.name
-                    )}
+                    <Link href={p.worker ? `/workers/${encodeURIComponent(p.worker)}` : `/pools/${encodeURIComponent(p.name)}`} className="text-kumo-link hover:underline">
+                      {p.name}
+                    </Link>
                   </Table.Cell>
                   <Table.Cell>
                     <Badge variant="secondary">{p.runtime}</Badge>
@@ -214,5 +210,83 @@ function TodayRequests({ report, pool }: { report?: UsageReport; pool: string })
         <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.min(100, Math.max(n > 0 ? 3 : 0, pct))}%` }} />
       </div>
     </div>
+  );
+}
+
+/** One workerd pool: its account, Workers, storage and instances. */
+export function PoolPage({ name }: { name: string }) {
+  const pools = useLoad(api.pools);
+  const usage = useLoad(() => api.usage());
+  const p = pools.data?.find((x) => x.name === name || x.id === name);
+  if (p?.worker) return <Redirect replace to={`/workers/${encodeURIComponent(p.worker)}`} />;
+  const list = (items: string[], href?: (s: string) => string) =>
+    items.length === 0 ? (
+      <span className="text-kumo-subtle">None</span>
+    ) : (
+      items.map((s, i) => (
+        <span key={s}>
+          {i > 0 && ", "}
+          {href ? (
+            <Link href={href(s)} className="text-kumo-link hover:underline">
+              {s}
+            </Link>
+          ) : (
+            <span className="font-mono">{s}</span>
+          )}
+        </span>
+      ))
+    );
+  return (
+    <>
+      <PageHeader
+        above={
+          <Breadcrumbs>
+            <Breadcrumbs.Link href="/pools">Pools</Breadcrumbs.Link>
+            <Breadcrumbs.Separator />
+            <Breadcrumbs.Current>{name}</Breadcrumbs.Current>
+          </Breadcrumbs>
+        }
+        title={
+          <span className="flex items-center gap-3">
+            {name}
+            {p && <Status pool={p} />}
+          </span>
+        }
+        description={p && `A ${p.runtime} pool: its Workers run together and share its D1, KV and R2. Restarting one of its Workers (its Settings) restarts the whole pool, one instance at a time.`}
+      />
+      {pools.error && <Banner variant="error">{pools.error.message}</Banner>}
+      {pools.loading && !pools.data && <Loader />}
+      {pools.data && !p && <Banner variant="error">There's no pool called {name}.</Banner>}
+      {p && (
+        <LayerCard className="mb-6">
+          <LayerCard.Primary>
+            <dl className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-x-3 gap-y-3 text-sm md:grid-cols-[10rem_1fr]">
+              <dt className="text-kumo-subtle">Account ID</dt>
+              <dd className="min-w-0">
+                <ClipboardText text={p.id} size="sm" className="max-w-full font-mono" />
+              </dd>
+              <dt className="text-kumo-subtle">Workers</dt>
+              <dd>{list(p.apps, (a) => `/workers/${encodeURIComponent(a)}`)}</dd>
+              <dt className="text-kumo-subtle">Requests today</dt>
+              <dd>
+                <TodayRequests report={usage.data} pool={p.name} />
+              </dd>
+              <dt className="text-kumo-subtle">D1</dt>
+              <dd>{list(p.d1)}</dd>
+              <dt className="text-kumo-subtle">KV</dt>
+              <dd>{list(p.kv)}</dd>
+              <dt className="text-kumo-subtle">R2</dt>
+              <dd>{list(p.r2)}</dd>
+              <dt className="text-kumo-subtle">Instances</dt>
+              <dd className="break-all font-mono">{list(p.units ?? [])}</dd>
+              <dt className="text-kumo-subtle">Storage</dt>
+              <dd className="break-all font-mono">{p.bucket}</dd>
+              <dt className="text-kumo-subtle">Created</dt>
+              <dd title={fullDate(p.created_on)}>{ago(p.created_on)}</dd>
+            </dl>
+          </LayerCard.Primary>
+        </LayerCard>
+      )}
+    </>
   );
 }

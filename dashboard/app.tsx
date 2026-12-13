@@ -39,7 +39,7 @@ import { WebhooksPage } from "./pages/webhooks";
 import { BrowserPage } from "./pages/browser";
 import { ContainersPage } from "./pages/containers";
 import { StoragePage } from "./pages/storage";
-import { PoolsPage } from "./pages/pools";
+import { PoolsPage, PoolPage } from "./pages/pools";
 import { UsagePage } from "./pages/usage";
 
 type Gate =
@@ -122,6 +122,7 @@ export function App() {
             <Route path="/pools">
               <PoolsPage domain={gate.domain} />
             </Route>
+            <Route path="/pools/:name">{(p) => <PoolPage key={p.name} name={decodeURIComponent(p.name)} />}</Route>
             <Route path="/usage" component={UsagePage} />
             <Route path="/kv" component={KVPage} />
             <Route path="/kv/:id">{(p) => <KVNamespacePage id={p.id} />}</Route>

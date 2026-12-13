@@ -9,6 +9,7 @@ import (
 	"github.com/jason-s13r/homeflare/platform/internal/api"
 	"github.com/jason-s13r/homeflare/platform/internal/auth"
 	"github.com/jason-s13r/homeflare/platform/internal/deploy"
+	"github.com/jason-s13r/homeflare/platform/internal/providers/runtime/pool"
 	"github.com/jason-s13r/homeflare/platform/internal/store"
 )
 
@@ -51,6 +52,10 @@ type poolView struct {
 	// own celld fleet, or its own workerd process), which the pool is named
 	// after. Runtime says which.
 	Worker string `json:"worker,omitempty"`
+	// Units are a workerd pool's instances' systemd units, and Bucket where
+	// its data is kept.
+	Units  []string `json:"units,omitempty"`
+	Bucket string   `json:"bucket,omitempty"`
 }
 
 func (h *handlers) listPools(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
@@ -58,7 +63,10 @@ func (h *handlers) listPools(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	h.d.Store.View(func(st store.State) {
 		for _, p := range st.Pools {
 			v := poolView{ID: p.ID, Name: p.Name, Runtime: p.Runtime, Instances: p.InstanceCount(), CreatedOn: p.CreatedOn,
-				Apps: []string{}, D1: []string{}, KV: []string{}, R2: []string{}}
+				Apps: []string{}, D1: []string{}, KV: []string{}, R2: []string{}, Bucket: "s3://" + pool.Bucket(p.Name)}
+			for n := 1; n <= p.InstanceCount(); n++ {
+				v.Units = append(v.Units, pool.Instance(p.Name, n)+".service")
+			}
 			for _, a := range st.PoolApps(p.Name) {
 				if a.Runtime == store.PoolRuntime {
 					v.Apps = append(v.Apps, a.Name)

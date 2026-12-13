@@ -1031,6 +1031,9 @@ export type Pool = {
   d1: string[];
   kv: string[];
   r2: string[];
+  /** A workerd pool's instances' systemd units, and where its data is kept. */
+  units?: string[];
+  bucket?: string;
 };
 
 export type UsageMetric = { today: number; month: number; projected: number; max_day: number; top?: { app: string; value: number }[] };

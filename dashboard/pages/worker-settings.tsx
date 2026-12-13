@@ -27,7 +27,7 @@ function useAction(app: App, onChange: () => void) {
   return { busy, run };
 }
 
-// Start, stop and restart, on the Runtime tab. An archived Worker has no
+// Start, stop and restart: on the Runtime tab, or Settings for a pool's Worker. An archived Worker has no
 // runtime to control: Settings brings it back.
 export function PowerSection({ app, onChange }: { app: App; onChange: () => void }) {
   const { busy, run } = useAction(app, onChange);

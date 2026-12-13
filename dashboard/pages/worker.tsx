@@ -2,7 +2,7 @@ import { IssuesTab } from "./worker-issues";
 import { Badge, Banner, Breadcrumbs, Button, LayerCard, Loader, Tabs } from "@cloudflare/kumo";
 import { ArrowSquareOutIcon, CodeIcon } from "@phosphor-icons/react";
 import { api, appUrls, type App } from "../api";
-import { Redirect, useLocation } from "wouter";
+import { Link, Redirect, useLocation } from "wouter";
 import { legacyWorkerTab, useLoad, workerPath, workerTabs, type WorkerTab } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { RuntimeBadge } from "../components/runtime-badge";
@@ -15,7 +15,7 @@ import { MetricsTab } from "./worker-metrics";
 import { RuntimeTab } from "./worker-runtime";
 import { EditorTab } from "./worker-editor";
 import { BuildsTab } from "./worker-builds";
-import { SettingsTab } from "./worker-settings";
+import { PowerSection, SettingsTab } from "./worker-settings";
 
 export function WorkerPage({ name, tab: path }: { name: string; tab?: string }) {
   const { data: app, error, loading, reload } = useLoad(() => api.app(name), [name]);
@@ -34,6 +34,9 @@ export function WorkerPage({ name, tab: path }: { name: string; tab?: string }) 
   }
   if (legacyWorkerTab[tab]) return <Redirect replace to={workerPath(name, legacyWorkerTab[tab])} />;
   if (!workerTabs.includes(tab)) return <Redirect replace to={workerPath(name)} />;
+  // A pool's Worker has no runtime of its own: the pool's page has it.
+  const inPool = app?.runtime_name === "pool";
+  if (tab === "runtime" && inPool) return <Redirect replace to={workerPath(name, "settings")} />;
   if (tab === "edit") return <EditPage name={name} app={app} error={error} reload={reload} />;
 
   return (
@@ -84,7 +87,7 @@ export function WorkerPage({ name, tab: path }: { name: string; tab?: string }) 
               { value: "logs", label: "Logs" },
               { value: "issues", label: "Issues" },
               { value: "domains", label: "Domains" },
-              { value: "runtime", label: "Runtime" },
+              ...(inPool ? [] : [{ value: "runtime", label: "Runtime" }]),
               { value: "settings", label: "Settings" },
             ]}
           />
@@ -106,6 +109,7 @@ export function WorkerPage({ name, tab: path }: { name: string; tab?: string }) 
             {tab === "runtime" && <RuntimeTab app={app} onChange={reload} />}
             {tab === "settings" && (
               <>
+                {inPool && <PowerSection app={app} onChange={reload} />}
                 <SecretsTab app={app} onChange={reload} />
                 <Section title="Bindings" description="Storage and services the Worker reaches through env. They come from its Wrangler config.">
                   <BindingsList app={app} />
@@ -157,6 +161,14 @@ function Overview({ app }: { app: App }) {
         <span className="text-sm text-kumo-subtle">No domain</span>
       )}
       {app.current?.env && <Badge variant="outline">env: {app.current.env}</Badge>}
+      {app.runtime_name === "pool" && app.pool && (
+        <span className="text-sm text-kumo-subtle">
+          in pool{" "}
+          <Link href={`/pools/${encodeURIComponent(app.pool)}`} className="text-kumo-link hover:underline">
+            {app.pool}
+          </Link>
+        </span>
+      )}
       <span className="text-sm text-kumo-subtle">
         {app.deployments.length} deployment{app.deployments.length === 1 ? "" : "s"}
       </span>
