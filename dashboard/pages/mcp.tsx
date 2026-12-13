@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Badge, Banner, Button, CodeBlock, Dialog, Empty, Input, LayerCard, Loader, Switch, Table } from "@cloudflare/kumo";
+import { Badge, Banner, Button, ClipboardText, Dialog, Empty, Input, LayerCard, Loader, Select, Switch, Table } from "@cloudflare/kumo";
 import { SignOutIcon } from "@phosphor-icons/react";
 import { api, type MCPClient, type MCPSettings } from "../api";
 import { ago, fullDate, notifyError, toasts, useLoad } from "../lib";
@@ -40,14 +40,9 @@ function Connect({ d }: { d: MCPSettings }) {
   const url = d.public_url || d.lan_url;
   return (
     <Card title="Connect">
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-kumo-subtle">On your network</dt>
-        <dd className="font-mono">{d.lan_url || "Needs HOMEFLARE_DOMAIN"}</dd>
-        <dt className="text-kumo-subtle">From the internet</dt>
-        <dd className="font-mono">{d.public_url || <span className="font-sans text-kumo-subtle">Off: turn on a public hostname below</span>}</dd>
-      </dl>
-      <p className="text-sm text-kumo-subtle">Claude Code on a machine that can reach it:</p>
-      <CodeBlock lang="bash" code={`claude mcp add --transport http homeflare ${url}`} />
+      <Copyable label="On your network" text={d.lan_url} empty="Needs HOMEFLARE_DOMAIN" />
+      <Copyable label="From the internet" text={d.public_url} empty="Off: turn on a public hostname below" />
+      {url && <Copyable label="Claude Code, on a machine that can reach it" text={`claude mcp add --transport http homeflare ${url}`} />}
       <p className="text-sm text-kumo-subtle">
         Claude (claude.ai and the apps): Settings → Connectors → Add custom connector, with the public URL. Claude connects from the internet, so it needs
         the public hostname. Either way, a Homeflare sign-in page opens: choose everything or read only.
@@ -56,14 +51,50 @@ function Connect({ d }: { d: MCPSettings }) {
   );
 }
 
+/** A labelled value with a copy button, wrapping rather than cut off on a phone. */
+function Copyable({ label, text, empty }: { label: string; text?: string; empty?: string }) {
+  return (
+    <div className="space-y-1">
+      <div className="text-sm text-kumo-subtle">{label}</div>
+      {text ? (
+        <ClipboardText text={text} className="w-full max-w-full [&_span]:break-all [&_span]:whitespace-normal" />
+      ) : (
+        <div className="text-sm text-kumo-subtle">{empty}</div>
+      )}
+    </div>
+  );
+}
+
+const OTHER = "__other__";
+
+/** The zone hostname h is in, of zones; "" when none. */
+function zoneOf(h: string, zones: string[]) {
+  return zones.filter((z) => h === z || h.endsWith("." + z)).sort((a, b) => b.length - a.length)[0] ?? "";
+}
+
 function PublicHostname({ d, onChange }: { d: MCPSettings; onChange: () => void }) {
-  const [host, setHost] = useState(d.hostname);
+  const zoneList = useLoad(() => api.zones(), []);
+  const zones = (zoneList.data?.domains ?? []).filter((z) => z.cloudflare).map((z) => z.name);
+  const [zone, setZone] = useState<string>();
+  const [sub, setSub] = useState("");
+  const [other, setOther] = useState(d.hostname);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setHost(d.hostname), [d.hostname]);
+  // Split the saved hostname into a Cloudflare zone and its subdomain.
+  useEffect(() => {
+    if (!zoneList.data) return;
+    const h = d.hostname;
+    const z = h ? zoneOf(h, zones) : (zones[0] ?? "");
+    setZone(z || OTHER);
+    setSub(!h ? "homeflare-mcp" : h === z ? "" : h.slice(0, -(z.length + 1)));
+    setOther(h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d.hostname, zoneList.data]);
+  const picking = zone !== undefined && zone !== OTHER;
+  const host = (picking ? (sub.trim() ? `${sub.trim()}.${zone}` : zone) : other.trim()).toLowerCase().replace(/\.$/, "");
   const save = async (enabled: boolean) => {
     setBusy(true);
     try {
-      const res = await api.putMCPSettings({ enabled, hostname: host.trim() });
+      const res = await api.putMCPSettings({ enabled, hostname: host });
       toasts.add({ title: enabled ? `MCP is public at ${res.hostname}` : "The public MCP hostname is off", variant: "success" });
       onChange();
     } catch (e) {
@@ -72,13 +103,13 @@ function PublicHostname({ d, onChange }: { d: MCPSettings; onChange: () => void 
       setBusy(false);
     }
   };
-  const renamed = d.enabled && host.trim() !== d.hostname;
+  const renamed = d.enabled && host !== d.hostname;
   return (
     <Card title="Public hostname">
       <Switch
         label="Reachable from the internet"
         checked={d.enabled}
-        disabled={busy || (!d.tunnel && !d.enabled) || (!d.enabled && !host.trim())}
+        disabled={busy || (!d.tunnel && !d.enabled) || (!d.enabled && !host)}
         onCheckedChange={(on) => save(on)}
       />
       <p className="text-xs text-kumo-subtle">
@@ -86,19 +117,33 @@ function PublicHostname({ d, onChange }: { d: MCPSettings; onChange: () => void 
         Every call still needs a signed-in client or an API token.
       </p>
       <div className="flex flex-wrap items-end gap-2">
-        <Input
-          className="w-72 font-mono"
-          label="Hostname"
-          placeholder="homeflare-mcp.example.com"
-          value={host}
-          onChange={(e) => setHost(e.target.value)}
-        />
+        {zones.length > 0 && (
+          <Select
+            label="Domain"
+            className="w-full md:w-64"
+            items={{ ...Object.fromEntries(zones.map((z) => [z, z])), [OTHER]: "Another hostname…" }}
+            value={zone ?? OTHER}
+            onValueChange={(v) => setZone(String(v))}
+          />
+        )}
+        {picking ? (
+          <Input className="w-full font-mono md:w-64" label="Subdomain" placeholder="homeflare-mcp" value={sub} onChange={(e) => setSub(e.target.value)} />
+        ) : (
+          <Input
+            className="w-full font-mono md:w-72"
+            label="Hostname"
+            placeholder="homeflare-mcp.example.com"
+            value={other}
+            onChange={(e) => setOther(e.target.value)}
+          />
+        )}
         {renamed && (
           <Button size="sm" loading={busy} onClick={() => save(true)}>
             Rename
           </Button>
         )}
       </div>
+      {picking && host && <p className="text-xs text-kumo-subtle">The hostname will be <span className="font-mono">{host}</span>.</p>}
       {!d.tunnel && <Banner variant="default">This needs a Cloudflare Tunnel: set TUNNEL_TOKEN and CF_API_TOKEN and re-run install.sh.</Banner>}
       {d.enabled && d.error && <Banner variant="error">{d.error}</Banner>}
       {d.enabled && d.warning && <Banner variant="alert">{d.warning}</Banner>}
