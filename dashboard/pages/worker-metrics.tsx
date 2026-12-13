@@ -1,3 +1,4 @@
+import { tickFormat, TimeRangePicker } from "../components/time-range";
 import { TierUsage } from "../components/tier-usage";
 import { useState } from "react";
 import { Link } from "wouter";
@@ -5,7 +6,6 @@ import {
   Banner,
   ChartLegend,
   LayerCard,
-  Select,
   Table,
   TimeseriesChart,
 } from "@cloudflare/kumo";
@@ -22,24 +22,9 @@ import {
   useDarkMode,
 } from "../components/charts";
 
-export const ranges = {
-  "1h": "Last hour",
-  "24h": "Last 24 hours",
-  "7d": "Last 7 days",
-};
-
 export function useMetrics(app: string, range: string, sources?: string[]) {
   const key = sources?.join(",");
   return useLoad(() => (sources ? api.metricsOf(sources, range) : api.metrics(app, range)), [app, range, key]);
-}
-
-function tickFormat(range: string) {
-  return (t: number) => {
-    const d = new Date(t);
-    return range === "7d"
-      ? d.toLocaleDateString(undefined, { weekday: "short", day: "numeric" })
-      : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  };
 }
 
 // A headline number with its change against the period before.
@@ -195,7 +180,7 @@ export function MetricsTab({
   return (
     <>
       <div className="mb-4 flex items-center justify-between gap-3">
-        <Select aria-label="Time range" className="w-44" items={ranges} value={range} onValueChange={(v) => setRange(String(v))} />
+        <TimeRangePicker value={range} onChange={setRange} />
         <span className="text-xs text-kumo-subtle">
           {!requests ? "Sampled every 10 seconds" : props.service ? "From Caddy's access log" : props.app ? "From the Worker's logs" : props.sources ? "From their logs" : "From every Worker's and service's logs"}
         </span>

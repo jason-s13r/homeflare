@@ -1,3 +1,4 @@
+import { TimeRangePicker } from "../components/time-range";
 import { Fragment, useMemo, useState } from "react";
 import { Badge, Banner, Button, DropdownMenu, Empty, Input, LayerCard, Loader, Select } from "@cloudflare/kumo";
 import {
@@ -26,7 +27,6 @@ const kinds: Record<IssueKind, { icon: Icon; label: string; color: string }> = {
 
 const statusItems = { active: "Active", resolved: "Resolved", ignored: "Ignored", all: "All statuses" };
 const kindItems = { all: "All types", exception: "Exceptions", status: "Error responses", scan: "Scans" };
-const rangeItems = { "24h": "Last 24 hours", "7d": "Last 7 days", "30d": "Last 30 days" };
 
 function since(ms: number) {
   const s = (ms - Date.now()) / 1000;
@@ -112,7 +112,7 @@ export function IssuesTab({ app, sources }: { app?: App; sources?: string[] }) {
           </div>
           <Select aria-label="Status" className="w-36" items={statusItems} value={status} onValueChange={(v) => setStatus(String(v))} />
           <Select aria-label="Type" className="w-40" items={kindItems} value={kind} onValueChange={(v) => setKind(String(v))} />
-          <Select aria-label="Range" className="w-40" items={rangeItems} value={range} onValueChange={(v) => setRange(String(v))} />
+          <TimeRangePicker value={range} onChange={setRange} min="1h" />
         </div>
         {error && <Banner variant="error">{error.message}</Banner>}
         {!data && loading ? (

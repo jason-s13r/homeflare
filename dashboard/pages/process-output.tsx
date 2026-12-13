@@ -1,3 +1,4 @@
+import { bounds, isCustom, TimeRangePicker } from "../components/time-range";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { Banner, Button, Empty, Input, LayerCard, Loader, Select } from "@cloudflare/kumo";
@@ -5,8 +6,6 @@ import { ArrowClockwiseIcon, TerminalIcon } from "@phosphor-icons/react";
 import { api, type LogLine } from "../api";
 import { useLoad } from "../lib";
 
-const ranges: Record<string, string> = { "15m": "Last 15 minutes", "1h": "Last hour", "6h": "Last 6 hours", "24h": "Last 24 hours" };
-const rangeMs: Record<string, number> = { "15m": 15 * 60e3, "1h": 3600e3, "6h": 6 * 3600e3, "24h": 24 * 3600e3 };
 
 type Line = LogLine & { kind: "container" | "unit"; name: string };
 
@@ -28,7 +27,7 @@ export function ProcessOutput({ only }: { only?: string[] } = {}) {
     setLoading(true);
     setError(undefined);
     api
-      .allProcessLogs({ since: Date.now() - rangeMs[range], q: search || undefined, processes: source === "all" ? only?.join(",") : source, limit: 500 })
+      .allProcessLogs({ ...((b) => ({ since: b.since, until: isCustom(range) ? b.until : undefined }))(bounds(range)), q: search || undefined, processes: source === "all" ? only?.join(",") : source, limit: 500 })
       .then((l) => !stale && setLines(l))
       .catch((e) => !stale && setError(e instanceof Error ? e.message : String(e)))
       .finally(() => !stale && setLoading(false));
@@ -73,7 +72,7 @@ export function ProcessOutput({ only }: { only?: string[] } = {}) {
             value={source}
             onValueChange={(v) => setSource(String(v))}
           />
-          <Select aria-label="Time range" className="w-40" items={ranges} value={range} onValueChange={(v) => setRange(String(v))} />
+          <TimeRangePicker value={range} onChange={setRange} />
         </form>
         {busiest.length > 1 && source === "all" && (
           <div className="border-b border-kumo-line px-4 py-2">

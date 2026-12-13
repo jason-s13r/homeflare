@@ -1,3 +1,4 @@
+import { bounds, custom, isCustom, presetMs, TimeRangePicker } from "../components/time-range";
 import {
   Fragment,
   useCallback,
@@ -79,8 +80,6 @@ const levelSets: Record<string, string[]> = {
   warn: ["warn", "error"],
   log: ["log", "warn", "error"],
 };
-const ranges: Record<string, string> = { "15m": "Last 15 minutes", "1h": "Last hour", "24h": "Last 24 hours", "7d": "Last 7 days" };
-const rangeMs: Record<string, number> = { "15m": 15 * 60e3, "1h": 3600e3, "24h": 24 * 3600e3, "7d": 7 * 24 * 3600e3 };
 const PAGE = 50;
 const MAX_LIVE = 500;
 
@@ -148,7 +147,7 @@ export function LogsTab({
     where: where.length ? where : undefined,
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const win = useMemo(() => zoom ?? { since: Date.now() - rangeMs[range], until: 0 }, [zoom, range, tick]);
+  const win = useMemo(() => zoom ?? { since: Date.now() - presetMs(range), until: 0 }, [zoom, range, tick]);
   filter.since = win.since;
   const key = JSON.stringify(filter) + win.until;
   const sortKey = key + sort;
@@ -312,15 +311,13 @@ export function LogsTab({
           </Button>
         </div>
         <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap">
-          <Select
-            aria-label="Time range"
-            className="w-full md:w-40"
-            items={zoom ? { ...ranges, zoom: "Zoomed in" } : ranges}
-            value={zoom ? "zoom" : range}
-            onValueChange={(v) => {
-              if (v === "zoom") return;
+          <TimeRangePicker
+            className="w-full md:w-48"
+            value={zoom ? custom(zoom.since, zoom.until) : range}
+            onChange={(r) => {
+              if (isCustom(r)) return setZoom(bounds(r));
               setZoom(undefined);
-              setRange(String(v));
+              setRange(r);
             }}
           />
           <Select aria-label="Sort" className="w-full md:w-36" items={sorts} value={sort} onValueChange={(v) => setSortBy(String(v))} />

@@ -85,12 +85,11 @@ func (h *handlers) door(w http.ResponseWriter, r *http.Request, _ auth.Principal
 // cellStats is each of a class's objects' invocations in the last ?hours=
 // (24 by default), busiest first: the Durable Object page's instances.
 func (h *handlers) cellStats(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	hours, _ := strconv.Atoi(r.URL.Query().Get("hours"))
-	if hours <= 0 || hours > 24*31 {
-		hours = 24
+	since, until, ok := doWindow(w, r, h.d.Now())
+	if !ok {
+		return
 	}
-	until := time.Now().UnixMilli()
-	cells, err := h.d.Telemetry.Cells(r.PathValue("app"), r.PathValue("class"), until-int64(hours)*3600_000, until)
+	cells, err := h.d.Telemetry.Cells(r.PathValue("app"), r.PathValue("class"), since, until)
 	if err != nil {
 		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
 		return
@@ -101,15 +100,33 @@ func (h *handlers) cellStats(w http.ResponseWriter, r *http.Request, _ auth.Prin
 // classStats is each of an app's Durable Object classes' invocations in the
 // last ?hours= (24 by default).
 func (h *handlers) classStats(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	hours, _ := strconv.Atoi(r.URL.Query().Get("hours"))
-	if hours <= 0 || hours > 24*31 {
-		hours = 24
+	since, until, ok := doWindow(w, r, h.d.Now())
+	if !ok {
+		return
 	}
-	until := time.Now().UnixMilli()
-	out, err := h.d.Telemetry.Classes(r.PathValue("app"), until-int64(hours)*3600_000, until)
+	out, err := h.d.Telemetry.Classes(r.PathValue("app"), since, until)
 	if err != nil {
 		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
 		return
 	}
 	api.OK(w, http.StatusOK, out)
+}
+
+// doWindow is a Durable Object stats request's window, in unix
+// milliseconds: ?hours= (the last that many), or a window (?range=, or
+// ?since=&until=); the last 24 hours without either.
+func doWindow(w http.ResponseWriter, r *http.Request, now time.Time) (since, until int64, ok bool) {
+	if v := r.URL.Query().Get("hours"); v != "" {
+		hours, _ := strconv.Atoi(v)
+		if hours <= 0 || hours > 24*366 {
+			hours = 24
+		}
+		return now.UnixMilli() - int64(hours)*3600_000, now.UnixMilli(), true
+	}
+	win, err := windowOf(r, now, "24h")
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return 0, 0, false
+	}
+	return win.Since.UnixMilli(), win.Until.UnixMilli(), true
 }

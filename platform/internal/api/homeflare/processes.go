@@ -366,14 +366,7 @@ func (h *handlers) processLiveLogs(w http.ResponseWriter, r *http.Request, _ aut
 	}
 }
 
-var resourceRanges = map[string][2]time.Duration{
-	"15m": {15 * time.Minute, 10 * time.Second},
-	"1h":  {time.Hour, 30 * time.Second},
-	"24h": {24 * time.Hour, 15 * time.Minute},
-	"7d":  {7 * 24 * time.Hour, 2 * time.Hour},
-}
-
-// processResources: GET .../resources?range=15m|1h|24h|7d
+// processResources: GET .../resources?range=15m|1h|24h|7d|… or ?since=&until=
 func (h *handlers) processResources(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
 	kind, name, ok := h.process(w, r)
 	if !ok {
@@ -383,19 +376,21 @@ func (h *handlers) processResources(w http.ResponseWriter, r *http.Request, _ au
 		api.Fail(w, http.StatusNotImplemented, api.CodeUnsupported, "resource sampling is off on this platform")
 		return
 	}
-	rg, ok := resourceRanges[r.URL.Query().Get("range")]
-	if !ok {
-		rg = resourceRanges["1h"]
+	win, err := windowOf(r, h.d.Now(), "1h")
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
 	}
-	until := h.d.Now().UnixMilli()
-	since := until - rg[0].Milliseconds()
-	samples, err := h.d.Resources.Query(resources.Key(kind, name), since, until, rg[1].Milliseconds())
+	// Samples are every 10 seconds: finer than that is empty buckets.
+	step := max(stepFor(win.Until.Sub(win.Since), 120), 10*time.Second)
+	until, since := win.Until.UnixMilli(), win.Since.UnixMilli()
+	samples, err := h.d.Resources.Query(resources.Key(kind, name), since, until, step.Milliseconds())
 	if err != nil {
 		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
 		return
 	}
 	sort.Slice(samples, func(i, j int) bool { return samples[i].T < samples[j].T })
-	api.OK(w, http.StatusOK, map[string]any{"since": since, "until": until, "step_ms": rg[1].Milliseconds(), "samples": samples})
+	api.OK(w, http.StatusOK, map[string]any{"since": since, "until": until, "step_ms": step.Milliseconds(), "samples": samples})
 }
 
 // processAppMetrics: GET /processes/{kind}/{name}/app-metrics: the

@@ -50,20 +50,20 @@ type issuesView struct {
 	Issues   []issueView `json:"issues"`
 }
 
-var issueRanges = map[string]time.Duration{"24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour}
-
-// issues: GET /apps/{app}/issues?range=24h|7d|30d (stored logs only).
+// issues: GET /apps/{app}/issues?range=24h|7d|30d|… or ?since=&until=
+// (stored logs only).
 func (h *handlers) issues(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
 	apps, ok := h.logsApps(w, r)
 	if !ok {
 		return
 	}
 	app := apps[0]
-	span, ok := issueRanges[r.URL.Query().Get("range")]
-	if !ok {
-		span = issueRanges["7d"]
+	win, err := windowOf(r, h.d.Now(), "7d")
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
 	}
-	is, err := h.d.Telemetry.Issues(app, span)
+	is, err := h.d.Telemetry.IssuesRange(app, win.Since, win.Until.Add(time.Millisecond))
 	if err != nil {
 		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
 		return

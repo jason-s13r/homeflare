@@ -40,15 +40,17 @@ type buildStats struct {
 	Previous float64 `json:"previous_minutes"`
 }
 
-// overview: GET /overview?range=1h|24h|7d
+// overview: GET /overview?range=1h|24h|7d|… or ?since=&until=
 func (h *handlers) overview(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	key := r.URL.Query().Get("range")
-	rg, ok := metricRanges[key]
-	if !ok {
-		key, rg = "24h", metricRanges["24h"]
-	}
 	now := h.d.Now()
-	since, prevSince := now.Add(-rg[0]), now.Add(-2*rg[0])
+	win, err := windowOf(r, now, "24h")
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	key := r.URL.Query().Get("range")
+	since, until := win.Since, win.Until
+	prevSince := since.Add(-until.Sub(since))
 
 	var apps []store.App
 	var counts struct {
@@ -123,6 +125,7 @@ func (h *handlers) overview(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		}
 		mins := end.Sub(*b.StartedOn).Minutes()
 		switch {
+		case b.StartedOn.After(until):
 		case b.StartedOn.After(since):
 			bs.Count++
 			bs.Minutes += mins
@@ -146,7 +149,7 @@ func (h *handlers) overview(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		"recent_deployments": nonNil(recent), "recent_builds": nonNil(recentBuilds),
 	}
 	if h.d.Telemetry != nil {
-		m, err := h.d.Telemetry.MetricsAll(names, rg[0], rg[1])
+		m, err := h.d.Telemetry.MetricsRange(names, win.Since, win.Until, win.Step)
 		if err != nil {
 			api.Fail(w, http.StatusInternalServerError, api.CodeInternal, err.Error())
 			return

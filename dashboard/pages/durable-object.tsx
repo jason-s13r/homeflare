@@ -1,7 +1,8 @@
+import { TimeRangePicker } from "../components/time-range";
 import { TierUsage } from "../components/tier-usage";
 import { useEffect, useState, type FormEvent } from "react";
 import { useLocation, useSearch } from "wouter";
-import { Banner, Breadcrumbs, Button, ClipboardText, Empty, Input, LayerCard, Loader, Select, Table, Tabs, Textarea } from "@cloudflare/kumo";
+import { Banner, Breadcrumbs, Button, ClipboardText, Empty, Input, LayerCard, Loader, Table, Tabs, Textarea } from "@cloudflare/kumo";
 import { CaretLeftIcon, CaretRightIcon, CubeIcon, DatabaseIcon, KeyIcon, PlayIcon, TableIcon } from "@phosphor-icons/react";
 import { api, type DOInvocation, type DOQueryResult } from "../api";
 import { ago, fullDate, useLoad } from "../lib";
@@ -14,7 +15,6 @@ import { ResultTable, useAccountId, WorkerLink } from "./d1";
 // each one stores (through the door, in a workerd pool or on celld).
 
 const PAGE = 50;
-const ranges: Record<string, string> = { "1": "Last hour", "24": "Last 24 hours", "168": "Last 7 days", "720": "Last 30 days" };
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const ms = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(2)} s` : `${v.toFixed(1)} ms`);
 
@@ -74,9 +74,9 @@ export function DurableObjectPage({ id }: { id: string }) {
 }
 
 function Overview({ acct, nsId, app, cls, pool, onBrowse }: { acct: string; nsId: string; app: string; cls: string; pool?: string; onBrowse: (o: string) => void }) {
-  const [hours, setHours] = useState("24");
+  const [range, setRange] = useState("24h");
   const [filter, setFilter] = useState("");
-  const inv = useLoad(() => api.doInvocations(app, cls, Number(hours)), [app, cls, hours]);
+  const inv = useLoad(() => api.doInvocations(app, cls, range), [app, cls, range]);
   const stored = useLoad(() => api.doObjects(acct, nsId), [acct, nsId]);
   // Objects that ran in the range, then stored ones that didn't.
   const rows: (DOInvocation & { stored?: boolean })[] = [...(inv.data ?? [])];
@@ -94,7 +94,7 @@ function Overview({ acct, nsId, app, cls, pool, onBrowse }: { acct: string; nsId
       <div className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-wrap items-end gap-2">
           <Input label="Object" placeholder="Filter by ID" className="w-72 font-mono" value={filter} onChange={(e) => setFilter(e.target.value.trim())} />
-          <Select label="Range" className="w-44" items={ranges} value={hours} onValueChange={(v) => setHours(String(v))} />
+          <TimeRangePicker label="Range" value={range} onChange={setRange} />
         </div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Stat label="Requests" value={requests.toLocaleString()} />
@@ -189,7 +189,7 @@ function Overview({ acct, nsId, app, cls, pool, onBrowse }: { acct: string; nsId
 // Object requests (100,000 a day, alarms included), which the usage report
 // doesn't meter.
 function DOUsage({ app, cls }: { app: string; cls: string }) {
-  const day = useLoad(() => api.doInvocations(app, cls, 24), [app, cls]);
+  const day = useLoad(() => api.doInvocations(app, cls, "24h"), [app, cls]);
   const n = (day.data ?? []).reduce((a, r) => a + r.requests + r.alarms, 0);
   return <TierUsage title="Workers Free usage" metrics={[]} extra={day.data ? [{ label: "Durable Object requests", value: n, limit: 100_000, per: "day" }] : []} />;
 }

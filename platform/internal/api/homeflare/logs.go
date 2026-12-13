@@ -230,23 +230,18 @@ func (h *handlers) liveLogs(w http.ResponseWriter, r *http.Request, _ auth.Princ
 	}
 }
 
-var metricRanges = map[string][2]time.Duration{
-	"1h":  {time.Hour, 2 * time.Minute},
-	"24h": {24 * time.Hour, 30 * time.Minute},
-	"7d":  {7 * 24 * time.Hour, 4 * time.Hour},
-}
-
-// metrics: GET /apps/{app}/metrics?range=1h|24h|7d
+// metrics: GET /apps/{app}/metrics?range=1h|24h|7d|… or ?since=&until=
 func (h *handlers) metrics(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
 	apps, ok := h.logsApps(w, r)
 	if !ok {
 		return
 	}
-	rg, ok := metricRanges[r.URL.Query().Get("range")]
-	if !ok {
-		rg = metricRanges["24h"]
+	win, err := windowOf(r, h.d.Now(), "24h")
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
 	}
-	m, err := h.d.Telemetry.MetricsAll(apps, rg[0], rg[1])
+	m, err := h.d.Telemetry.MetricsRange(apps, win.Since, win.Until, win.Step)
 	if r.PathValue("app") == "" && r.PathValue("name") == "" && m.Apps == nil {
 		m.Apps = map[string]telemetry.Totals{}
 		for _, a := range apps { // one app: its totals are the breakdown

@@ -1,7 +1,7 @@
 import { TierUsage } from "../components/tier-usage";
 import { useMemo, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { Badge, Banner, Button, LayerCard, Select } from "@cloudflare/kumo";
+import { Badge, Banner, Button, LayerCard } from "@cloudflare/kumo";
 import {
   ArrowClockwiseIcon,
   ArrowDownRightIcon,
@@ -28,7 +28,7 @@ import {
 import { useRecents } from "../components/recents";
 import { SystemTree } from "../components/system-tree";
 import { RuntimeBadge } from "../components/runtime-badge";
-import { ranges } from "./worker-metrics";
+import { TimeRangePicker } from "../components/time-range";
 import { BuildStatusBadge } from "./worker-builds";
 
 // Places the search box can jump to.
@@ -221,13 +221,7 @@ export function HomePage() {
       <div className="mt-10 flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">Analytics</h2>
         <div className="flex items-center gap-2">
-          <Select
-            aria-label="Time range"
-            className="w-40"
-            items={ranges}
-            value={range}
-            onValueChange={(v) => setRange(String(v))}
-          />
+          <TimeRangePicker value={range} onChange={setRange} />
           <Button
             variant="ghost"
             shape="square"

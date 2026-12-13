@@ -111,10 +111,17 @@ func (s *Service) Metrics(app string, span, step time.Duration) (Metrics, error)
 // in Apps.
 func (s *Service) MetricsAll(apps []string, span, step time.Duration) (Metrics, error) {
 	now := s.Now()
-	until := now.UnixMilli()
-	since := now.Add(-span).UnixMilli()
+	return s.MetricsRange(apps, now.Add(-span), now, step)
+}
+
+// MetricsRange counts apps' events from since to until in buckets of step,
+// with the same span before since as Previous.
+func (s *Service) MetricsRange(apps []string, from, to time.Time, step time.Duration) (Metrics, error) {
+	span := to.Sub(from)
+	until := to.UnixMilli()
+	since := from.UnixMilli()
 	prevSince := since - span.Milliseconds()
-	n := int(span / step)
+	n := int((span + step - 1) / step)
 	m := Metrics{Since: since, Until: until, BucketMs: step.Milliseconds(), Buckets: make([]Bucket, n)}
 	durs := make([][]float64, n)
 	var all, prev []float64

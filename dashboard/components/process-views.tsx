@@ -1,3 +1,4 @@
+import { isCustom, presetMs, tickFormat, TimeRangePicker } from "./time-range";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Banner,
@@ -45,22 +46,6 @@ export function formatCPU(pct: number) {
   return `${pct < 10 ? pct.toFixed(1) : Math.round(pct)}%`;
 }
 
-const resourceRanges = {
-  "15m": "Last 15 minutes",
-  "1h": "Last hour",
-  "24h": "Last 24 hours",
-  "7d": "Last 7 days",
-};
-
-function tick(range: string) {
-  return (t: number) => {
-    const d = new Date(t);
-    return range === "7d"
-      ? d.toLocaleDateString(undefined, { weekday: "short", day: "numeric" })
-      : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  };
-}
-
 // ResourcesPanel charts a process's CPU, memory, network and disk use, as
 // Homeflare sampled them (every 10 seconds; minute averages and peaks
 // further back).
@@ -93,7 +78,7 @@ export function ResourcesPanel({
   );
   // Keep the short ranges moving.
   useEffect(() => {
-    if (range !== "15m" && range !== "1h") return;
+    if (isCustom(range) || presetMs(range) > 3600e3) return;
     const t = setInterval(() => reload(), 15_000);
     return () => clearInterval(t);
   }, [range, reload]);
@@ -117,7 +102,7 @@ export function ResourcesPanel({
     echarts,
     isDarkMode: dark,
     height: 200,
-    xAxisTickFormat: tick(range),
+    xAxisTickFormat: tickFormat(range),
     loading: loading && !data,
   };
 
@@ -125,13 +110,7 @@ export function ResourcesPanel({
     <>
       <div className="mb-4 flex items-center justify-between gap-3">
         {!fixed && (
-          <Select
-            aria-label="Time range"
-            className="w-44"
-            items={resourceRanges}
-            value={range}
-            onValueChange={(v) => setRange(String(v))}
-          />
+          <TimeRangePicker value={range} onChange={setRange} />
         )}
         <span className="text-xs text-kumo-subtle">
           {note ??

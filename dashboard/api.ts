@@ -1,3 +1,4 @@
+import { rangeQuery } from "./range";
 // Client for the Homeflare platform API. The Dashboard is served from the same
 // origin, so the session cookie authenticates every call.
 
@@ -1335,8 +1336,8 @@ export const api = {
 
   doClassInvocations: (app: string, hours = 24) =>
     get<{ class: string; requests: number; alarms: number; errors: number }[]>(`/homeflare/v1/apps/${encodeURIComponent(app)}/durable-objects-invocations?hours=${hours}`),
-  doInvocations: (app: string, cls: string, hours = 24) =>
-    get<DOInvocation[]>(`/homeflare/v1/apps/${enc(app)}/durable-objects/${enc(cls)}/invocations?hours=${hours}`),
+  doInvocations: (app: string, cls: string, range = "24h") =>
+    get<DOInvocation[]>(`/homeflare/v1/apps/${enc(app)}/durable-objects/${enc(cls)}/invocations?${rangeQuery(range)}`),
   doQuery: (app: string, cls: string, id: string, sql: string, limit = 1000) =>
     door<DOQueryResult>("POST", `/homeflare/v1/apps/${enc(app)}/durable-objects/${enc(cls)}/query?id=${enc(id)}`, { sql, limit }),
   doKV: (app: string, cls: string, id: string, start?: string, limit = 100) =>
@@ -1384,22 +1385,22 @@ export const api = {
   // app "" means every Worker.
   // app is a Worker, "@<hostname>" for a Service, or "" for every Worker.
   metricsOf: (sources: string[], range: string) =>
-    get<Metrics>(`/homeflare/v1/metrics?range=${range}&apps=${encodeURIComponent(sources.join(","))}`),
+    get<Metrics>(`/homeflare/v1/metrics?${rangeQuery(range)}&apps=${encodeURIComponent(sources.join(","))}`),
   metrics: (app: string, range: string) =>
-    get<Metrics>(`${scope(app)}/metrics?range=${range}`),
+    get<Metrics>(`${scope(app)}/metrics?${rangeQuery(range)}`),
   // A Worker's issues, or a service's ("@<hostname>").
   diskUsage: (refresh: boolean) => get<DiskUsage>(`/homeflare/v1/disk-usage${refresh ? "?refresh=1" : ""}`),
   appMetrics: (kind: ProcessKind, name: string) =>
     get<AppMetrics>(`/homeflare/v1/processes/${kind}/${encodeURIComponent(name)}/app-metrics`),
   setAppMetrics: (kind: ProcessKind, name: string, url: string) =>
     request<{ url: string }>("PUT", `/homeflare/v1/processes/${kind}/${encodeURIComponent(name)}/app-metrics`, { url }),
-  issues: (app: string, range: string) => get<Issues>(`${scope(app)}/issues?range=${range}`),
+  issues: (app: string, range: string) => get<Issues>(`${scope(app)}/issues?${rangeQuery(range)}`),
   setIssue: (app: string, id: string, status: IssueStatus) =>
     request<null>("PUT", `${scope(app)}/issues/${id}`, { status }),
   logs: (app: string, f: LogFilter) =>
     get<LogEvent[]>(`${scope(app)}/logs${logQuery(f)}`),
   overview: (range: string) =>
-    get<Overview>(`/homeflare/v1/overview?range=${range}`),
+    get<Overview>(`/homeflare/v1/overview?${rangeQuery(range)}`),
   allBuilds: () => get<Build[]>("/homeflare/v1/builds"),
   git: (app: string) =>
     get<GitConfig | null>(`/homeflare/v1/apps/${encodeURIComponent(app)}/git`),
@@ -1671,7 +1672,7 @@ export const api = {
   },
   processInspect: (kind: ProcessKind, name: string) => get<ProcessInspect>(`${proc(kind, name)}/inspect`),
   processResources: (kind: ProcessKind, name: string, range: string) =>
-    get<ResourceSeries>(`${proc(kind, name)}/resources?range=${range}`),
+    get<ResourceSeries>(`${proc(kind, name)}/resources?${rangeQuery(range)}`),
   serviceProcess: (name: string) =>
     get<{
       key: string;

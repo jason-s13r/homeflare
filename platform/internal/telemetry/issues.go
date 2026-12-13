@@ -158,9 +158,14 @@ func IssueIDs(ev Event) []string {
 // Issues groups app's stored events from now-span into issues.
 func (s *Service) Issues(app string, span time.Duration) (Issues, error) {
 	now := s.Now()
-	until := now.UnixMilli() + 1
-	since := now.Add(-span).UnixMilli()
-	step := span.Milliseconds() / issueBuckets
+	return s.IssuesRange(app, now.Add(-span), now.Add(time.Millisecond))
+}
+
+// IssuesRange groups app's stored events from since to until into issues.
+func (s *Service) IssuesRange(app string, from, to time.Time) (Issues, error) {
+	until := to.UnixMilli()
+	since := from.UnixMilli()
+	step := max((until-since)/issueBuckets, 1)
 	out := Issues{Since: since, Until: until, BucketMs: step}
 	byID := map[string]*Issue{}
 	err := s.scan(app, since, until, func(ev Event) {

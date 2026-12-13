@@ -221,7 +221,9 @@ func (h *handlers) session(w http.ResponseWriter, r *http.Request, p auth.Princi
 	// every Worker and pool.
 	var account string
 	h.d.Store.View(func(st store.State) { account = st.Account.ID })
-	api.OK(w, http.StatusOK, map[string]any{"user": userView(p.User), "via": map[bool]string{true: "session", false: "token"}[p.FromSession()], "account_id": account})
+	api.OK(w, http.StatusOK, map[string]any{"user": userView(p.User), "via": map[bool]string{true: "session", false: "token"}[p.FromSession()], "account_id": account,
+		// How far back logs, metrics and resource samples go.
+		"retention_days": int(h.d.Config.LogRetention.Hours() / 24)})
 }
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, value string, expires time.Time) {
