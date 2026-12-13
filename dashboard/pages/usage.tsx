@@ -1,14 +1,31 @@
 import { Banner, Loader } from "@cloudflare/kumo";
 import { Link } from "wouter";
-import { api } from "../api";
+import { api, type Pool } from "../api";
 import { useLoad } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { TierUsage } from "../components/tier-usage";
+
+// A pool's name and runtime, linking to its page (or its Worker's, for a
+// celld pool of one).
+function PoolTitle({ name, apps, pool }: { name: string; apps: string[]; pool?: Pool }) {
+  const worker = pool?.worker;
+  return (
+    <>
+      <Link href={worker ? `/workers/${encodeURIComponent(worker)}` : `/pools/${encodeURIComponent(name)}`} className="font-semibold text-kumo-link hover:underline">
+        {name}
+      </Link>
+      <span className="text-sm text-kumo-subtle">
+        {worker ? `${pool?.runtime ?? "celld"} · Worker` : `${pool?.runtime ?? "workerd"} · ${apps.length} Worker${apps.length === 1 ? "" : "s"}`}
+      </span>
+    </>
+  );
+}
 
 // Usage against Cloudflare's Workers Free limits: Homeflare as a whole, then
 // each pool (a Cloudflare account). A guide for moving to Cloudflare only:
 // Homeflare costs nothing and limits nothing by it.
 export function UsagePage() {
+  const pools = useLoad(api.pools);
   const report = useLoad(() => api.usage());
   const r = report.data;
   return (
@@ -32,14 +49,7 @@ export function UsagePage() {
                   footer={false}
                   title={
                     <span className="flex flex-wrap items-baseline gap-2">
-                      <span className="font-semibold">{g.pool}</span>
-                      <span className="text-sm text-kumo-subtle">
-                        {g.apps.length === 1 && g.apps[0] === g.pool ? (
-                          <>celld · <Link href={`/workers/${encodeURIComponent(g.pool)}`} className="text-kumo-link hover:underline">Worker</Link></>
-                        ) : (
-                          `workerd · ${g.apps.length} Worker${g.apps.length === 1 ? "" : "s"}`
-                        )}
-                      </span>
+                      <PoolTitle name={g.pool} apps={g.apps} pool={pools.data?.find((p) => p.name === g.pool)} />
                     </span>
                   }
                 />

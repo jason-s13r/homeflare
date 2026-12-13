@@ -287,6 +287,7 @@ export function PoolPage({ name }: { name: string }) {
           </LayerCard.Primary>
         </LayerCard>
       )}
+      {p && <TierUsage pool={p.name} title="Workers Free usage, this pool" />}
     </>
   );
 }
