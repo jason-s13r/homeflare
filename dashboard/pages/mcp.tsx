@@ -117,18 +117,22 @@ function PublicHostname({ d, onChange }: { d: MCPSettings; onChange: () => void 
         Every call still needs a signed-in client or an API token.
       </p>
       <div className="flex flex-wrap items-end gap-2">
+        {picking && (
+          <>
+            <Input className="w-full font-mono md:w-56" label="Subdomain" placeholder="homeflare-mcp" value={sub} onChange={(e) => setSub(e.target.value)} />
+            <span className="hidden pb-2 font-mono md:block">.</span>
+          </>
+        )}
         {zones.length > 0 && (
           <Select
             label="Domain"
-            className="w-full md:w-64"
+            className="w-full md:w-56"
             items={{ ...Object.fromEntries(zones.map((z) => [z, z])), [OTHER]: "Another hostname…" }}
             value={zone ?? OTHER}
             onValueChange={(v) => setZone(String(v))}
           />
         )}
-        {picking ? (
-          <Input className="w-full font-mono md:w-64" label="Subdomain" placeholder="homeflare-mcp" value={sub} onChange={(e) => setSub(e.target.value)} />
-        ) : (
+        {!picking && (
           <Input
             className="w-full font-mono md:w-72"
             label="Hostname"
