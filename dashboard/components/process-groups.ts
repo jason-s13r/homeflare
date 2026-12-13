@@ -106,6 +106,15 @@ export const isUp = (p: Process) => p.state === "running" || p.state === "active
 // a list of networks: the homeflare pod joins every one of them.
 export const shownNetworks = (ns: string[]) => ns.filter((n) => !n.startsWith("homeflare-rt-"));
 
+/** Just the homeflare Podman pod's own containers, as Pods lists it. */
+export function homeflarePod(ps: Process[]): ProcessGroup | undefined {
+  const members = ps.filter((p) => p.pod === "homeflare").sort((a, b) => a.name.localeCompare(b.name));
+  if (members.length === 0) return undefined;
+  const networks: string[] = [];
+  for (const p of members) for (const n of shownNetworks(p.networks ?? [])) if (!common.has(n) && !networks.includes(n)) networks.push(n);
+  return { kind: "pod", name: "homeflare", pod: "homeflare", members, quadlets: [], attached: new Map(), networks };
+}
+
 export function homeflareGroup(ps: Process[], quadlets: Quadlet[] = []): ProcessGroup {
   // Its Quadlet application, when Podman can say.
   const g = groupProcesses(ps, quadlets).groups.find((x) => x.kind === "app" && x.name === "homeflare");

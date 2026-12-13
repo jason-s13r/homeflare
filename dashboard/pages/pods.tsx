@@ -7,7 +7,7 @@ import { api, type ProcessKind } from "../api";
 import { podPath as podLink, podTabs, servicePath, useLoad, type PodTab } from "../lib";
 import { PageHeader } from "../components/page-header";
 import { GroupDiagram } from "../components/process-diagram";
-import { groupProcesses, homeflareGroup, isUp, type ProcessGroup } from "../components/process-groups";
+import { groupProcesses, homeflareGroup, homeflarePod, isUp, type ProcessGroup } from "../components/process-groups";
 import { shownNetworks } from "../components/process-groups";
 import { formatBytes, formatCPU } from "../components/process-views";
 import { GroupRow, ProcessRow } from "./processes";
@@ -27,9 +27,13 @@ function useGroups() {
   const ps = data.data?.processes;
   return {
     ...data,
-    // Homeflare's own pod is under Homeflare (the account menu), not here.
+    // Homeflare as a whole (its pod and everything around it) is under
+    // Homeflare system, in the account menu; here it's just its pod.
     groups: ps
-      ? groupProcesses(ps, data.data?.quadlets).groups.filter((g) => g.name !== "homeflare" && !g.members.some((m) => m.worker))
+      ? [
+          ...groupProcesses(ps, data.data?.quadlets).groups.filter((g) => g.name !== "homeflare" && !g.members.some((m) => m.worker)),
+          ...[homeflarePod(ps)].filter((g): g is ProcessGroup => !!g),
+        ].sort((a, b) => a.name.localeCompare(b.name))
       : undefined,
     system: ps ? homeflareGroup(ps, data.data?.quadlets) : undefined,
   };
