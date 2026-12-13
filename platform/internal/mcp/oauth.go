@@ -19,7 +19,7 @@ import (
 )
 
 // OAuth 2.1 for MCP clients: discovery (RFC 9728, RFC 8414), dynamic client
-// registration (RFC 7591), the authorization code flow with PKCE (S256) and
+// registration (RFC 7591), client ID metadata documents (cimd.go), the authorization code flow with PKCE (S256) and
 // rotating refresh tokens. Signing in gives the client an ordinary API token
 // (API Tokens lists it as "MCP: <client>"), so the API's permissions apply
 // and deleting the token signs the client out.
@@ -140,6 +140,7 @@ func (s *Server) authorizationServer(w http.ResponseWriter, r *http.Request) {
 		"registration_endpoint": o + "/oauth/register", "response_types_supported": []string{"code"},
 		"grant_types_supported": []string{"authorization_code", "refresh_token"}, "code_challenge_methods_supported": []string{"S256"},
 		"token_endpoint_auth_methods_supported": []string{"none"}, "scopes_supported": []string{scopeFull, scopeRead},
+		"client_id_metadata_document_supported": true,
 	})
 }
 
@@ -187,23 +188,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		name = name[:80]
 	}
 	c := store.OAuthClient{ID: auth.NewID(), Name: name, RedirectURIs: in.RedirectURIs, CreatedOn: s.now()}
-	err := s.Store.Update(func(st *store.State) error {
-		// Keep the newest clients; ones holding a grant always stay.
-		held := map[string]bool{}
-		for _, g := range st.OAuthGrants {
-			held[g.ClientID] = true
-		}
-		for len(st.OAuthClients) >= maxClients {
-			i := slices.IndexFunc(st.OAuthClients, func(c store.OAuthClient) bool { return !held[c.ID] })
-			if i < 0 {
-				return fmt.Errorf("too many MCP clients are signed in")
-			}
-			st.OAuthClients = slices.Delete(st.OAuthClients, i, i+1)
-		}
-		st.OAuthClients = append(st.OAuthClients, c)
-		return nil
-	})
-	if err != nil {
+	if err := s.Store.Update(func(st *store.State) error { return addClient(st, c) }); err != nil {
 		oauthError(w, 400, "invalid_client_metadata", err.Error())
 		return
 	}
@@ -211,6 +196,29 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		"client_id": c.ID, "client_name": c.Name, "redirect_uris": c.RedirectURIs, "client_id_issued_at": c.CreatedOn.Unix(),
 		"token_endpoint_auth_method": "none", "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"},
 	})
+}
+
+// addClient adds c, or updates the client with its ID (a metadata
+// document's), keeping the newest clients; ones holding a grant always stay.
+func addClient(st *store.State, c store.OAuthClient) error {
+	if i := slices.IndexFunc(st.OAuthClients, func(x store.OAuthClient) bool { return x.ID == c.ID }); i >= 0 {
+		c.CreatedOn = st.OAuthClients[i].CreatedOn
+		st.OAuthClients[i] = c
+		return nil
+	}
+	held := map[string]bool{}
+	for _, g := range st.OAuthGrants {
+		held[g.ClientID] = true
+	}
+	for len(st.OAuthClients) >= maxClients {
+		i := slices.IndexFunc(st.OAuthClients, func(c store.OAuthClient) bool { return !held[c.ID] })
+		if i < 0 {
+			return fmt.Errorf("too many MCP clients are signed in")
+		}
+		st.OAuthClients = slices.Delete(st.OAuthClients, i, i+1)
+	}
+	st.OAuthClients = append(st.OAuthClients, c)
+	return nil
 }
 
 var authorizePage = template.Must(template.New("authorize").Parse(`<!DOCTYPE html>
@@ -222,10 +230,12 @@ form{background:#1b1b1b;border:1px solid #333;border-radius:10px;padding:24px;wi
 h1{font-size:18px;margin:0 0 4px}p{color:#aaa;margin:0 0 16px}label{display:block;margin:12px 0 4px;color:#ccc}
 input,select{width:100%;box-sizing:border-box;padding:8px;border-radius:6px;border:1px solid #444;background:#111;color:#eee;font:inherit}
 .row{display:flex;gap:8px;margin-top:20px}button{flex:1;padding:9px;border-radius:6px;border:1px solid #444;background:#222;color:#eee;font:inherit;cursor:pointer}
-button.allow{background:#2f6b3f;border-color:#2f6b3f}.err{color:#f88;margin-top:12px}code{color:#ddd}
+button.allow{background:#2f6b3f;border-color:#2f6b3f}.who{font-size:13px}.err{color:#f88;margin-top:12px}code{color:#ddd}
 </style></head><body>
 <form method="post" action="/oauth/authorize">
 <h1>Allow {{.Client}} to use Homeflare?</h1>
+{{if .Domain}}<p class="who">Published by <code>{{.Domain}}</code>, which vouches for this client's name and where it sends you back.</p>
+{{else}}<p class="who">This name is the client's own claim: Homeflare can't check it. Allow it only if you just connected it.</p>{{end}}
 <p>It will reach Homeflare's API through <code>{{.Host}}</code>, with the access you choose.</p>
 {{range $k, $v := .Hidden}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}
 <label for="u">Username</label><input id="u" name="username" autocomplete="username" required autofocus>
@@ -251,13 +261,22 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		p[k] = r.Form.Get(k)
 	}
 	var client *store.OAuthClient
-	s.Store.View(func(st store.State) {
-		for _, c := range st.OAuthClients {
-			if c.ID == p["client_id"] {
-				client = &c
-			}
+	if isCIMD(p["client_id"]) {
+		c, err := s.resolveCIMD(r.Context(), p["client_id"])
+		if err != nil {
+			http.Error(w, "Couldn't check the MCP client: "+err.Error(), 400)
+			return
 		}
-	})
+		client = &c
+	} else {
+		s.Store.View(func(st store.State) {
+			for _, c := range st.OAuthClients {
+				if c.ID == p["client_id"] {
+					client = &c
+				}
+			}
+		})
+	}
 	// Without a known client and its redirect URI there's nowhere safe to
 	// send an error.
 	if client == nil || !slices.Contains(client.RedirectURIs, p["redirect_uri"]) {
@@ -295,7 +314,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		if msg != "" {
 			w.WriteHeader(http.StatusUnauthorized)
 		}
-		_ = authorizePage.Execute(w, map[string]any{"Client": client.Name, "Host": r.Host, "Hidden": p, "Scope": scope, "Error": msg})
+		_ = authorizePage.Execute(w, map[string]any{"Client": client.Name, "Domain": cimdHost(client.ID), "Host": r.Host, "Hidden": p, "Scope": scope, "Error": msg})
 	}
 	if r.Method != http.MethodPost {
 		show("")
@@ -326,6 +345,13 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(500 * time.Millisecond)
 		show("Incorrect username or password.")
 		return
+	}
+	if isCIMD(client.ID) {
+		// Kept so its sign-in is listed, by name, and refreshes find it.
+		if err := s.Store.Update(func(st *store.State) error { return addClient(st, *client) }); err != nil {
+			show(err.Error())
+			return
+		}
 	}
 	code := auth.NewSecret()
 	s.codes.put(code, pendingCode{clientID: client.ID, redirectURI: p["redirect_uri"], challenge: p["code_challenge"], userID: user.ID, scope: scope, expires: now.Add(codeTTL)})

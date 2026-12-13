@@ -36,8 +36,13 @@ type Server struct {
 	Now     func() time.Time
 	Version string
 
+	// FetchClient fetches a client's metadata document (tests); nil fetches
+	// it from the internet.
+	FetchClient func(ctx context.Context, url string) ([]byte, error)
+
 	codes codes
 	limit limiter
+	cimd  cimdCache
 }
 
 func (s *Server) now() time.Time {
