@@ -85,7 +85,22 @@ export function ProcessesPage() {
     );
   }, [data, filter, sort, q]);
   // Pods (and containers sharing a network) together, like a Worker's parts.
-  const grouped = useMemo(() => groupProcesses(list, data?.quadlets), [list, data]);
+  // Groups and loose processes in one order: a group by its members' total.
+  const rows = useMemo(() => {
+    const g = groupProcesses(list, data?.quadlets);
+    const up = (p: Process) => p.state === "running" || p.state === "active";
+    const total = (ps: Process[], k: "cpu" | "mem") => ps.reduce((n, p) => n + (p.sample?.[k] ?? 0), 0);
+    type Row = { key: string; name: string; up: boolean; cpu: number; mem: number; group?: ProcessGroup; p?: Process };
+    const all: Row[] = [
+      ...g.groups.map((x) => ({ key: `${x.kind}:${x.name}`, name: x.name, up: x.members.some(up), cpu: total(x.members, "cpu"), mem: total(x.members, "mem"), group: x })),
+      ...g.alone.map((p) => ({ key: p.key, name: p.name, up: up(p), cpu: p.sample?.cpu ?? -1, mem: p.sample?.mem ?? -1, p })),
+    ];
+    const order = (a: Omit<Row, "key">, b: Omit<Row, "key">) =>
+      Number(b.up) - Number(a.up) || (sort === "cpu" ? b.cpu - a.cpu : sort === "mem" ? b.mem - a.mem : a.name.localeCompare(b.name));
+    const own = (p: Process) => ({ name: p.name, up: up(p), cpu: p.sample?.cpu ?? -1, mem: p.sample?.mem ?? -1 });
+    for (const r of all) if (r.group) r.group = { ...r.group, members: [...r.group.members].sort((a, b) => order(own(a), own(b))) };
+    return all.sort(order);
+  }, [list, data, sort]);
 
   return (
     <>
@@ -156,17 +171,18 @@ export function ProcessesPage() {
                   </Table.Row>
                 </Table.Header>
                 <Table.Body>
-                  {grouped.groups.map((g) => (
-                    <Fragment key={`${g.kind}:${g.name}`}>
-                      <GroupRow g={g} />
-                      {g.members.map((p) => (
-                        <ProcessRow key={p.key} p={p} nested />
-                      ))}
-                    </Fragment>
-                  ))}
-                  {grouped.alone.map((p) => (
-                    <ProcessRow key={p.key} p={p} />
-                  ))}
+                  {rows.map((r) =>
+                    r.group ? (
+                      <Fragment key={r.key}>
+                        <GroupRow g={r.group} />
+                        {r.group.members.map((p) => (
+                          <ProcessRow key={p.key} p={p} nested />
+                        ))}
+                      </Fragment>
+                    ) : (
+                      <ProcessRow key={r.key} p={r.p!} />
+                    ),
+                  )}
                 </Table.Body>
               </Table>
             )}
