@@ -458,7 +458,14 @@ func run(log *slog.Logger) error {
 	// MCP server, at mcp.<domain> (and a public hostname if one is set).
 	(&mcp.Server{Store: st, API: mux, Log: log, Now: time.Now, Version: version.Version}).Register(mux)
 	if cfg.DashboardDir != "" {
-		mux.Handle("/", dashboard(cfg.DashboardDir))
+		dash := dashboard(cfg.DashboardDir)
+		mux.Handle("/", dash)
+		if cfg.Domain != "" {
+			// /mcp is also the Dashboard's MCP server page: on the
+			// Dashboard's own hosts it's the page, not the endpoint.
+			mux.Handle("dash."+cfg.Domain+"/mcp", dash)
+			mux.Handle(cfg.Domain+"/mcp", dash)
+		}
 		log.Info("serving dashboard", "dir", cfg.DashboardDir)
 	}
 
