@@ -75,9 +75,6 @@ export function PoolsPage({ domain }: { domain: string }) {
           </Table>
         </LayerCard>
       )}
-      <div className="mb-6">
-        <TierUsage all title="Workers Free usage, all of Homeflare" />
-      </div>
       <LayerCard>
         <LayerCard.Secondary>Deploy with Wrangler</LayerCard.Secondary>
         <LayerCard.Primary>
@@ -287,7 +284,7 @@ export function PoolPage({ name }: { name: string }) {
           </LayerCard.Primary>
         </LayerCard>
       )}
-      {p && <TierUsage pool={p.name} title="Workers Free usage, this pool" />}
+      {p && <TierUsage pool={p.name} link={false} title="Workers Free usage, this pool" />}
     </>
   );
 }

@@ -31,7 +31,7 @@ import {
   SignOutIcon,
   StackIcon,
   TreeStructureIcon,
-  type Icon, CirclesThreeIcon, GaugeIcon, WebhooksLogoIcon } from "@phosphor-icons/react";
+  type Icon, CirclesThreeIcon, WebhooksLogoIcon } from "@phosphor-icons/react";
 import { useRecordVisits } from "./recents";
 import { api, type User } from "../api";
 import { notifyError } from "../lib";
@@ -102,7 +102,6 @@ export function Shell(props: {
           <Group label="Observability">
             <Item icon={ListMagnifyingGlassIcon} to="/logs">Logs</Item>
             <Item icon={ChartLineIcon} to="/analytics">Analytics</Item>
-            <Item icon={GaugeIcon} to="/usage">Usage</Item>
           </Group>
           <Group label="Workers">
             <Item icon={CodeIcon} to="/workers">Workers</Item>

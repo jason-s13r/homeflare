@@ -88,14 +88,16 @@ export function TierUsage({ app, pool, all, metrics = [], extra = [], title = "W
   let list: Row[] = report.data ? [...rows(report.data, metrics, app, pool, all), ...extra.map((e) => ({ key: e.label, ...e }))] : [];
   // A long list shows what's used (requests always).
   if (list.length > 4) list = list.filter((r) => r.value > 0 || r.key === "requests");
+  // Each pool's usage is on its page.
+  const poolOf = pool ?? (app ? report.data?.groups.find((g) => g.apps.includes(app))?.pool : undefined);
   const shared = report.data && app && !pool && (report.data.groups.find((g) => g.apps.includes(app))?.apps.length ?? 0) > 1;
   return (
     <LayerCard>
       <LayerCard.Secondary className="flex items-center justify-between gap-2">
         <span>{title}</span>
-        {link && (
-          <Link href="/usage" className="text-sm font-normal text-kumo-link hover:underline">
-            Usage
+        {link && poolOf && (
+          <Link href={`/pools/${encodeURIComponent(poolOf)}`} className="text-sm font-normal text-kumo-link hover:underline">
+            Pool
           </Link>
         )}
       </LayerCard.Secondary>

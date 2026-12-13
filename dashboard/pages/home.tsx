@@ -1,3 +1,4 @@
+import { TierUsage } from "../components/tier-usage";
 import { useMemo, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Badge, Banner, Button, LayerCard, Select } from "@cloudflare/kumo";
@@ -240,6 +241,9 @@ export function HomePage() {
         <Banner variant="error">{overview.error.message}</Banner>
       )}
       {overview.data && <Analytics o={overview.data} />}
+      <div className="mt-6">
+        <TierUsage all title="Workers Free usage, all of Homeflare" />
+      </div>
       {machine && <Machine m={machine} />}
       {overview.data && <Activity o={overview.data} />}
     </div>

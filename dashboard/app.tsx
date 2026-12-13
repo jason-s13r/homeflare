@@ -40,7 +40,6 @@ import { BrowserPage } from "./pages/browser";
 import { ContainersPage } from "./pages/containers";
 import { StoragePage } from "./pages/storage";
 import { PoolsPage, PoolPage } from "./pages/pools";
-import { UsagePage } from "./pages/usage";
 
 type Gate =
   | { kind: "loading" }
@@ -123,7 +122,9 @@ export function App() {
               <PoolsPage domain={gate.domain} />
             </Route>
             <Route path="/pools/:name">{(p) => <PoolPage key={p.name} name={decodeURIComponent(p.name)} />}</Route>
-            <Route path="/usage" component={UsagePage} />
+            <Route path="/usage">
+              <Redirect replace to="/" />
+            </Route>
             <Route path="/kv" component={KVPage} />
             <Route path="/kv/:id">{(p) => <KVNamespacePage id={p.id} />}</Route>
             <Route path="/workflows" component={WorkflowsPage} />
