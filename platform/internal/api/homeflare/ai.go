@@ -22,7 +22,7 @@ import (
 
 func registerAI(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	a := func(f func(http.ResponseWriter, *http.Request, auth.Principal)) http.HandlerFunc {
-		return d.Require(auth.HomeflareAdmin, f)
+		return d.RequireRW(auth.AIRead, auth.AIEdit, f)
 	}
 	mux.HandleFunc("GET "+prefix+"/ai", a(h.getAI))
 	mux.HandleFunc("PUT "+prefix+"/ai/providers/{id}", a(h.putAIProvider))

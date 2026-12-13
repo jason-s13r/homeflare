@@ -13,9 +13,9 @@ import (
 )
 
 func registerPools(mux *http.ServeMux, d *api.Deps, h *handlers) {
-	mux.HandleFunc("GET "+prefix+"/pools", d.Require(auth.WorkersScriptsRead, h.listPools))
-	mux.HandleFunc("POST "+prefix+"/pools", d.Require(auth.WorkersScriptsEdit, h.createPool))
-	mux.HandleFunc("DELETE "+prefix+"/pools/{pool}", d.Require(auth.WorkersScriptsEdit, h.deletePool))
+	mux.HandleFunc("GET "+prefix+"/pools", d.Require(auth.PoolsRead, h.listPools))
+	mux.HandleFunc("POST "+prefix+"/pools", d.Require(auth.PoolsEdit, h.createPool))
+	mux.HandleFunc("DELETE "+prefix+"/pools/{pool}", d.Require(auth.PoolsEdit, h.deletePool))
 }
 
 // deletePool: DELETE /pools/{name or id}, only an empty pool.

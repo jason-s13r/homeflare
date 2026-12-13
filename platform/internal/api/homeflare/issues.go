@@ -12,9 +12,9 @@ import (
 )
 
 func registerIssues(mux *http.ServeMux, d *api.Deps, h *handlers) {
-	mux.HandleFunc("GET "+prefix+"/apps/{app}/issues", d.Require(auth.WorkersScriptsRead, h.issues))
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/issues", d.Require(auth.WorkersTailRead, h.issues))
 	mux.HandleFunc("PUT "+prefix+"/apps/{app}/issues/{id}", d.Require(auth.WorkersScriptsEdit, h.setIssue))
-	mux.HandleFunc("GET "+prefix+"/services/{name}/issues", d.Require(auth.WorkersScriptsRead, h.issues))
+	mux.HandleFunc("GET "+prefix+"/services/{name}/issues", d.Require(auth.WorkersTailRead, h.issues))
 	mux.HandleFunc("PUT "+prefix+"/services/{name}/issues/{id}", d.Require(auth.WorkersScriptsEdit, h.setIssue))
 }
 

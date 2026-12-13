@@ -29,7 +29,7 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	mux.HandleFunc("POST "+prefix+"/login", h.login)
 	mux.HandleFunc("POST "+prefix+"/logout", h.logout)
 	mux.HandleFunc("GET "+prefix+"/session", d.Require(auth.UserRead, h.session))
-	mux.HandleFunc("GET "+prefix+"/apps", d.Require(auth.WorkersScriptsRead, h.listApps))
+	mux.HandleFunc("GET "+prefix+"/apps", d.RequireAny(auth.WorkersScriptsRead, h.listApps))
 	mux.HandleFunc("GET "+prefix+"/apps/{app}", d.Require(auth.WorkersScriptsRead, h.getApp))
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/deployments", d.Require(auth.WorkersScriptsEdit, h.upload))
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/deployments/{id}/rollback", d.Require(auth.WorkersScriptsEdit, h.rollback))
@@ -411,9 +411,17 @@ func (h *handlers) appView(r *http.Request, a store.App) appView {
 	return v
 }
 
-func (h *handlers) listApps(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+func (h *handlers) listApps(w http.ResponseWriter, r *http.Request, p auth.Principal) {
 	var apps []store.App
-	h.d.Store.View(func(st store.State) { apps = st.Apps })
+	h.d.Store.View(func(st store.State) {
+		// A token limited to some pools and Workers lists only those.
+		sc := p.ScopeOf(auth.WorkersScriptsRead, st.Account.ID)
+		for _, a := range st.Apps {
+			if sc.Covers(auth.Target{Account: api.AppAccount(&st, a.Name), Worker: a.Name}) {
+				apps = append(apps, a)
+			}
+		}
+	})
 	out := make([]appView, 0, len(apps))
 	for _, a := range apps {
 		out = append(out, h.appView(r, a))

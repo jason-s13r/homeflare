@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Badge, Banner, Button, Checkbox, ClipboardText, Dialog, Empty, Input, LayerCard, Loader, Table } from "@cloudflare/kumo";
+import { Badge, Banner, Button, ClipboardText, Dialog, Empty, Input, LayerCard, Loader, Table } from "@cloudflare/kumo";
 import { KeyIcon, PlusIcon } from "@phosphor-icons/react";
 import { api, type Token } from "../api";
 import { ago, fullDate, notifyError, toasts, useLoad } from "../lib";
+import { everywhere, GroupPicker, ScopePicker, scopeEmpty, scopeResources, type TokenScope } from "../components/token-scope";
 import { PageHeader } from "../components/page-header";
 import { WranglerSetup } from "../components/account-ids";
 
@@ -68,6 +69,7 @@ function TokenRow({ token, onChange }: { token: Token; onChange: () => void }) {
             </Badge>
           ))}
         </span>
+        {token.homeflare_scope && <div className="mt-1 text-xs text-kumo-subtle">Only {token.homeflare_scope.join(", ")}</div>}
       </Table.Cell>
       <Table.Cell>
         <span title={fullDate(token.last_used_on)}>{token.last_used_on ? ago(token.last_used_on) : "Never"}</span>
@@ -148,6 +150,7 @@ function CreateToken({ domain, onDone }: { domain: string; onDone: () => void })
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
+  const [scope, setScope] = useState<TokenScope>(everywhere);
   const [expires, setExpires] = useState("");
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<Token>();
@@ -155,6 +158,7 @@ function CreateToken({ domain, onDone }: { domain: string; onDone: () => void })
   const reset = () => {
     setName("");
     setSelected([]);
+    setScope(everywhere);
     setExpires("");
     setCreated(undefined);
   };
@@ -164,7 +168,7 @@ function CreateToken({ domain, onDone }: { domain: string; onDone: () => void })
     setBusy(true);
     try {
       const expiresOn = expires ? new Date(`${expires}T23:59:59`).toISOString() : undefined;
-      setCreated(await api.createToken(name, selected, expiresOn));
+      setCreated(await api.createToken(name, selected, expiresOn, scopeResources(scope)));
       onDone();
     } catch (err) {
       notifyError(err, "Couldn't create the token");
@@ -206,15 +210,8 @@ function CreateToken({ domain, onDone }: { domain: string; onDone: () => void })
         ) : (
           <form onSubmit={submit} className="mt-4 flex flex-col gap-4">
             <Input label="Token name" value={name} onChange={(e) => setName(e.target.value)} placeholder="CI deploys" required />
-            {groups.data ? (
-              <Checkbox.Group legend="Permissions" value={selected} onValueChange={(v) => setSelected(v as string[])}>
-                {groups.data.map((g) => (
-                  <Checkbox.Item key={g.id} value={g.id} label={g.name} />
-                ))}
-              </Checkbox.Group>
-            ) : (
-              <Loader />
-            )}
+            {groups.data ? <GroupPicker groups={groups.data} value={selected} onChange={setSelected} /> : <Loader />}
+            <ScopePicker value={scope} onChange={setScope} />
             <Input
               label="Expires (optional)"
               type="date"
@@ -225,7 +222,7 @@ function CreateToken({ domain, onDone }: { domain: string; onDone: () => void })
             <p className="text-sm text-kumo-subtle">A token can't have more permissions than you do.</p>
             <div className="flex justify-end gap-2">
               <Dialog.Close render={(p) => <Button {...p}>Cancel</Button>} />
-              <Button type="submit" variant="primary" loading={busy} disabled={!name || selected.length === 0}>
+              <Button type="submit" variant="primary" loading={busy} disabled={!name || selected.length === 0 || scopeEmpty(scope)}>
                 Create token
               </Button>
             </div>

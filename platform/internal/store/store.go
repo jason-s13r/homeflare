@@ -224,12 +224,15 @@ type OAuthClient struct {
 // OAuthGrant is a sign-in a client holds: its refresh token (hashed) and
 // the API token it was last given. Deleting that token ends the grant.
 type OAuthGrant struct {
-	ID        string    `json:"id"`
-	Hash      string    `json:"hash"`
-	ClientID  string    `json:"client_id"`
-	UserID    string    `json:"user_id"`
-	TokenID   string    `json:"token_id"`
-	Scope     string    `json:"scope"`
+	ID       string `json:"id"`
+	Hash     string `json:"hash"`
+	ClientID string `json:"client_id"`
+	UserID   string `json:"user_id"`
+	TokenID  string `json:"token_id"`
+	Scope    string `json:"scope"`
+	// Policies are what the sign-in allowed, given to each token it issues
+	// (none: from Scope, as sign-ins before they could be chosen).
+	Policies  []Policy  `json:"policies,omitempty"`
 	CreatedOn time.Time `json:"created_on"`
 	ExpiresOn time.Time `json:"expires_on"`
 }

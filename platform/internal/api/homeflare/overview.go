@@ -14,8 +14,8 @@ import (
 // activity.
 
 func registerOverview(mux *http.ServeMux, d *api.Deps, h *handlers) {
-	mux.HandleFunc("GET "+prefix+"/overview", d.Require(auth.WorkersScriptsRead, h.overview))
-	mux.HandleFunc("GET "+prefix+"/builds", d.Require(auth.WorkersScriptsRead, h.allBuilds))
+	mux.HandleFunc("GET "+prefix+"/overview", d.Require(auth.AnalyticsRead, h.overview))
+	mux.HandleFunc("GET "+prefix+"/builds", d.Require(auth.BuildsRead, h.allBuilds))
 }
 
 type recentDeployment struct {

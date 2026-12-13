@@ -300,7 +300,10 @@ export type WebhookSettings = {
 export type MCPClient = {
   id: string;
   name: string;
-  access: "admin" | "read";
+  access: "admin" | "read" | "custom";
+  groups: string[];
+  /** The pools and Workers it's limited to; none: everything. */
+  scope?: string[];
   token_id: string;
   created_on: string;
   last_used_on?: string;
@@ -591,8 +594,11 @@ export type Token = {
     id: string;
     effect: string;
     permission_groups: { id: string; name?: string }[];
+    resources?: Record<string, string>;
   }[];
   value?: string;
+  /** The pools and Workers it's limited to; none: everything. */
+  homeflare_scope?: string[];
 };
 
 /** An account: a pool. homeflare_runtime is workerd or celld; homeflare_worker marks a pool of one. */
@@ -1665,11 +1671,11 @@ export const api = {
   tokens: () => get<Token[]>("/client/v4/user/tokens"),
   permissionGroups: () =>
     get<PermissionGroup[]>("/client/v4/user/tokens/permission_groups"),
-  createToken: (name: string, groupIds: string[], expiresOn?: string) =>
+  createToken: (name: string, groupIds: string[], expiresOn?: string, resources?: Record<string, string>) =>
     request<Token>("POST", "/client/v4/user/tokens", {
       name,
       policies: [
-        { effect: "allow", permission_groups: groupIds.map((id) => ({ id })) },
+        { effect: "allow", permission_groups: groupIds.map((id) => ({ id })), resources },
       ],
       expires_on: expiresOn || undefined,
     }).then((r) => r.result),

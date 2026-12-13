@@ -10,6 +10,9 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"slices"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/jason-s13r/homeflare/platform/internal/store"
@@ -50,8 +53,122 @@ type Principal struct {
 	User  store.User
 }
 
-// Can reports whether any allow policy grants one of the permission groups
-// and no deny policy removes it.
+// A policy's resources limit where it applies, as Cloudflare's do:
+//
+//	com.cloudflare.api.account.<id>   a pool, a Worker outside pools, or
+//	                                  Homeflare's own account (everything)
+//	com.cloudflare.api.account.*      every account
+//	com.homeflare.worker.<name>       one Worker, in a pool or not
+//
+// A policy naming none of them (as before resources limited tokens)
+// covers everything.
+const (
+	AccountResource = "com.cloudflare.api.account."
+	WorkerResource  = "com.homeflare.worker."
+)
+
+// Target is what a request acts on: an account ("" for Homeflare-wide
+// resources) and, when it's about one, a Worker.
+type Target struct {
+	Account, Worker string
+}
+
+// Scope is what a policy, or a token, covers.
+type Scope struct {
+	All      bool
+	Accounts []string
+	Workers  []string
+}
+
+// PolicyScope is what a policy covers; main is Homeflare's own account.
+func PolicyScope(pol store.Policy, main string) Scope {
+	var sc Scope
+	named := false
+	for k := range pol.Resources {
+		if id, ok := strings.CutPrefix(k, AccountResource); ok {
+			named = true
+			if id == "*" || id == main {
+				return Scope{All: true}
+			}
+			sc.Accounts = append(sc.Accounts, id)
+		} else if w, ok := strings.CutPrefix(k, WorkerResource); ok {
+			named = true
+			sc.Workers = append(sc.Workers, w)
+		}
+	}
+	if !named {
+		return Scope{All: true}
+	}
+	sort.Strings(sc.Accounts)
+	sort.Strings(sc.Workers)
+	return sc
+}
+
+// Covers reports whether the scope reaches t. Homeflare-wide resources
+// (t.Account "") need every account.
+func (sc Scope) Covers(t Target) bool {
+	return sc.All || (t.Account != "" && slices.Contains(sc.Accounts, t.Account)) || (t.Worker != "" && slices.Contains(sc.Workers, t.Worker))
+}
+
+// touches reports whether a deny policy's scope reaches any of t: for
+// Homeflare-wide resources, anything.
+func (sc Scope) touches(t Target) bool {
+	return sc.All || t.Account == "" || sc.Covers(t)
+}
+
+// CanOn reports whether the token holds perm on t. A deny policy that
+// grants perm and reaches t removes it.
+func (p Principal) CanOn(perm Permission, t Target, main string) bool {
+	allowed := false
+	for _, pol := range p.Token.Policies {
+		sc := PolicyScope(pol, main)
+		for _, g := range pol.PermissionGroups {
+			if !grants(g.ID, perm) {
+				continue
+			}
+			scoped := accountScoped(perm)
+			if pol.Effect == "deny" {
+				if !scoped || sc.touches(t) {
+					return false
+				}
+				continue
+			}
+			if !scoped || sc.Covers(t) {
+				allowed = true
+			}
+		}
+	}
+	return allowed
+}
+
+// ScopeOf is where the token holds perm, for filtering a listing.
+func (p Principal) ScopeOf(perm Permission, main string) Scope {
+	var out Scope
+	for _, pol := range p.Token.Policies {
+		if pol.Effect == "deny" {
+			continue
+		}
+		for _, g := range pol.PermissionGroups {
+			if !grants(g.ID, perm) {
+				continue
+			}
+			sc := PolicyScope(pol, main)
+			if sc.All {
+				return Scope{All: true}
+			}
+			out.Accounts = append(out.Accounts, sc.Accounts...)
+			out.Workers = append(out.Workers, sc.Workers...)
+		}
+	}
+	out.Accounts = slices.DeleteFunc(out.Accounts, func(a string) bool { return !p.CanOn(perm, Target{Account: a}, main) })
+	out.Workers = slices.DeleteFunc(out.Workers, func(w string) bool { return !p.CanOn(perm, Target{Account: "-", Worker: w}, main) })
+	slices.Sort(out.Accounts)
+	slices.Sort(out.Workers)
+	return Scope{Accounts: slices.Compact(out.Accounts), Workers: slices.Compact(out.Workers)}
+}
+
+// Can reports whether any allow policy grants perm, on any account, and
+// no deny policy removes it.
 func (p Principal) Can(perm Permission) bool {
 	allowed := false
 	for _, pol := range p.Token.Policies {

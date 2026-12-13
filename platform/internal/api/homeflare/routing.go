@@ -19,15 +19,15 @@ import (
 // and path routes in front of any hostname Homeflare serves).
 
 func registerRouting(mux *http.ServeMux, d *api.Deps, h *handlers) {
-	mux.HandleFunc("GET "+prefix+"/services", d.Require(auth.HomeflareAdmin, h.listServices))
-	mux.HandleFunc("GET "+prefix+"/services/candidates", d.Require(auth.HomeflareAdmin, h.serviceCandidates))
-	mux.HandleFunc("PUT "+prefix+"/services/{name}", d.Require(auth.HomeflareAdmin, h.putService))
-	mux.HandleFunc("DELETE "+prefix+"/services/{name}", d.Require(auth.HomeflareAdmin, h.deleteService))
-	mux.HandleFunc("GET "+prefix+"/rules", d.Require(auth.HomeflareAdmin, h.listRules))
-	mux.HandleFunc("POST "+prefix+"/rules", d.Require(auth.HomeflareAdmin, h.putRule))
-	mux.HandleFunc("PUT "+prefix+"/rules/{id}", d.Require(auth.HomeflareAdmin, h.putRule))
-	mux.HandleFunc("DELETE "+prefix+"/rules/{id}", d.Require(auth.HomeflareAdmin, h.deleteRule))
-	mux.HandleFunc("POST "+prefix+"/rules/{id}/move", d.Require(auth.HomeflareAdmin, h.moveRule))
+	mux.HandleFunc("GET "+prefix+"/services", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.listServices))
+	mux.HandleFunc("GET "+prefix+"/services/candidates", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.serviceCandidates))
+	mux.HandleFunc("PUT "+prefix+"/services/{name}", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.putService))
+	mux.HandleFunc("DELETE "+prefix+"/services/{name}", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.deleteService))
+	mux.HandleFunc("GET "+prefix+"/rules", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.listRules))
+	mux.HandleFunc("POST "+prefix+"/rules", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.putRule))
+	mux.HandleFunc("PUT "+prefix+"/rules/{id}", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.putRule))
+	mux.HandleFunc("DELETE "+prefix+"/rules/{id}", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.deleteRule))
+	mux.HandleFunc("POST "+prefix+"/rules/{id}/move", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.moveRule))
 }
 
 func (h *handlers) edge(w http.ResponseWriter) *edge.Service {

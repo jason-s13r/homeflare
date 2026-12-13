@@ -22,16 +22,16 @@ import (
 
 func registerRoutes(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	script := prefix + "/accounts/{account_id}/workers/scripts/{script_name}"
-	mux.HandleFunc("GET "+script+"/routes", d.Require(auth.WorkersScriptsRead, h.listScriptRoutes))
-	mux.HandleFunc("PUT "+script+"/routes", d.Require(auth.WorkersScriptsEdit, h.putScriptRoutes))
-	mux.HandleFunc("POST "+script+"/domains/changeset", d.Require(auth.WorkersScriptsEdit, h.domainChangeset))
-	mux.HandleFunc("PUT "+script+"/domains/records", d.Require(auth.WorkersScriptsEdit, h.putDomainRecords))
+	mux.HandleFunc("GET "+script+"/routes", d.Require(auth.RoutesRead, h.listScriptRoutes))
+	mux.HandleFunc("PUT "+script+"/routes", d.Require(auth.RoutesEdit, h.putScriptRoutes))
+	mux.HandleFunc("POST "+script+"/domains/changeset", d.Require(auth.RoutesEdit, h.domainChangeset))
+	mux.HandleFunc("PUT "+script+"/domains/records", d.Require(auth.RoutesEdit, h.putDomainRecords))
 	records := prefix + "/accounts/{account_id}/workers/domains/records"
-	mux.HandleFunc("GET "+records, d.Require(auth.WorkersScriptsRead, h.listDomains))
-	mux.HandleFunc("GET "+records+"/{domain_id}", d.Require(auth.WorkersScriptsRead, h.getDomain))
-	mux.HandleFunc("GET "+prefix+"/zones", d.Require(auth.WorkersScriptsRead, h.listZones))
-	mux.HandleFunc("GET "+prefix+"/zones/{zone}/workers/routes", d.Require(auth.WorkersScriptsRead, h.listZoneRoutes))
-	mux.HandleFunc("POST "+prefix+"/zones/{zone}/workers/routes", d.Require(auth.WorkersScriptsEdit, h.createZoneRoute))
+	mux.HandleFunc("GET "+records, d.Require(auth.RoutesRead, h.listDomains))
+	mux.HandleFunc("GET "+records+"/{domain_id}", d.Require(auth.RoutesRead, h.getDomain))
+	mux.HandleFunc("GET "+prefix+"/zones", d.Require(auth.RoutesRead, h.listZones))
+	mux.HandleFunc("GET "+prefix+"/zones/{zone}/workers/routes", d.Require(auth.RoutesRead, h.listZoneRoutes))
+	mux.HandleFunc("POST "+prefix+"/zones/{zone}/workers/routes", d.Require(auth.RoutesEdit, h.createZoneRoute))
 }
 
 type routeIn struct {

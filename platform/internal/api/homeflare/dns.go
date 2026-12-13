@@ -22,7 +22,7 @@ import (
 
 func registerDNS(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	a := func(f func(http.ResponseWriter, *http.Request, auth.Principal)) http.HandlerFunc {
-		return d.Require(auth.HomeflareAdmin, f)
+		return d.RequireRW(auth.DNSRead, auth.DNSEdit, f)
 	}
 	mux.HandleFunc("GET "+prefix+"/zones", a(h.listZones))
 	mux.HandleFunc("GET "+prefix+"/dns", a(h.getDNS))

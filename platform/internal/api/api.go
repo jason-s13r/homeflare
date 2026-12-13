@@ -3,6 +3,7 @@
 package api
 
 import (
+	"slices"
 	"context"
 	"encoding/json"
 	"github.com/jason-s13r/homeflare/platform/internal/aigw"
@@ -227,8 +228,47 @@ func sameOrigin(r *http.Request) bool {
 	return host == r.Host
 }
 
-// Require wraps h with authentication and a permission check.
+// Require wraps h with authentication and a permission check, on the
+// account the request acts on (RequestAccount): a token limited to some
+// pools and Workers reaches only those.
 func (d *Deps) Require(perm auth.Permission, h Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := d.Authenticate(w, r)
+		if !ok {
+			return
+		}
+		t, main := d.RequestTarget(r)
+		if !p.CanOn(perm, t, main) {
+			msg := "Authentication error: token lacks permission " + string(perm)
+			if p.Can(perm) {
+				if t.Account == "" {
+					msg += " for every pool and Worker (it's limited to some, and this request isn't about one)"
+				} else {
+					msg += " on this pool or Worker"
+				}
+			}
+			Fail(w, http.StatusForbidden, CodeAuthError, msg)
+			return
+		}
+		h(w, r, p)
+	}
+}
+
+// RequireRW is Require with read for GET and HEAD, write for the rest.
+func (d *Deps) RequireRW(read, write auth.Permission, h Handler) http.HandlerFunc {
+	rh, wh := d.Require(read, h), d.Require(write, h)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			rh(w, r)
+			return
+		}
+		wh(w, r)
+	}
+}
+
+// RequireAny is Require for a listing the handler filters to the accounts
+// the token reaches (Principal.Accounts): perm on any account is enough.
+func (d *Deps) RequireAny(perm auth.Permission, h Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := d.Authenticate(w, r)
 		if !ok {
@@ -240,6 +280,96 @@ func (d *Deps) Require(perm auth.Permission, h Handler) http.HandlerFunc {
 		}
 		h(w, r, p)
 	}
+}
+
+// RequestTarget is what a request acts on: the account its path names
+// (account_id, or the pool or Worker), as a pool's ID or a Worker's own
+// account ID, and the Worker (app or script_name). An account "" (none
+// named, or Homeflare's own account) is Homeflare-wide. main is
+// Homeflare's own account ID.
+func (d *Deps) RequestTarget(r *http.Request) (t auth.Target, main string) {
+	d.Store.View(func(st store.State) {
+		main = st.Account.ID
+		t.Worker = r.PathValue("script_name")
+		switch {
+		case r.PathValue("account_id") != "":
+			t.Account = AccountOf(&st, r.PathValue("account_id"))
+		case r.PathValue("app") != "":
+			t.Worker = r.PathValue("app")
+			t.Account = AppAccount(&st, t.Worker)
+		case r.PathValue("pool") != "":
+			if pl := st.FindPool(r.PathValue("pool")); pl != nil {
+				t.Account = pl.ID
+			} else {
+				t.Account = "pool:" + r.PathValue("pool")
+			}
+		}
+	})
+	return t, main
+}
+
+// AccountOf resolves an account_id (a pool's ID or name, a Worker's own
+// account ID or name, celld_<Worker>) to the account ID a token's
+// resources name; "" for Homeflare's own account.
+func AccountOf(st *store.State, id string) string {
+	if id == st.Account.ID {
+		return ""
+	}
+	if pl := st.FindPool(id); pl != nil {
+		return pl.ID
+	}
+	if app, ok := strings.CutPrefix(id, "celld_"); ok {
+		return store.FleetAccountID(app)
+	}
+	for _, a := range st.Apps {
+		if a.Runtime != store.PoolRuntime && (store.FleetAccountID(a.Name) == id || a.Name == id) {
+			return store.FleetAccountID(a.Name)
+		}
+	}
+	return id
+}
+
+// ScopeNames names where a token's allow policies apply, as "Pool <name>"
+// and "Worker <name>"; nil when they cover everything.
+func ScopeNames(st *store.State, pols []store.Policy) []string {
+	var out []string
+	for _, pol := range pols {
+		if pol.Effect == "deny" {
+			continue
+		}
+		sc := auth.PolicyScope(pol, st.Account.ID)
+		if sc.All {
+			return nil
+		}
+		for _, id := range sc.Accounts {
+			name := "Account " + id
+			if pl := st.FindPool(id); pl != nil {
+				name = "Pool " + pl.Name
+			}
+			for _, a := range st.Apps {
+				if a.Runtime != store.PoolRuntime && store.FleetAccountID(a.Name) == id {
+					name = "Worker " + a.Name
+				}
+			}
+			out = append(out, name)
+		}
+		for _, w := range sc.Workers {
+			out = append(out, "Worker "+w)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// AppAccount is the account of a Worker: its pool's, or its own outside
+// pools (also for a name no Worker has yet).
+func AppAccount(st *store.State, app string) string {
+	if a := st.FindApp(app); a != nil && a.Runtime == store.PoolRuntime {
+		if pl := st.FindPool(a.Pool); pl != nil {
+			return pl.ID
+		}
+	}
+	return store.FleetAccountID(app)
 }
 
 // touch records last use, at most every five minutes per token.

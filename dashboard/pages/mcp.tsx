@@ -175,9 +175,16 @@ function Clients({ d, onChange }: { d: MCPSettings; onChange: () => void }) {
           <Table.Body>
             {d.clients.map((c) => (
               <Table.Row key={c.id}>
-                <Table.Cell className="font-medium">{c.name}</Table.Cell>
+                <Table.Cell className="font-medium">
+                  {c.name}
+                  {c.scope && <div className="text-xs font-normal text-kumo-subtle">Only {c.scope.join(", ")}</div>}
+                </Table.Cell>
                 <Table.Cell>
-                  <Badge variant={c.access === "admin" ? "primary" : "neutral"}>{c.access === "admin" ? "Everything" : "Read only"}</Badge>
+                  <span title={c.groups.join(", ")}>
+                    <Badge variant={c.access === "admin" ? "primary" : "neutral"}>
+                      {c.access === "admin" ? "Everything" : c.access === "read" ? "Read only" : c.groups.join(", ")}
+                    </Badge>
+                  </span>
                 </Table.Cell>
                 <Table.Cell title={fullDate(c.created_on)}>{ago(c.created_on)}</Table.Cell>
                 <Table.Cell title={fullDate(c.last_used_on)}>{c.last_used_on ? ago(c.last_used_on) : "Never"}</Table.Cell>

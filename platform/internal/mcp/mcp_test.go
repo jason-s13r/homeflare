@@ -223,3 +223,44 @@ func TestBadSignIn(t *testing.T) {
 		t.Fatalf("http redirect elsewhere: %d", res.StatusCode)
 	}
 }
+
+func TestCustomAccess(t *testing.T) {
+	s, ts := setup(t)
+	_ = s.Store.Update(func(st *store.State) error {
+		st.Pools = append(st.Pools, store.Pool{ID: "p1", Name: "shop"})
+		return nil
+	})
+	c := noRedirect(ts)
+	_, reg := postJSON(t, c, ts.URL+"/oauth/register", "", map[string]any{"client_name": "Claude", "redirect_uris": []string{"https://claude.ai/cb"}})
+	verifier := "a-verifier-that-is-long-enough-for-pkce-0123456789"
+	dns, _ := auth.FindGroup("DNS Read")
+	form := url.Values{
+		"response_type": {"code"}, "client_id": {reg["client_id"].(string)}, "redirect_uri": {"https://claude.ai/cb"},
+		"code_challenge": {s256(verifier)}, "code_challenge_method": {"S256"},
+		"username": {"jo"}, "password": {"pw"}, "decision": {"allow"}, "access": {"custom"}, "limits": {"1"},
+	}
+	page, _ := c.Get(ts.URL + "/oauth/authorize?" + form.Encode())
+	b, _ := io.ReadAll(page.Body)
+	if !strings.Contains(string(b), "Pool shop") || !strings.Contains(string(b), "DNS Read") {
+		t.Fatalf("choices missing: %s", b)
+	}
+	// Nothing ticked: refused with a reason.
+	if res, _ := c.PostForm(ts.URL+"/oauth/authorize", form); res.StatusCode != 401 {
+		t.Fatalf("no groups: %d", res.StatusCode)
+	}
+	form.Set("group", dns.ID)
+	form.Set("target", "a:p1")
+	res, _ := c.PostForm(ts.URL+"/oauth/authorize", form)
+	loc, _ := url.Parse(res.Header.Get("Location"))
+	tr, _ := c.PostForm(ts.URL+"/oauth/token", url.Values{"grant_type": {"authorization_code"}, "code": {loc.Query().Get("code")},
+		"client_id": {reg["client_id"].(string)}, "redirect_uri": {"https://claude.ai/cb"}, "code_verifier": {verifier}})
+	if tr.StatusCode != 200 {
+		t.Fatalf("token: %d", tr.StatusCode)
+	}
+	var tok store.Token
+	s.Store.View(func(st store.State) { tok = st.Tokens[len(st.Tokens)-1] })
+	pol := tok.Policies[0]
+	if len(pol.PermissionGroups) != 1 || pol.PermissionGroups[0].ID != dns.ID || pol.Resources[auth.AccountResource+"p1"] != "*" || len(pol.Resources) != 1 {
+		t.Fatalf("policy: %+v", pol)
+	}
+}

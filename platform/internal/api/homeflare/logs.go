@@ -16,20 +16,20 @@ import (
 )
 
 func registerLogs(mux *http.ServeMux, d *api.Deps, h *handlers) {
-	mux.HandleFunc("GET "+prefix+"/apps/{app}/logs", d.Require(auth.WorkersScriptsRead, h.queryLogs))
-	mux.HandleFunc("GET "+prefix+"/apps/{app}/logs/live", d.Require(auth.WorkersScriptsRead, h.liveLogs))
-	mux.HandleFunc("GET "+prefix+"/apps/{app}/metrics", d.Require(auth.WorkersScriptsRead, h.metrics))
-	mux.HandleFunc("GET "+prefix+"/apps/{app}/logs/stats", d.Require(auth.WorkersScriptsRead, h.logStats))
-	mux.HandleFunc("GET "+prefix+"/logs/stats", d.Require(auth.WorkersScriptsRead, h.logStats))
-	mux.HandleFunc("GET "+prefix+"/services/{name}/logs/stats", d.Require(auth.WorkersScriptsRead, h.logStats))
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/logs", d.Require(auth.WorkersTailRead, h.queryLogs))
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/logs/live", d.Require(auth.WorkersTailRead, h.liveLogs))
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/metrics", d.Require(auth.AnalyticsRead, h.metrics))
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/logs/stats", d.Require(auth.WorkersTailRead, h.logStats))
+	mux.HandleFunc("GET "+prefix+"/logs/stats", d.Require(auth.WorkersTailRead, h.logStats))
+	mux.HandleFunc("GET "+prefix+"/services/{name}/logs/stats", d.Require(auth.WorkersTailRead, h.logStats))
 	// Across Workers: every app, or ?apps=a,b.
-	mux.HandleFunc("GET "+prefix+"/logs", d.Require(auth.WorkersScriptsRead, h.queryLogs))
-	mux.HandleFunc("GET "+prefix+"/logs/live", d.Require(auth.WorkersScriptsRead, h.liveLogs))
-	mux.HandleFunc("GET "+prefix+"/metrics", d.Require(auth.WorkersScriptsRead, h.metrics))
+	mux.HandleFunc("GET "+prefix+"/logs", d.Require(auth.WorkersTailRead, h.queryLogs))
+	mux.HandleFunc("GET "+prefix+"/logs/live", d.Require(auth.WorkersTailRead, h.liveLogs))
+	mux.HandleFunc("GET "+prefix+"/metrics", d.Require(auth.AnalyticsRead, h.metrics))
 	// A Service's access logs, from Caddy.
-	mux.HandleFunc("GET "+prefix+"/services/{name}/logs", d.Require(auth.WorkersScriptsRead, h.queryLogs))
-	mux.HandleFunc("GET "+prefix+"/services/{name}/logs/live", d.Require(auth.WorkersScriptsRead, h.liveLogs))
-	mux.HandleFunc("GET "+prefix+"/services/{name}/metrics", d.Require(auth.WorkersScriptsRead, h.metrics))
+	mux.HandleFunc("GET "+prefix+"/services/{name}/logs", d.Require(auth.WorkersTailRead, h.queryLogs))
+	mux.HandleFunc("GET "+prefix+"/services/{name}/logs/live", d.Require(auth.WorkersTailRead, h.liveLogs))
+	mux.HandleFunc("GET "+prefix+"/services/{name}/metrics", d.Require(auth.AnalyticsRead, h.metrics))
 }
 
 // logsApps is the apps a request covers: the {app} in its path, or every

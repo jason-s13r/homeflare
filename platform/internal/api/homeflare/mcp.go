@@ -18,9 +18,13 @@ func registerMCP(mux *http.ServeMux, d *api.Deps, h *handlers) {
 }
 
 type mcpClientView struct {
-	ID         string     `json:"id"` // the grant's
-	Name       string     `json:"name"`
-	Access     string     `json:"access"` // admin | read
+	ID     string `json:"id"` // the grant's
+	Name   string `json:"name"`
+	Access string `json:"access"` // admin | read | custom
+	// Groups and Scope are the token's permission groups and the pools and
+	// Workers it's limited to (none: everything).
+	Groups     []string   `json:"groups"`
+	Scope      []string   `json:"scope,omitempty"`
 	TokenID    string     `json:"token_id"`
 	CreatedOn  time.Time  `json:"created_on"`
 	LastUsedOn *time.Time `json:"last_used_on,omitempty"`
@@ -57,6 +61,8 @@ func (h *handlers) mcpView(r *http.Request) mcpView {
 			c := mcpClientView{ID: g.ID, Name: "MCP client", Access: "admin", TokenID: g.TokenID, CreatedOn: g.CreatedOn, ExpiresOn: g.ExpiresOn}
 			if g.Scope == "homeflare:read" {
 				c.Access = "read"
+			} else if g.Scope == "custom" {
+				c.Access = "custom"
 			}
 			for _, x := range st.OAuthClients {
 				if x.ID == g.ClientID {
@@ -67,6 +73,12 @@ func (h *handlers) mcpView(r *http.Request) mcpView {
 			for _, t := range st.Tokens {
 				if t.ID == g.TokenID {
 					c.LastUsedOn, live = t.LastUsedOn, t.Status == "active"
+					c.Scope = api.ScopeNames(&st, t.Policies)
+					for _, pol := range t.Policies {
+						for _, pg := range pol.PermissionGroups {
+							c.Groups = append(c.Groups, pg.Name)
+						}
+					}
 				}
 			}
 			if live {

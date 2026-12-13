@@ -20,7 +20,7 @@ import (
 var containerNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$`)
 
 func registerContainers(mux *http.ServeMux, d *api.Deps, h *handlers) {
-	admin := func(f api.Handler) http.HandlerFunc { return d.Require(auth.HomeflareAdmin, f) }
+	admin := func(f api.Handler) http.HandlerFunc { return d.RequireRW(auth.SystemRead, auth.SystemEdit, f) }
 	mux.HandleFunc("GET "+prefix+"/containers", admin(h.listContainers))
 	mux.HandleFunc("POST "+prefix+"/containers", admin(h.createContainer))
 	mux.HandleFunc("POST "+prefix+"/containers/{name}/{action}", admin(h.containerAction))

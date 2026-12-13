@@ -11,9 +11,9 @@ import (
 )
 
 func registerDomains(mux *http.ServeMux, d *api.Deps, h *handlers) {
-	mux.HandleFunc("GET "+prefix+"/apps/{app}/domains", d.Require(auth.WorkersScriptsRead, h.listDomains))
-	mux.HandleFunc("PUT "+prefix+"/domains/{hostname}", d.Require(auth.WorkersScriptsEdit, h.putDomain))
-	mux.HandleFunc("DELETE "+prefix+"/domains/{hostname}", d.Require(auth.WorkersScriptsEdit, h.deleteDomain))
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/domains", d.Require(auth.RoutesRead, h.listDomains))
+	mux.HandleFunc("PUT "+prefix+"/domains/{hostname}", d.Require(auth.RoutesEdit, h.putDomain))
+	mux.HandleFunc("DELETE "+prefix+"/domains/{hostname}", d.Require(auth.RoutesEdit, h.deleteDomain))
 }
 
 func (h *handlers) domains(app string) []store.Hostname {

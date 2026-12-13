@@ -27,16 +27,16 @@ import (
 // their output (Podman's logs, the unit's journal) and resource use.
 
 func registerProcesses(mux *http.ServeMux, d *api.Deps, h *handlers) {
-	mux.HandleFunc("GET "+prefix+"/processes", d.Require(auth.HomeflareAdmin, h.listProcesses))
-	mux.HandleFunc("GET "+prefix+"/processes/logs", d.Require(auth.HomeflareAdmin, h.allProcessLogs))
-	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/logs", d.Require(auth.HomeflareAdmin, h.processLogs))
-	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/logs/live", d.Require(auth.HomeflareAdmin, h.processLiveLogs))
-	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/resources", d.Require(auth.HomeflareAdmin, h.processResources))
-	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/inspect", d.Require(auth.HomeflareAdmin, h.processInspect))
-	mux.HandleFunc("GET "+prefix+"/disk-usage", d.Require(auth.HomeflareAdmin, h.diskUsage))
-	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/app-metrics", d.Require(auth.HomeflareAdmin, h.processAppMetrics))
-	mux.HandleFunc("PUT "+prefix+"/processes/{kind}/{name}/app-metrics", d.Require(auth.HomeflareAdmin, h.setProcessAppMetrics))
-	mux.HandleFunc("GET "+prefix+"/services/{name}/process", d.Require(auth.HomeflareAdmin, h.serviceProcessGet))
+	mux.HandleFunc("GET "+prefix+"/processes", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.listProcesses))
+	mux.HandleFunc("GET "+prefix+"/processes/logs", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.allProcessLogs))
+	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/logs", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.processLogs))
+	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/logs/live", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.processLiveLogs))
+	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/resources", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.processResources))
+	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/inspect", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.processInspect))
+	mux.HandleFunc("GET "+prefix+"/disk-usage", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.diskUsage))
+	mux.HandleFunc("GET "+prefix+"/processes/{kind}/{name}/app-metrics", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.processAppMetrics))
+	mux.HandleFunc("PUT "+prefix+"/processes/{kind}/{name}/app-metrics", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.setProcessAppMetrics))
+	mux.HandleFunc("GET "+prefix+"/services/{name}/process", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.serviceProcessGet))
 }
 
 // serviceProcessGet says what runs a service: {"key", "kind", "name", "auto"},

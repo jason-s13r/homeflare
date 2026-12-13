@@ -14,9 +14,9 @@ import (
 // `wrangler tail`: create a session, then stream it over a WebSocket.
 func registerTails(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	tails := prefix + "/accounts/{account_id}/workers/scripts/{script_name}/tails"
-	mux.HandleFunc("POST "+tails, d.Require(auth.WorkersScriptsRead, h.createTail))
-	mux.HandleFunc("GET "+tails, d.Require(auth.WorkersScriptsRead, h.listTails))
-	mux.HandleFunc("DELETE "+tails+"/{id}", d.Require(auth.WorkersScriptsRead, h.deleteTail))
+	mux.HandleFunc("POST "+tails, d.Require(auth.WorkersTailRead, h.createTail))
+	mux.HandleFunc("GET "+tails, d.Require(auth.WorkersTailRead, h.listTails))
+	mux.HandleFunc("DELETE "+tails+"/{id}", d.Require(auth.WorkersTailRead, h.deleteTail))
 	// The session id in the URL is the credential, as with Cloudflare's tail URLs.
 	mux.HandleFunc("GET /homeflare/v1/tail/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if d.Telemetry == nil {

@@ -34,29 +34,54 @@ const (
 	maxClients = 50
 )
 
-// readGroups are the read-only permission groups.
-var readGroups = []string{
-	"a1b6f3c0e1d24f7f9a2b3c4d5e6f7001", "a1b6f3c0e1d24f7f9a2b3c4d5e6f7004", "a1b6f3c0e1d24f7f9a2b3c4d5e6f7005",
-	"a1b6f3c0e1d24f7f9a2b3c4d5e6f7008", "a1b6f3c0e1d24f7f9a2b3c4d5e6f700a", "a1b6f3c0e1d24f7f9a2b3c4d5e6f700c",
-	"a1b6f3c0e1d24f7f9a2b3c4d5e6f700e",
+// readGroups are the read-only permission groups: every "... Read" but
+// API Tokens Read.
+func readGroups() []string {
+	var out []string
+	for _, g := range auth.PermissionGroups {
+		if strings.HasSuffix(g.Name, " Read") && g.Name != "API Tokens Read" {
+			out = append(out, g.ID)
+		}
+	}
+	return out
 }
 
-func policies(scope string) []store.Policy {
-	groups := []string{auth.AdminGroupID}
+// policies is the token policy for a sign-in's groups, on every account
+// or the chosen pools ("a:<id>") and Workers ("w:<name>").
+func policies(groups []string, targets []string) []store.Policy {
+	refs := make([]store.PermissionRef, 0, len(groups))
+	for _, g := range groups {
+		if pg, ok := auth.FindGroup(g); ok {
+			refs = append(refs, store.PermissionRef{ID: pg.ID, Name: pg.Name})
+		}
+	}
+	res := map[string]string{}
+	for _, t := range targets {
+		if id, ok := strings.CutPrefix(t, "a:"); ok {
+			res[auth.AccountResource+id] = "*"
+		} else if w, ok := strings.CutPrefix(t, "w:"); ok {
+			res[auth.WorkerResource+w] = "*"
+		}
+	}
+	if len(res) == 0 {
+		res[auth.AccountResource+"*"] = "*"
+	}
+	return []store.Policy{{ID: auth.NewID(), Effect: "allow", Resources: res, PermissionGroups: refs}}
+}
+
+// scopePolicies is the policy of a sign-in from before choices: everything
+// or read only, everywhere.
+func scopePolicies(scope string) []store.Policy {
 	if scope == scopeRead {
-		groups = readGroups
+		return policies(readGroups(), nil)
 	}
-	refs := make([]store.PermissionRef, len(groups))
-	for i, g := range groups {
-		pg, _ := auth.FindGroup(g)
-		refs[i] = store.PermissionRef{ID: g, Name: pg.Name}
-	}
-	return []store.Policy{{ID: auth.NewID(), Effect: "allow", Resources: map[string]string{"com.cloudflare.api.account.*": "*"}, PermissionGroups: refs}}
+	return policies([]string{auth.AdminGroupID}, nil)
 }
 
 // pendingCode is an authorization code waiting to be exchanged.
 type pendingCode struct {
 	clientID, redirectURI, challenge, userID, scope string
+	policies                                        []store.Policy
 	expires                                         time.Time
 }
 
@@ -226,7 +251,10 @@ var authorizePage = template.Must(template.New("authorize").Parse(`<!DOCTYPE htm
 <title>Sign in to Homeflare</title>
 <style>
 body{font:15px/1.5 system-ui,sans-serif;background:#111;color:#eee;display:grid;place-items:center;min-height:100vh;margin:0}
-form{background:#1b1b1b;border:1px solid #333;border-radius:10px;padding:24px;width:min(360px,90vw)}
+form{background:#1b1b1b;border:1px solid #333;border-radius:10px;padding:24px;width:min(420px,90vw);margin:24px 0}
+details{margin-top:12px;border:1px solid #333;border-radius:6px;padding:8px 10px}summary{cursor:pointer;color:#ccc}
+.checks label{display:flex;gap:8px;align-items:center;margin:6px 0;color:#ddd;font-size:14px}.checks input{width:auto}
+.checks .sub{margin-left:22px}.hint{font-size:12px;color:#999;margin:6px 0 0}
 h1{font-size:18px;margin:0 0 4px}p{color:#aaa;margin:0 0 16px}label{display:block;margin:12px 0 4px;color:#ccc}
 input,select{width:100%;box-sizing:border-box;padding:8px;border-radius:6px;border:1px solid #444;background:#111;color:#eee;font:inherit}
 .row{display:flex;gap:8px;margin-top:20px}button{flex:1;padding:9px;border-radius:6px;border:1px solid #444;background:#222;color:#eee;font:inherit;cursor:pointer}
@@ -242,7 +270,17 @@ button.allow{background:#2f6b3f;border-color:#2f6b3f}.who{font-size:13px}.err{co
 <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
 <label for="s">Access</label><select id="s" name="access">
 <option value="homeflare"{{if eq .Scope "homeflare"}} selected{{end}}>Everything (admin)</option>
-<option value="homeflare:read"{{if eq .Scope "homeflare:read"}} selected{{end}}>Read only</option></select>
+<option value="homeflare:read"{{if eq .Scope "homeflare:read"}} selected{{end}}>Read only</option>
+<option value="custom"{{if eq .Scope "custom"}} selected{{end}}>Only the permissions ticked below</option></select>
+<details{{if eq .Scope "custom"}} open{{end}}><summary>Permissions</summary><div class="checks">
+{{range .Groups}}<label><input type="checkbox" name="group" value="{{.ID}}"{{if .Checked}} checked{{end}}>{{.Name}}</label>{{end}}
+</div><p class="hint">Used when Access is "Only the permissions ticked below".</p></details>
+<details{{if not .Everywhere}} open{{end}}><summary>Pools and Workers</summary><div class="checks">
+<input type="hidden" name="limits" value="1"><label><input type="checkbox" name="everywhere" value="1"{{if .Everywhere}} checked{{end}}>All of them, and Homeflare-wide settings</label>
+{{range .Pools}}<label><input type="checkbox" name="target" value="a:{{.ID}}"{{if .Checked}} checked{{end}}>Pool {{.Name}}</label>
+{{range .Workers}}<label class="sub"><input type="checkbox" name="target" value="w:{{.Name}}"{{if .Checked}} checked{{end}}>{{.Name}}</label>{{end}}{{end}}
+{{range .Loose}}<label><input type="checkbox" name="target" value="a:{{.ID}}"{{if .Checked}} checked{{end}}>Worker {{.Name}}</label>{{end}}
+</div><p class="hint">Untick "All" and tick pools or Workers to limit the client to them: a pool covers its Workers and storage.</p></details>
 {{if .Error}}<div class="err">{{.Error}}</div>{{end}}
 <div class="row"><button name="decision" value="deny" formnovalidate>Deny</button><button class="allow" name="decision" value="allow">Allow</button></div>
 </form></body></html>`))
@@ -307,6 +345,10 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	if strings.Contains(" "+p["scope"]+" ", " "+scopeRead+" ") && !strings.Contains(" "+p["scope"]+" ", " "+scopeFull+" ") {
 		scope = scopeRead
 	}
+	posted := r.Method == http.MethodPost
+	if a := r.Form.Get("access"); posted && (a == scopeRead || a == scopeFull || a == "custom") {
+		scope = a
+	}
 	show := func(msg string) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		// form-action covers the redirect after Allow or Deny too, so the
@@ -316,7 +358,11 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		if msg != "" {
 			w.WriteHeader(http.StatusUnauthorized)
 		}
-		_ = authorizePage.Execute(w, map[string]any{"Client": client.Name, "Domain": cimdHost(client.ID), "Host": r.Host, "Hidden": p, "Scope": scope, "Error": msg})
+		data := s.choices(r.Form, posted)
+		for k, v := range map[string]any{"Client": client.Name, "Domain": cimdHost(client.ID), "Host": r.Host, "Hidden": p, "Scope": scope, "Error": msg} {
+			data[k] = v
+		}
+		_ = authorizePage.Execute(w, data)
 	}
 	if r.Method != http.MethodPost {
 		show("")
@@ -326,8 +372,26 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		back(url.Values{"error": {"access_denied"}})
 		return
 	}
-	if a := r.Form.Get("access"); a == scopeRead || a == scopeFull {
-		scope = a
+	var groups []string
+	switch scope {
+	case scopeFull:
+		groups = []string{auth.AdminGroupID}
+	case scopeRead:
+		groups = readGroups()
+	default:
+		groups = r.Form["group"]
+		if len(groups) == 0 {
+			show("Tick at least one permission, or choose Everything or Read only.")
+			return
+		}
+	}
+	var targets []string
+	if r.Form.Get("limits") == "1" && r.Form.Get("everywhere") != "1" {
+		targets = r.Form["target"]
+		if len(targets) == 0 {
+			show("Tick at least one pool or Worker, or All of them.")
+			return
+		}
 	}
 	now := s.now()
 	if s.limit.blocked(now) {
@@ -356,7 +420,8 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	code := auth.NewSecret()
-	s.codes.put(code, pendingCode{clientID: client.ID, redirectURI: p["redirect_uri"], challenge: p["code_challenge"], userID: user.ID, scope: scope, expires: now.Add(codeTTL)})
+	s.codes.put(code, pendingCode{clientID: client.ID, redirectURI: p["redirect_uri"], challenge: p["code_challenge"], userID: user.ID, scope: scope,
+		policies: policies(groups, targets), expires: now.Add(codeTTL)})
 	back(url.Values{"code": {code}})
 }
 
@@ -395,7 +460,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 			oauthError(w, 400, "invalid_grant", "the code verifier doesn't match")
 			return
 		}
-		s.issue(w, "", p.clientID, p.userID, p.scope)
+		s.issue(w, "", p.clientID, p.userID, p.scope, p.policies)
 	case "refresh_token":
 		h := auth.Hash(f.Get("refresh_token"))
 		var g *store.OAuthGrant
@@ -426,7 +491,11 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 			oauthError(w, 400, "invalid_grant", "the sign-in was revoked")
 			return
 		}
-		s.issue(w, g.ID, g.ClientID, g.UserID, g.Scope)
+		pols := g.Policies
+		if len(pols) == 0 {
+			pols = scopePolicies(g.Scope)
+		}
+		s.issue(w, g.ID, g.ClientID, g.UserID, g.Scope, pols)
 	default:
 		oauthError(w, 400, "unsupported_grant_type", "grant_type must be authorization_code or refresh_token")
 	}
@@ -434,7 +503,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 
 // issue creates the client's API token and refresh token; for a refresh
 // (grant set) the previous token goes.
-func (s *Server) issue(w http.ResponseWriter, grant, clientID, userID, scope string) {
+func (s *Server) issue(w http.ResponseWriter, grant, clientID, userID, scope string, pols []store.Policy) {
 	now := s.now()
 	access, refresh := auth.NewSecret(), auth.NewSecret()
 	expires := now.Add(accessTTL)
@@ -447,12 +516,12 @@ func (s *Server) issue(w http.ResponseWriter, grant, clientID, userID, scope str
 		}
 		t := store.Token{
 			ID: auth.NewID(), UserID: userID, Name: "MCP: " + name, Hash: auth.Hash(access), Status: "active",
-			Policies: policies(scope), IssuedOn: now, ModifiedOn: now, ExpiresOn: &expires,
+			Policies: freshIDs(pols), IssuedOn: now, ModifiedOn: now, ExpiresOn: &expires,
 		}
 		if grant == "" {
 			st.OAuthGrants = append(st.OAuthGrants, store.OAuthGrant{
 				ID: auth.NewID(), Hash: auth.Hash(refresh), ClientID: clientID, UserID: userID, TokenID: t.ID,
-				Scope: scope, CreatedOn: now, ExpiresOn: now.Add(refreshTTL),
+				Scope: scope, Policies: pols, CreatedOn: now, ExpiresOn: now.Add(refreshTTL),
 			})
 		} else {
 			for i := range st.OAuthGrants {
@@ -476,4 +545,49 @@ func (s *Server) issue(w http.ResponseWriter, grant, clientID, userID, scope str
 		"access_token": access, "token_type": "Bearer", "expires_in": int(accessTTL.Seconds()),
 		"refresh_token": refresh, "scope": scope,
 	})
+}
+
+// freshIDs copies policies with new IDs, for a new token.
+func freshIDs(pols []store.Policy) []store.Policy {
+	out := make([]store.Policy, len(pols))
+	for i, p := range pols {
+		p.ID = auth.NewID()
+		out[i] = p
+	}
+	return out
+}
+
+type choice struct {
+	ID, Name string
+	Checked  bool
+	Workers  []choice
+}
+
+// choices are the sign-in page's permission groups, pools (with their
+// Workers) and Workers outside pools, ticked as the form had them.
+func (s *Server) choices(f url.Values, posted bool) map[string]any {
+	ticked := func(k, v string) bool { return slices.Contains(f[k], v) }
+	var groups []choice
+	for _, g := range auth.PermissionGroups {
+		groups = append(groups, choice{ID: g.ID, Name: g.Name, Checked: ticked("group", g.ID)})
+	}
+	var pools, loose []choice
+	s.Store.View(func(st store.State) {
+		for _, pl := range st.Pools {
+			c := choice{ID: pl.ID, Name: pl.Name, Checked: ticked("target", "a:"+pl.ID)}
+			for _, a := range st.Apps {
+				if a.Runtime == store.PoolRuntime && a.Pool == pl.Name {
+					c.Workers = append(c.Workers, choice{Name: a.Name, Checked: ticked("target", "w:"+a.Name)})
+				}
+			}
+			pools = append(pools, c)
+		}
+		for _, a := range st.Apps {
+			if a.Runtime != store.PoolRuntime {
+				id := store.FleetAccountID(a.Name)
+				loose = append(loose, choice{ID: id, Name: a.Name, Checked: ticked("target", "a:"+id)})
+			}
+		}
+	})
+	return map[string]any{"Groups": groups, "Pools": pools, "Loose": loose, "Everywhere": !posted || f.Get("limits") != "1" || f.Get("everywhere") == "1"}
 }

@@ -11,7 +11,7 @@ import (
 )
 
 func registerUsage(mux *http.ServeMux, d *api.Deps, h *handlers) {
-	mux.HandleFunc("GET "+prefix+"/usage", d.Require(auth.WorkersScriptsRead, h.usageReport))
+	mux.HandleFunc("GET "+prefix+"/usage", d.Require(auth.AnalyticsRead, h.usageReport))
 }
 
 // usageReport: GET /usage[?month=2006-01] — the month's usage of each pool

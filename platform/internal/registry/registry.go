@@ -99,14 +99,18 @@ func (s *Service) allowed(password string, push bool) bool {
 	}
 	var p auth.Principal
 	var err error
-	s.Store.View(func(st store.State) { p, err = auth.Verify(st, password, s.now()) })
+	var main string
+	s.Store.View(func(st store.State) { p, err = auth.Verify(st, password, s.now()); main = st.Account.ID })
 	if err != nil {
 		return false
 	}
+	// The registry holds every Worker's images: a token as the password
+	// needs its permission everywhere (a limited one uses the credentials
+	// the containers API hands out for its account).
 	if push {
-		return p.Can(auth.WorkersScriptsEdit)
+		return p.CanOn(auth.WorkersScriptsEdit, auth.Target{}, main)
 	}
-	return p.Can(auth.WorkersScriptsRead)
+	return p.CanOn(auth.WorkersScriptsRead, auth.Target{}, main)
 }
 
 // AuthFile writes a containers-auth.json for this registry with a pull

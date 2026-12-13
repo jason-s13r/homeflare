@@ -23,16 +23,16 @@ import (
 // Fleet buckets belong to celld, so they're read-only here.
 
 func registerS3(mux *http.ServeMux, d *api.Deps, h *handlers) {
-	mux.HandleFunc("GET "+prefix+"/s3/buckets", d.Require(auth.HomeflareAdmin, h.s3Buckets))
-	mux.HandleFunc("POST "+prefix+"/s3/buckets", d.Require(auth.HomeflareAdmin, h.s3CreateBucket))
-	mux.HandleFunc("DELETE "+prefix+"/s3/buckets/{bucket}", d.Require(auth.HomeflareAdmin, h.s3DeleteBucket))
-	mux.HandleFunc("GET "+prefix+"/s3/buckets/{bucket}/objects", d.Require(auth.HomeflareAdmin, h.s3List))
-	mux.HandleFunc("GET "+prefix+"/s3/buckets/{bucket}/object", d.Require(auth.HomeflareAdmin, h.s3Get))
-	mux.HandleFunc("PUT "+prefix+"/s3/buckets/{bucket}/object", d.Require(auth.HomeflareAdmin, h.s3Put))
-	mux.HandleFunc("DELETE "+prefix+"/s3/buckets/{bucket}/object", d.Require(auth.HomeflareAdmin, h.s3Delete))
-	mux.HandleFunc("GET "+prefix+"/s3/keys", d.Require(auth.HomeflareAdmin, h.s3Keys))
-	mux.HandleFunc("POST "+prefix+"/s3/keys", d.Require(auth.HomeflareAdmin, h.s3CreateKey))
-	mux.HandleFunc("DELETE "+prefix+"/s3/keys/{key}", d.Require(auth.HomeflareAdmin, h.s3DeleteKey))
+	mux.HandleFunc("GET "+prefix+"/s3/buckets", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.s3Buckets))
+	mux.HandleFunc("POST "+prefix+"/s3/buckets", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.s3CreateBucket))
+	mux.HandleFunc("DELETE "+prefix+"/s3/buckets/{bucket}", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.s3DeleteBucket))
+	mux.HandleFunc("GET "+prefix+"/s3/buckets/{bucket}/objects", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.s3List))
+	mux.HandleFunc("GET "+prefix+"/s3/buckets/{bucket}/object", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.s3Get))
+	mux.HandleFunc("PUT "+prefix+"/s3/buckets/{bucket}/object", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.s3Put))
+	mux.HandleFunc("DELETE "+prefix+"/s3/buckets/{bucket}/object", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.s3Delete))
+	mux.HandleFunc("GET "+prefix+"/s3/keys", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.s3Keys))
+	mux.HandleFunc("POST "+prefix+"/s3/keys", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.s3CreateKey))
+	mux.HandleFunc("DELETE "+prefix+"/s3/keys/{key}", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.s3DeleteKey))
 }
 
 // StandalonePrefix starts the names of buckets made in the S3 manager.

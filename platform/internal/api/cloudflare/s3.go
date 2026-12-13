@@ -66,6 +66,8 @@ type s3req struct {
 	r      *http.Request
 	p      auth.Principal
 	scope  string
+	target auth.Target // the account, for a token limited to some
+	main   string
 	bucket string
 	key    string
 	body   io.Reader
@@ -86,6 +88,9 @@ func (s *S3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q.scope = scope
+	s.h.d.Store.View(func(st store.State) {
+		q.target, q.main = auth.Target{Account: api.AccountOf(&st, label)}, st.Account.ID
+	})
 	rest := strings.TrimPrefix(r.URL.Path, "/")
 	if q.bucket == "" {
 		q.bucket, q.key, _ = strings.Cut(rest, "/")
@@ -141,13 +146,13 @@ func (s *S3) route(q *s3req) *s3Error {
 	r, qs := q.r, q.r.URL.Query()
 	has := func(k string) bool { _, ok := qs[k]; return ok }
 	read := func() *s3Error {
-		if !q.p.Can(auth.R2Read) {
+		if !q.p.CanOn(auth.R2Read, q.target, q.main) {
 			return &s3Error{403, "AccessDenied", "The token lacks Workers R2 Storage Read"}
 		}
 		return nil
 	}
 	write := func() *s3Error {
-		if !q.p.Can(auth.R2Edit) {
+		if !q.p.CanOn(auth.R2Edit, q.target, q.main) {
 			return &s3Error{403, "AccessDenied", "The token lacks Workers R2 Storage Write"}
 		}
 		return nil

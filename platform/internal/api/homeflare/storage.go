@@ -21,9 +21,9 @@ import (
 // can break a fleet.
 
 func registerStorage(mux *http.ServeMux, d *api.Deps, h *handlers) {
-	mux.HandleFunc("GET "+prefix+"/storage", d.Require(auth.HomeflareAdmin, h.storageInfo))
-	mux.HandleFunc("GET "+prefix+"/storage/{app}/list", d.Require(auth.HomeflareAdmin, h.storageList))
-	mux.HandleFunc("GET "+prefix+"/storage/{app}/object", d.Require(auth.HomeflareAdmin, h.storageObject))
+	mux.HandleFunc("GET "+prefix+"/storage", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.storageInfo))
+	mux.HandleFunc("GET "+prefix+"/storage/{app}/list", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.storageList))
+	mux.HandleFunc("GET "+prefix+"/storage/{app}/object", d.RequireRW(auth.SystemRead, auth.SystemEdit, h.storageObject))
 }
 
 // fleetLocation splits an app's fleet into bucket and key prefix.

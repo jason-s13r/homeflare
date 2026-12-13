@@ -45,9 +45,9 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	mux.HandleFunc("POST "+prefix+"/user/tokens", d.Require(auth.TokensWrite, h.createToken))
 	mux.HandleFunc("GET "+prefix+"/user/tokens/{id}", d.Require(auth.TokensRead, h.getToken))
 	mux.HandleFunc("DELETE "+prefix+"/user/tokens/{id}", d.Require(auth.TokensWrite, h.deleteToken))
-	mux.HandleFunc("GET "+prefix+"/accounts", d.Require(auth.AccountRead, h.listAccounts))
-	mux.HandleFunc("GET "+prefix+"/accounts/{account_id}", d.Require(auth.AccountRead, h.getAccount))
-	mux.HandleFunc("GET "+prefix+"/memberships", d.Require(auth.AccountRead, h.memberships))
+	mux.HandleFunc("GET "+prefix+"/accounts", d.RequireAny(auth.AccountRead, h.listAccounts))
+	mux.HandleFunc("GET "+prefix+"/accounts/{account_id}", d.RequireAny(auth.AccountRead, h.getAccount))
+	mux.HandleFunc("GET "+prefix+"/memberships", d.RequireAny(auth.AccountRead, h.memberships))
 	mux.HandleFunc("GET "+prefix+"/accounts/{account_id}/workers/scripts", d.Require(auth.WorkersScriptsRead, h.listScripts))
 	secrets := prefix + "/accounts/{account_id}/workers/scripts/{script_name}/secrets"
 	mux.HandleFunc("GET "+secrets, d.Require(auth.WorkersScriptsRead, h.listSecrets))
@@ -112,13 +112,16 @@ type tokenView struct {
 	LastUsedOn *time.Time     `json:"last_used_on,omitempty"`
 	Policies   []store.Policy `json:"policies"`
 	Value      string         `json:"value,omitempty"`
+	// Scope names the pools and Workers the token is limited to (none:
+	// everything).
+	Scope []string `json:"homeflare_scope,omitempty"`
 }
 
-func view(t store.Token, now time.Time) tokenView {
+func view(st *store.State, t store.Token, now time.Time) tokenView {
 	return tokenView{
 		ID: t.ID, Name: t.Name, Status: auth.TokenStatus(t, now),
 		IssuedOn: t.IssuedOn, ModifiedOn: t.ModifiedOn, ExpiresOn: t.ExpiresOn,
-		LastUsedOn: t.LastUsedOn, Policies: t.Policies,
+		LastUsedOn: t.LastUsedOn, Policies: t.Policies, Scope: api.ScopeNames(st, t.Policies),
 	}
 }
 
@@ -127,7 +130,7 @@ func (h *handlers) listTokens(w http.ResponseWriter, r *http.Request, p auth.Pri
 	h.d.Store.View(func(st store.State) {
 		for _, t := range st.Tokens {
 			if t.UserID == p.User.ID {
-				out = append(out, view(t, h.d.Now()))
+				out = append(out, view(&st, t, h.d.Now()))
 			}
 		}
 	})
@@ -140,7 +143,7 @@ func (h *handlers) getToken(w http.ResponseWriter, r *http.Request, p auth.Princ
 	h.d.Store.View(func(st store.State) {
 		for _, t := range st.Tokens {
 			if t.ID == id && t.UserID == p.User.ID {
-				v := view(t, h.d.Now())
+				v := view(&st, t, h.d.Now())
 				found = &v
 			}
 		}
@@ -188,10 +191,11 @@ func (h *handlers) createToken(w http.ResponseWriter, r *http.Request, p auth.Pr
 				api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "unknown permission group "+g.ID+g.Name)
 				return
 			}
-			// A token can't grant more than its creator holds.
+			// A token can't grant more than its creator holds, where it
+			// grants it.
 			for _, perm := range grp.Permissions() {
-				if pol.Effect == "allow" && !p.Can(perm) {
-					api.Fail(w, http.StatusForbidden, api.CodeAuthError, "can't grant "+grp.Name+": your token lacks it")
+				if pol.Effect == "allow" && !h.canGrant(p, perm, *pol) {
+					api.Fail(w, http.StatusForbidden, api.CodeAuthError, "can't grant "+grp.Name+" there: your token lacks it")
 					return
 				}
 			}
@@ -212,9 +216,30 @@ func (h *handlers) createToken(w http.ResponseWriter, r *http.Request, p auth.Pr
 		api.Fail(w, http.StatusInternalServerError, api.CodeInternal, "save token: "+err.Error())
 		return
 	}
-	v := view(tok, now)
+	var v tokenView
+	h.d.Store.View(func(st store.State) { v = view(&st, tok, now) })
 	v.Value = secret
 	api.OK(w, http.StatusOK, v)
+}
+
+// canGrant reports whether p holds perm everywhere pol would grant it.
+func (h *handlers) canGrant(p auth.Principal, perm auth.Permission, pol store.Policy) bool {
+	ok := true
+	h.d.Store.View(func(st store.State) {
+		main := st.Account.ID
+		sc := auth.PolicyScope(pol, main)
+		if sc.All {
+			ok = p.CanOn(perm, auth.Target{}, main)
+			return
+		}
+		for _, a := range sc.Accounts {
+			ok = ok && p.CanOn(perm, auth.Target{Account: a}, main)
+		}
+		for _, w := range sc.Workers {
+			ok = ok && p.CanOn(perm, auth.Target{Account: api.AppAccount(&st, w), Worker: w}, main)
+		}
+	})
+	return ok
 }
 
 func (h *handlers) deleteToken(w http.ResponseWriter, r *http.Request, p auth.Principal) {
@@ -398,16 +423,49 @@ func inScope(scope, pool string, st store.State, app string) bool {
 	return false
 }
 
-func (h *handlers) listAccounts(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	api.List(w, h.accounts())
+func (h *handlers) listAccounts(w http.ResponseWriter, r *http.Request, p auth.Principal) {
+	api.List(w, h.visibleAccounts(p))
 }
 
-func (h *handlers) getAccount(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+// visibleAccounts are the accounts a token reaches: all of them, those its
+// resources name, and those of the Workers they name.
+func (h *handlers) visibleAccounts(p auth.Principal) []map[string]any {
+	all := h.accounts()
+	var main string
+	var sc auth.Scope
+	reach := map[string]bool{}
+	h.d.Store.View(func(st store.State) {
+		main = st.Account.ID
+		sc = p.ScopeOf(auth.AccountRead, main)
+		for _, a := range sc.Accounts {
+			reach[a] = true
+		}
+		for _, w := range sc.Workers {
+			reach[api.AppAccount(&st, w)] = true
+		}
+	})
+	if sc.All {
+		return all
+	}
+	out := []map[string]any{}
+	for _, a := range all {
+		if reach[a["id"].(string)] {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func (h *handlers) getAccount(w http.ResponseWriter, r *http.Request, p auth.Principal) {
 	if a := h.account(); a["id"] == r.PathValue("account_id") {
+		if !p.CanOn(auth.AccountRead, auth.Target{}, a["id"].(string)) {
+			api.Fail(w, http.StatusForbidden, api.CodeAuthError, "Authentication error: token lacks permission "+string(auth.AccountRead)+" for every pool and Worker")
+			return
+		}
 		api.OK(w, http.StatusOK, a)
 		return
 	}
-	for _, a := range h.accounts() {
+	for _, a := range h.visibleAccounts(p) {
 		if a["id"] == r.PathValue("account_id") {
 			api.OK(w, http.StatusOK, a)
 			return
@@ -418,7 +476,7 @@ func (h *handlers) getAccount(w http.ResponseWriter, r *http.Request, _ auth.Pri
 
 func (h *handlers) memberships(w http.ResponseWriter, r *http.Request, p auth.Principal) {
 	var out []map[string]any
-	for _, a := range h.accounts() {
+	for _, a := range h.visibleAccounts(p) {
 		out = append(out, map[string]any{
 			"id":      p.User.ID + "-" + a["id"].(string),
 			"status":  "accepted",
