@@ -309,7 +309,9 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	show := func(msg string) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
+		// form-action covers the redirect after Allow or Deny too, so the
+		// client's redirect origin is allowed with the page's own.
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"+cspOrigin(p["redirect_uri"])+"; frame-ancestors 'none'")
 		w.Header().Set("X-Frame-Options", "DENY")
 		if msg != "" {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -356,6 +358,16 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	code := auth.NewSecret()
 	s.codes.put(code, pendingCode{clientID: client.ID, redirectURI: p["redirect_uri"], challenge: p["code_challenge"], userID: user.ID, scope: scope, expires: now.Add(codeTTL)})
 	back(url.Values{"code": {code}})
+}
+
+// cspOrigin is " <origin>" of a redirect URI, for a CSP source list; ""
+// when it has characters a source can't.
+func cspOrigin(u string) string {
+	p, err := url.Parse(u)
+	if err != nil || p.Host == "" || strings.Trim(p.Host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]") != "" {
+		return ""
+	}
+	return " " + p.Scheme + "://" + p.Host
 }
 
 func s256(verifier string) string {

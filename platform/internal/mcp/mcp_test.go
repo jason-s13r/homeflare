@@ -86,6 +86,10 @@ func signIn(t *testing.T, ts *httptest.Server, access string) map[string]any {
 	if page.StatusCode != 200 || !strings.Contains(string(b), "Allow Claude to use Homeflare?") {
 		t.Fatalf("authorize page: %d %s", page.StatusCode, b)
 	}
+	// Browsers apply form-action to the redirect after Allow.
+	if csp := page.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self' https://claude.ai;") {
+		t.Fatalf("CSP blocks the redirect back: %s", csp)
+	}
 	res, err := c.PostForm(ts.URL+"/oauth/authorize", form)
 	if err != nil {
 		t.Fatal(err)
