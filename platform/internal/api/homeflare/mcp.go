@@ -15,6 +15,53 @@ func registerMCP(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+prefix+"/settings/mcp", d.Require(auth.HomeflareAdmin, h.getMCP))
 	mux.HandleFunc("PUT "+prefix+"/settings/mcp", d.Require(auth.HomeflareAdmin, h.putMCP))
 	mux.HandleFunc("DELETE "+prefix+"/settings/mcp/clients/{id}", d.Require(auth.HomeflareAdmin, h.deleteMCPClient))
+	mux.HandleFunc("GET "+prefix+"/settings/api", d.RequireAny(auth.TokensRead, h.getPublicAPI))
+	mux.HandleFunc("PUT "+prefix+"/settings/api", d.Require(auth.HomeflareAdmin, h.putPublicAPI))
+}
+
+// The API's public hostname: through the tunnel, for API tokens only.
+type publicAPIView struct {
+	webhooksView
+	// LANURL is the API at api.<domain>, always on.
+	LANURL    string `json:"lan_url"`
+	PublicURL string `json:"public_url,omitempty"`
+}
+
+func (h *handlers) publicAPIView(r *http.Request) publicAPIView {
+	v := publicAPIView{LANURL: h.apiBase(r) + "/client/v4"}
+	if h.d.Edge != nil {
+		e := h.d.Edge.API()
+		v.Enabled, v.Hostname, v.Tunnel = e.Enabled, e.Host.Name, h.d.Edge.CanPublish()
+		v.Status, v.Error, v.Note, v.Warning = e.Host.Status, e.Host.Error, e.Host.Note, e.Host.Warning
+		if e.Enabled {
+			v.PublicURL = "https://" + e.Host.Name + "/client/v4"
+		}
+	}
+	return v
+}
+
+func (h *handlers) getPublicAPI(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	api.OK(w, http.StatusOK, h.publicAPIView(r))
+}
+
+// putPublicAPI: {"enabled": true, "hostname": "homeflare-api.example.com"}.
+func (h *handlers) putPublicAPI(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	var req struct {
+		Enabled  bool   `json:"enabled"`
+		Hostname string `json:"hostname"`
+	}
+	if !api.DecodeJSON(w, r, &req) {
+		return
+	}
+	if h.d.Edge == nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeUnsupported, "custom domains aren't set up on this Homeflare (HOMEFLARE_EDGE_DIR)")
+		return
+	}
+	if _, err := h.d.Edge.SetAPI(r.Context(), req.Hostname, req.Enabled); err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, h.publicAPIView(r))
 }
 
 type mcpClientView struct {

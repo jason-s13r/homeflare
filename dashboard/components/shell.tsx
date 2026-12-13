@@ -31,7 +31,7 @@ import {
   SignOutIcon,
   StackIcon,
   TreeStructureIcon,
-  type Icon, CirclesThreeIcon, GaugeIcon } from "@phosphor-icons/react";
+  type Icon, CirclesThreeIcon, GaugeIcon, WebhooksLogoIcon } from "@phosphor-icons/react";
 import { useRecordVisits } from "./recents";
 import { api, type User } from "../api";
 import { notifyError } from "../lib";
@@ -203,6 +203,9 @@ function UserMenu(props: { user: User; domain: string; version: string; onLogout
         </DropdownMenu.Item>
         <DropdownMenu.Item icon={RobotIcon} onClick={() => navigate("/mcp")}>
           MCP server
+        </DropdownMenu.Item>
+        <DropdownMenu.Item icon={WebhooksLogoIcon} onClick={() => navigate("/webhooks")}>
+          Webhooks
         </DropdownMenu.Item>
         <DropdownMenu.Item icon={CubeIcon} onClick={() => navigate("/system")}>
           Homeflare system

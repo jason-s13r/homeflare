@@ -35,6 +35,7 @@ import { QueueDetailPage, QueuesPage } from "./pages/queues";
 import { MediaPage } from "./pages/media";
 import { AIPage } from "./pages/ai";
 import { MCPPage } from "./pages/mcp";
+import { WebhooksPage } from "./pages/webhooks";
 import { BrowserPage } from "./pages/browser";
 import { ContainersPage } from "./pages/containers";
 import { StoragePage } from "./pages/storage";
@@ -141,6 +142,7 @@ export function App() {
             <Route path="/ai" component={AIPage} />
             <Route path="/browser" component={BrowserPage} />
             <Route path="/mcp" component={MCPPage} />
+            <Route path="/webhooks" component={WebhooksPage} />
             <Route path="/containers" component={ContainersPage} />
             <Route path="/storage" component={StoragePage} />
             <Route path="/domains" component={DomainsPage} />

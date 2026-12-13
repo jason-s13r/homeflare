@@ -295,6 +295,25 @@ export type WebhookSettings = {
   tunnel: boolean;
   api_url: string;
   path: string;
+  /** Workers connected to git, and where their webhooks go. */
+  hooks: GitHook[];
+};
+
+export type GitHook = {
+  app: string;
+  repo: string;
+  branch: string;
+  poll: boolean;
+  /** Homeflare created the webhook on the git host. */
+  hook_created: boolean;
+  /** It sends somewhere other than webhook_url now. */
+  hook_stale: boolean;
+  webhook_url: string;
+};
+
+export type PublicAPISettings = Omit<WebhookSettings, "api_url" | "path" | "hooks"> & {
+  lan_url: string;
+  public_url?: string;
 };
 
 export type MCPClient = {
@@ -310,7 +329,7 @@ export type MCPClient = {
   expires_on: string;
 };
 
-export type MCPSettings = Omit<WebhookSettings, "api_url" | "path"> & {
+export type MCPSettings = Omit<WebhookSettings, "api_url" | "path" | "hooks"> & {
   lan_url: string;
   public_url?: string;
   clients: MCPClient[];
@@ -1540,6 +1559,8 @@ export const api = {
     request<null>("DELETE", `/homeflare/v1/rules/${id}`),
   moveRule: (id: string, up: boolean) =>
     request<Rule[]>("POST", `/homeflare/v1/rules/${id}/move`, { up }),
+  publicAPISettings: () => get<PublicAPISettings>("/homeflare/v1/settings/api"),
+  putPublicAPISettings: (body: { enabled: boolean; hostname: string }) => request<PublicAPISettings>("PUT", "/homeflare/v1/settings/api", body).then((r) => r.result),
   webhookSettings: () =>
     get<WebhookSettings>("/homeflare/v1/settings/webhooks"),
   putWebhookSettings: (body: { enabled: boolean; hostname: string }) =>

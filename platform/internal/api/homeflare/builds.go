@@ -34,7 +34,7 @@ func registerBuilds(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("DELETE "+prefix+"/git/accounts/{id}", d.Require(auth.BuildsEdit, h.removeAccount))
 	mux.HandleFunc("GET "+prefix+"/git/accounts/{id}/repos", d.Require(auth.BuildsEdit, h.accountRepos))
 	mux.HandleFunc("POST "+prefix+"/git/branches", d.Require(auth.BuildsEdit, h.branches))
-	mux.HandleFunc("GET "+prefix+"/settings/webhooks", d.Require(auth.WorkersScriptsRead, h.getWebhooks))
+	mux.HandleFunc("GET "+prefix+"/settings/webhooks", d.RequireAny(auth.BuildsRead, h.getWebhooks))
 	mux.HandleFunc("PUT "+prefix+"/settings/webhooks", d.Require(auth.HomeflareAdmin, h.putWebhooks))
 	mux.HandleFunc("GET "+prefix+"/apps/{app}/builds", d.Require(auth.BuildsRead, h.listBuilds))
 	mux.HandleFunc("POST "+prefix+"/apps/{app}/builds", d.Require(auth.BuildsEdit, h.startBuild))
@@ -122,12 +122,43 @@ func (h *handlers) webhooksView(r *http.Request) webhooksView {
 	return v
 }
 
-func (h *handlers) getWebhooks(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
-	api.OK(w, http.StatusOK, h.webhooksView(r))
+// hookView is one Worker's git connection, as the Webhooks page lists it.
+type hookView struct {
+	App    string `json:"app"`
+	Repo   string `json:"repo"`
+	Branch string `json:"branch"`
+	Poll   bool   `json:"poll"`
+	// HookCreated: Homeflare created the webhook on the git host; HookStale:
+	// it sends somewhere other than WebhookURL now.
+	HookCreated bool   `json:"hook_created"`
+	HookStale   bool   `json:"hook_stale"`
+	WebhookURL  string `json:"webhook_url"`
+}
+
+func (h *handlers) getWebhooks(w http.ResponseWriter, r *http.Request, p auth.Principal) {
+	out := struct {
+		webhooksView
+		Hooks []hookView `json:"hooks"`
+	}{webhooksView: h.webhooksView(r), Hooks: []hookView{}}
+	base := h.webhookBase(r)
+	h.d.Store.View(func(st store.State) {
+		sc := p.ScopeOf(auth.BuildsRead, st.Account.ID)
+		for _, a := range st.Apps {
+			if a.Git == nil || !sc.Covers(auth.Target{Account: api.AppAccount(&st, a.Name), Worker: a.Name}) {
+				continue
+			}
+			url := base + prefix + "/apps/" + a.Name + "/git/webhook"
+			out.Hooks = append(out.Hooks, hookView{
+				App: a.Name, Repo: a.Git.Repo, Branch: a.Git.Branch, Poll: a.Git.Poll,
+				HookCreated: a.Git.WebhookID != "", HookStale: a.Git.WebhookID != "" && a.Git.WebhookURL != url, WebhookURL: url,
+			})
+		}
+	})
+	api.OK(w, http.StatusOK, out)
 }
 
 // putWebhooks: {"enabled": true, "hostname": "hooks.example.com"}.
-func (h *handlers) putWebhooks(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+func (h *handlers) putWebhooks(w http.ResponseWriter, r *http.Request, p auth.Principal) {
 	var req struct {
 		Enabled  bool   `json:"enabled"`
 		Hostname string `json:"hostname"`
@@ -143,7 +174,7 @@ func (h *handlers) putWebhooks(w http.ResponseWriter, r *http.Request, _ auth.Pr
 		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
 		return
 	}
-	api.OK(w, http.StatusOK, h.webhooksView(r))
+	h.getWebhooks(w, r, p)
 }
 
 // apiBase is the API's public origin: https://api.<domain>.

@@ -362,7 +362,7 @@ func firstLabel(name string) string {
 func (s *Service) applyRoutes(ctx context.Context) {
 	// Archived Workers' domains stay listed but aren't served.
 	var all []store.Hostname
-	var hooks, mcp *store.WebhookEndpoint
+	var hooks, mcp, apiHost *store.WebhookEndpoint
 	var rules []proxy.Rule
 	targets := map[string]target{}
 	s.Store.View(func(st store.State) {
@@ -371,7 +371,7 @@ func (s *Service) applyRoutes(ctx context.Context) {
 				all = append(all, h)
 			}
 		}
-		hooks, mcp = st.Webhooks, st.MCP
+		hooks, mcp, apiHost = st.Webhooks, st.MCP, st.API
 		rules = append(s.defaultDomainRules(st), proxyRules(st)...)
 		for _, h := range all {
 			targets[h.App] = appTarget(&st, h.App)
@@ -389,6 +389,10 @@ func (s *Service) applyRoutes(ctx context.Context) {
 	if mcp != nil && mcp.Enabled && s.Platform != "" {
 		routes = append(routes, proxy.Route{Host: mcp.Host.Name, Upstream: s.Platform, Public: true, Paths: MCPPaths})
 		public = append(public, mcp.Host.Name)
+	}
+	if apiHost != nil && apiHost.Enabled && s.Platform != "" {
+		routes = append(routes, proxy.Route{Host: apiHost.Host.Name, Upstream: s.Platform, Public: true, Paths: APIPaths})
+		public = append(public, apiHost.Host.Name)
 	}
 	for _, h := range all {
 		t := targets[h.App]
@@ -548,7 +552,7 @@ const WebhookPath = "/homeflare/v1/apps/*/git/webhook"
 func (s *Service) isWebhookHost(name string) bool {
 	found := false
 	s.Store.View(func(st store.State) {
-		for _, e := range []*store.WebhookEndpoint{st.Webhooks, st.MCP} {
+		for _, e := range []*store.WebhookEndpoint{st.Webhooks, st.MCP, st.API} {
 			found = found || (e != nil && e.Host.Name == name)
 		}
 	})
@@ -582,6 +586,26 @@ func (s *Service) MCP() store.WebhookEndpoint {
 		}
 	})
 	return out
+}
+
+// APIPaths are the paths the public API hostname passes on.
+var APIPaths = []string{"/client/v4", "/client/v4/*", "/homeflare/v1/*"}
+
+// API is the public API hostname setting (zero if never set).
+func (s *Service) API() store.WebhookEndpoint {
+	var out store.WebhookEndpoint
+	s.Store.View(func(st store.State) {
+		if st.API != nil {
+			out = *st.API
+		}
+	})
+	return out
+}
+
+// SetAPI turns the public API hostname on or off, or renames it: a Caddy
+// route that passes only APIPaths to the platform.
+func (s *Service) SetAPI(ctx context.Context, name string, enabled bool) (store.WebhookEndpoint, error) {
+	return s.setEndpoint(ctx, name, enabled, "api", s.API, func(st *store.State) **store.WebhookEndpoint { return &st.API })
 }
 
 // SetWebhooks turns the public webhook hostname on or off, or renames it.
@@ -623,7 +647,7 @@ func (s *Service) setEndpoint(ctx context.Context, name string, enabled bool, so
 			if st.FindHostname(name) != nil {
 				taken = "a Worker's domain"
 			}
-			for _, e := range []*store.WebhookEndpoint{st.Webhooks, st.MCP} {
+			for _, e := range []*store.WebhookEndpoint{st.Webhooks, st.MCP, st.API} {
 				if e != nil && e.Host.Source != source && e.Host.Name == name {
 					taken = "used by " + e.Host.Source
 				}

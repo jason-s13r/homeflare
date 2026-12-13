@@ -4,6 +4,7 @@ import { KeyIcon, PlusIcon } from "@phosphor-icons/react";
 import { api, type Token } from "../api";
 import { ago, fullDate, notifyError, toasts, useLoad } from "../lib";
 import { everywhere, GroupPicker, ScopePicker, scopeEmpty, scopeResources, type TokenScope } from "../components/token-scope";
+import { Copyable, PublicHostname } from "../components/public-hostname";
 import { PageHeader } from "../components/page-header";
 import { WranglerSetup } from "../components/account-ids";
 
@@ -22,6 +23,7 @@ export function TokensPage({ domain }: { domain: string }) {
           </>
         }
       />
+      <PublicAPI />
       {error && <Banner variant="error">{error.message}</Banner>}
       {loading && !data && <Loader />}
       {data && data.length === 0 && (
@@ -53,6 +55,25 @@ export function TokensPage({ domain }: { domain: string }) {
         </LayerCard>
       )}
     </>
+  );
+}
+
+/** The API's addresses, and its public hostname through the tunnel. */
+function PublicAPI() {
+  const { data: d, reload } = useLoad(api.publicAPISettings);
+  if (!d) return null;
+  return (
+    <LayerCard className="mb-4 p-0">
+      <LayerCard.Secondary className="font-medium">API address</LayerCard.Secondary>
+      <LayerCard.Primary className="space-y-3">
+        <Copyable label="On your network (CLOUDFLARE_API_BASE_URL)" text={d.lan_url} />
+        <Copyable label="From the internet" text={d.public_url} empty="Off: turn on a public hostname below" />
+        <PublicHostname d={d} what="The API" sub="homeflare-api" save={api.putPublicAPISettings} onChange={reload}>
+          A public hostname, through the Cloudflare Tunnel, that passes only the API to Homeflare, for CI and scripts outside your network: every call
+          needs an API token, and password sign-in isn't available there.
+        </PublicHostname>
+      </LayerCard.Primary>
+    </LayerCard>
   );
 }
 

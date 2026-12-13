@@ -1093,6 +1093,7 @@ func usageAppSubject(app string) string { return "usage-app:" + app }
 
 // hostAllows keeps each of the platform's hostnames to its own job, as
 // Caddy does in front of it: api.<domain> answers only the API,
+// the API's public hostname the API except password sign-in,
 // mcp.<domain> (and the MCP server's public hostname) only the MCP endpoint
 // and its sign-in, registry.<domain> only the registry, and dash.<domain>
 // the Dashboard and the API it calls (same origin, so its session cookie
@@ -1108,15 +1109,21 @@ func hostAllows(domain string, e *edge.Service, r *http.Request) bool {
 	api := p == "/client/v4" || strings.HasPrefix(p, "/client/v4/") || strings.HasPrefix(p, "/homeflare/v1/") || p == "/healthz"
 	mcp := p == "/mcp" || strings.HasPrefix(p, "/oauth/") || strings.HasPrefix(p, "/.well-known/oauth-")
 	registry := p == "/v2" || strings.HasPrefix(p, "/v2/")
-	publicMCP := false
+	publicMCP, publicAPI := false, false
 	if e != nil {
 		if m := e.MCP(); m.Enabled && strings.EqualFold(m.Host.Name, host) {
 			publicMCP = true
+		}
+		if a := e.API(); a.Enabled && strings.EqualFold(a.Host.Name, host) {
+			publicAPI = true
 		}
 	}
 	switch {
 	case host == "api."+domain:
 		return api
+	case publicAPI:
+		// API tokens only: no password sign-in from the internet.
+		return api && p != "/homeflare/v1/login"
 	case host == "mcp."+domain || publicMCP:
 		return mcp
 	case host == "registry."+domain:

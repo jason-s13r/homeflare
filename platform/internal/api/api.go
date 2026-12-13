@@ -3,7 +3,6 @@
 package api
 
 import (
-	"slices"
 	"context"
 	"encoding/json"
 	"github.com/jason-s13r/homeflare/platform/internal/aigw"
@@ -18,6 +17,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
