@@ -154,6 +154,8 @@ export function WorkerGraph({ app, focus }: { app: App; focus?: boolean }) {
       </Card>,
     );
 
+  const inPool = (rt.data?.runtime ?? app.runtime_name) === "pool";
+  const pool = rt.data?.pool ?? app.pool ?? "default";
   const center = [
     <Card key="worker" focus={focus} icon={CodeIcon} title={app.name} href={focus ? undefined : workerPath(app.name)} meta={<Status label={label} dot={dot} />}>
       <Rows
@@ -165,18 +167,30 @@ export function WorkerGraph({ app, focus }: { app: App; focus?: boolean }) {
               ] as [string, ReactNode][])
             : []),
           ["Source", cur?.git ? "git" : (cur?.source ?? "—")],
+          ...(inPool
+            ? ([
+                [
+                  "Runs in",
+                  <a href={`/pools/${encodeURIComponent(pool)}`} className="text-kumo-link hover:underline">
+                    workerd pool {pool}
+                  </a>,
+                ],
+                ["Durable Objects", rt.data ? (rt.data.durable_objects ?? []).reduce((a, d) => a + d.instances, 0).toLocaleString() : "…"],
+              ] as [string, ReactNode][])
+            : []),
           [
             "Observability",
             <span className="flex gap-2">
               <a href={workerPath(app.name, "logs")} className="text-kumo-link hover:underline">Logs</a>
               <a href={workerPath(app.name, "metrics")} className="text-kumo-link hover:underline">Metrics</a>
-              <a href={workerPath(app.name, "runtime")} className="text-kumo-link hover:underline">Runtime</a>
+              {!inPool && <a href={workerPath(app.name, "runtime")} className="text-kumo-link hover:underline">Runtime</a>}
             </span>,
           ],
         ]}
       />
     </Card>,
-    <RuntimeCard key="runtime" app={app} rt={rt.data} error={rt.error} />,
+    // A pool's Worker shows its pool above; a Worker of its own, its runtime below.
+    ...(inPool ? [] : [<RuntimeCard key="runtime" app={app} rt={rt.data} error={rt.error} />]),
   ];
   return <Diagram left={left} center={center} right={right} />;
 }
@@ -188,8 +202,8 @@ function doHref(app: App, cls: string) {
   return b ? `/durable-objects/${b.id}` : "/durable-objects";
 }
 
-// RuntimeCard is where the Worker runs: its workerd pool, or its own celld
-// pool with the storage it keeps its data in.
+// RuntimeCard is where a Worker of its own runs: its celld pool, with the
+// storage it keeps its data in. (A pool's Worker names its pool instead.)
 function RuntimeCard({ app, rt, error }: { app: App; rt?: RuntimeInfo; error?: Error }) {
   const dos = rt?.durable_objects ?? [];
   const objects = dos.reduce((a, d) => a + d.instances, 0);
@@ -200,15 +214,6 @@ function RuntimeCard({ app, rt, error }: { app: App; rt?: RuntimeInfo; error?: E
       ))}
     </Section>
   );
-  if ((rt?.runtime ?? app.runtime_name) === "pool") {
-    const pool = rt?.pool ?? app.pool ?? "default";
-    return (
-      <Card icon={CpuIcon} title={`workerd pool ${pool}`} href="/pools" meta={rt?.status?.state}>
-        <Rows rows={[["Instances", rt?.units?.length ?? "…"], ["Durable Objects", objects.toLocaleString()]]} />
-        {doSection}
-      </Card>
-    );
-  }
   const live = (rt?.nodes ?? []).filter((n) => n.live);
   const sum = (k: string) => live.reduce((a, n) => a + (Number(n.stats?.[k]) || 0), 0);
   return (

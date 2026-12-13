@@ -176,11 +176,6 @@ export function Canvas({ children, label, actions }: { children: ReactNode; labe
           {children}
         </div>
       </div>
-      {actions && (
-        <div data-no-pan className="absolute right-2 top-2 flex items-center gap-1 rounded-lg bg-kumo-base p-1 shadow-sm ring ring-kumo-line">
-          {actions}
-        </div>
-      )}
       <button
         type="button"
         data-no-pan
@@ -193,6 +188,12 @@ export function Canvas({ children, label, actions }: { children: ReactNode; labe
         {expanded ? "Less" : "More"}
       </button>
       <div data-no-pan className="absolute bottom-2 right-2 flex items-center gap-1 rounded-lg bg-kumo-base p-1 shadow-sm ring ring-kumo-line">
+        {actions && (
+          <>
+            {actions}
+            <span className="mx-0.5 h-5 w-px bg-kumo-line" />
+          </>
+        )}
         <Button size="sm" variant="ghost" shape="square" icon={MagnifyingGlassMinusIcon} aria-label="Zoom out" onClick={() => zoomBy(1 / 1.25)} />
         <span className="w-10 text-center text-xs tabular-nums text-kumo-subtle">{Math.round(view.s * 100)}%</span>
         <Button size="sm" variant="ghost" shape="square" icon={MagnifyingGlassPlusIcon} aria-label="Zoom in" onClick={() => zoomBy(1.25)} />

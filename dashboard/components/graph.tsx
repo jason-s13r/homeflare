@@ -45,17 +45,17 @@ export function GraphCanvas({ label, children }: { label: string; children: Reac
       <Canvas
         label={label}
         actions={
-          <>
-            <button type="button" className="rounded-md px-2 py-1 text-sm text-kumo-link hover:bg-kumo-tint/50" onClick={() => setM({ mode: "all", n: m.n + 1 })}>
-              Expand all
-            </button>
-            <button type="button" className="rounded-md px-2 py-1 text-sm text-kumo-link hover:bg-kumo-tint/50" onClick={() => setM({ mode: "none", n: m.n + 1 })}>
-              Collapse
-            </button>
-          </>
+          // One at a time: Collapse after Expand all, else Expand all.
+          <button
+            type="button"
+            className="whitespace-nowrap rounded-md px-2 py-1 text-xs text-kumo-link hover:bg-kumo-tint/50"
+            onClick={() => setM({ mode: m.mode === "all" ? "none" : "all", n: m.n + 1 })}
+          >
+            {m.mode === "all" ? "Collapse" : "Expand all"}
+          </button>
         }
       >
-        <div className="pb-8 pr-8 pt-12">{children}</div>
+        <div className="pb-12 pr-8 pt-4">{children}</div>
       </Canvas>
     </ExpandContext.Provider>
   );
