@@ -462,9 +462,8 @@ func run(log *slog.Logger) error {
 		mux.Handle("/", dash)
 		if cfg.Domain != "" {
 			// /mcp is also the Dashboard's MCP server page: on the
-			// Dashboard's own hosts it's the page, not the endpoint.
+			// Dashboard's own host it's the page, not the endpoint.
 			mux.Handle("dash."+cfg.Domain+"/mcp", dash)
-			mux.Handle(cfg.Domain+"/mcp", dash)
 		}
 		log.Info("serving dashboard", "dir", cfg.DashboardDir)
 	}
@@ -474,6 +473,10 @@ func run(log *slog.Logger) error {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s3.Host(r.Host) {
 			s3.ServeHTTP(w, r)
+			return
+		}
+		if !hostAllows(cfg.Domain, deps.Edge, r) {
+			http.NotFound(w, r)
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -1087,3 +1090,39 @@ func poolContainers(cfg config.Config, reg *registry.Service, pm *podman.Client,
 
 // usageAppSubject is what a celld app's usage token is made from.
 func usageAppSubject(app string) string { return "usage-app:" + app }
+
+// hostAllows keeps each of the platform's hostnames to its own job, as
+// Caddy does in front of it: api.<domain> answers only the API,
+// mcp.<domain> (and the MCP server's public hostname) only the MCP endpoint
+// and its sign-in, registry.<domain> only the registry, and dash.<domain>
+// the Dashboard and the API it calls (same origin, so its session cookie
+// stays on dash and never reaches Workers' *.<domain> hosts). Other hosts
+// (the runtimes and containers calling the platform directly, the public
+// webhook hostname, which Caddy limits) are as before.
+func hostAllows(domain string, e *edge.Service, r *http.Request) bool {
+	if domain == "" {
+		return true
+	}
+	host, _, _ := strings.Cut(strings.ToLower(r.Host), ":")
+	p := r.URL.Path
+	api := p == "/client/v4" || strings.HasPrefix(p, "/client/v4/") || strings.HasPrefix(p, "/homeflare/v1/") || p == "/healthz"
+	mcp := p == "/mcp" || strings.HasPrefix(p, "/oauth/") || strings.HasPrefix(p, "/.well-known/oauth-")
+	registry := p == "/v2" || strings.HasPrefix(p, "/v2/")
+	publicMCP := false
+	if e != nil {
+		if m := e.MCP(); m.Enabled && strings.EqualFold(m.Host.Name, host) {
+			publicMCP = true
+		}
+	}
+	switch {
+	case host == "api."+domain:
+		return api
+	case host == "mcp."+domain || publicMCP:
+		return mcp
+	case host == "registry."+domain:
+		return registry || p == "/healthz"
+	case host == "dash."+domain:
+		return (p == "/mcp" || !mcp) && !registry
+	}
+	return true
+}
