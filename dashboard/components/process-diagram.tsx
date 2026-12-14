@@ -89,7 +89,7 @@ export function ProcessGraph({ kind, name, focus, inPod }: { kind: ProcessKind; 
   if (c?.ports.length)
     left.push(
       <Card key="ports" title="Published ports" count={c.ports.length}>
-        <Section>
+        <Section label={c.pod ? `The pod ${c.pod.name}'s, shared by its containers` : undefined}>
           {c.ports.map((p) => (
             <Item key={p.container_port + p.host_port} icon={PlugIcon} mono label={`→ ${p.container_port}`}>
               {(p.host_ip && p.host_ip !== "0.0.0.0" ? p.host_ip : "") + ":" + p.host_port}

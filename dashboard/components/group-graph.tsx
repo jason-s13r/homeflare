@@ -75,14 +75,31 @@ export function PodGraph({ group }: { group: ProcessGroup }) {
         </Section>
       </Card>,
     );
-  const ports = members.flatMap((m) => (byName.get(m.name)?.ports ?? []).map((p) => ({ m, p })));
+  // A pod's containers share its network, so Podman reports the pod's
+  // ports on each of them: one row a port, named by a container only when
+  // it alone has it.
+  const byPort = new Map<string, { p: { container_port: string; host_ip?: string; host_port: string }; names: string[]; pod: boolean }>();
+  for (const m of members)
+    for (const p of byName.get(m.name)?.ports ?? []) {
+      const pod = !!m.pod && m.pod === group.pod;
+      const k = `${pod ? "pod" : m.name}:${p.host_ip ?? ""}:${p.host_port}/${p.container_port}`;
+      const x = byPort.get(k) ?? { p, names: [], pod };
+      x.names.push(m.name);
+      byPort.set(k, x);
+    }
+  const ports = [...byPort.entries()];
   if (ports.length)
     left.push(
       <Card key="ports" icon={HardDrivesIcon} title="This machine's ports" count={ports.length}>
-        <Section>
-          {ports.map(({ m, p }) => (
-            <Item key={`${m.name}:${p.host_port}`} icon={PlugIcon} mono label={`${m.name.replace(/^homeflare-/, "")} ${p.container_port}`}>
-              {":" + p.host_port}
+        <Section label={ports.some(([, x]) => x.pod) ? `The pod's, shared by its containers` : undefined}>
+          {ports.map(([k, { p, names, pod }]) => (
+            <Item
+              key={k}
+              icon={PlugIcon}
+              mono
+              label={`${pod ? "" : `${names[0].replace(/^homeflare-/, "")} `}→ ${p.container_port}`}
+            >
+              {(p.host_ip && p.host_ip !== "0.0.0.0" ? p.host_ip : "") + ":" + p.host_port}
             </Item>
           ))}
         </Section>
