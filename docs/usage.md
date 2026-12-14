@@ -29,6 +29,7 @@ Every deployment keeps its build, so any can be rolled back to. Variables and se
 
 - **Dashboard**: pools and their accounts; Workers with their metrics, logs, deployments, builds, domains, settings and an editor; D1, R2, Durable Objects, Queues and S3 browsers; account-wide logs and analytics; API tokens.
 - **Logs**: every request, cron run and alarm with its console output and trace, live in the Dashboard or `wrangler tail`. Kept 7 days.
+- **Metrics and charts**: any time range, from 15 minutes to what the logs keep, or a custom from/to. Split a chart by path, status, method, Worker, exception or another field, compare it with the period before, a day earlier or a week earlier, and add your own charts: any measure of the logs (requests, errors, error rate, p50 to p99 duration), filtered and split, or the CPU, memory, network or disk of processes side by side. On Logs, the filters are in the address, so a link opens the same view, and you can save them by name.
 - **Custom domains**: internal (on your network) or public (through the Cloudflare Tunnel). Homeflare writes Caddy's config, the DNS record and the tunnel route.
 - **Services and routes**: Homeflare hostnames for things that aren't Workers (`jellyfin.<domain>` → a port on this machine), and redirects or path routes in front of any hostname.
 - **Processes**: CPU, memory and output of every container and user service on the machine.

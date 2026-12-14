@@ -952,6 +952,34 @@ export const groupFields = {
   app: "Worker",
 } as const;
 export type GroupField = keyof typeof groupFields;
+
+// What a chart can show, of the events matching a filter.
+export const measures = {
+  requests: "Requests",
+  invocations: "Invocations (requests, crons, alarms)",
+  errors: "Failed invocations",
+  error_rate: "Error rate (%)",
+  scheduled: "Cron runs and alarms",
+  p50: "Duration, median",
+  p90: "Duration, p90",
+  p95: "Duration, p95",
+  p99: "Duration, p99",
+  avg: "Duration, average",
+} as const;
+export type Measure = keyof typeof measures;
+export type SeriesLine = { key: string; total: number; events: number; points: number[]; counts: number[] };
+export type MetricSeries = {
+  since: number;
+  until: number;
+  bucket_ms: number;
+  measure: Measure;
+  group_by?: GroupField;
+  lines: SeriesLine[];
+  other?: SeriesLine;
+  compare?: SeriesLine;
+  compare_ms?: number;
+};
+export type SavedView = { id: string; kind: "filter" | "chart"; page: string; name: string; query: string; created_on: string };
 export type LogStats = {
   since: number;
   until: number;
@@ -1602,6 +1630,17 @@ export const api = {
     ),
   buildLogURL: (app: string, id: string, follow = false) =>
     `/homeflare/v1/apps/${encodeURIComponent(app)}/builds/${id}/log${follow ? "?follow=1" : ""}`,
+  // A measure over time for a Worker, a service ("@<host>"), several
+  // (sources) or all of them (""); query holds measure, group, compare and
+  // the Logs filters.
+  metricSeries: (app: string, range: string, query: string, sources?: string[]) =>
+    get<MetricSeries>(
+      `${sources ? "/homeflare/v1" : scope(app)}/metrics/series?${rangeQuery(range)}${sources ? `&apps=${encodeURIComponent(sources.join(","))}` : ""}${query ? `&${query}` : ""}`,
+    ),
+  views: (page: string) => get<SavedView[]>(`/homeflare/v1/views?page=${encodeURIComponent(page)}`),
+  saveView: (v: { kind: SavedView["kind"]; page: string; name: string; query: string }) =>
+    request<SavedView>("POST", "/homeflare/v1/views", v),
+  deleteView: (id: string) => request<unknown>("DELETE", `/homeflare/v1/views/${id}`),
   logStats: (app: string, f: LogFilter & { until?: number; group?: string }) =>
     get<LogStats>(`${scope(app)}/logs/stats${logQuery(f)}`),
   liveLogsURL: (app: string, f: LogFilter) =>

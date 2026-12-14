@@ -4,6 +4,10 @@ import { createKumoToastManager } from "@cloudflare/kumo";
 // One toast manager for the whole app, usable outside components too.
 export const toasts = createKumoToastManager();
 
+export function notify(title: string, description?: string) {
+  toasts.add({ title, description });
+}
+
 export function notifyError(err: unknown, title = "Something went wrong") {
   toasts.add({ title, description: err instanceof Error ? err.message : String(err), variant: "error" });
 }

@@ -70,6 +70,20 @@ type State struct {
 	// Pools are groups of Workers that share a runtime, its storage (D1, KV,
 	// R2) and its isolation: what the Cloudflare API calls an account.
 	Pools []Pool `json:"pools,omitempty"`
+	// Views are saved Logs filters and custom charts, each a user's own.
+	Views []SavedView `json:"views,omitempty"`
+}
+
+// SavedView is a named Logs filter or chart: the page it's on and the query
+// string that sets it up.
+type SavedView struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"user_id"`
+	Kind      string    `json:"kind"` // filter | chart
+	Page      string    `json:"page"` // where it shows: logs, home, worker:<name>, service:<host>
+	Name      string    `json:"name"`
+	Query     string    `json:"query"`
+	CreatedOn time.Time `json:"created_on"`
 }
 
 // Pool is a group of Workers on one runtime: on workerd, one cluster (its

@@ -30,6 +30,51 @@ func registerLogs(mux *http.ServeMux, d *api.Deps, h *handlers) {
 	mux.HandleFunc("GET "+prefix+"/services/{name}/logs", d.Require(auth.WorkersTailRead, h.queryLogs))
 	mux.HandleFunc("GET "+prefix+"/services/{name}/logs/live", d.Require(auth.WorkersTailRead, h.liveLogs))
 	mux.HandleFunc("GET "+prefix+"/services/{name}/metrics", d.Require(auth.AnalyticsRead, h.metrics))
+	// Any measure over time, split by a field, against an earlier period.
+	mux.HandleFunc("GET "+prefix+"/apps/{app}/metrics/series", d.Require(auth.AnalyticsRead, h.series))
+	mux.HandleFunc("GET "+prefix+"/metrics/series", d.Require(auth.AnalyticsRead, h.series))
+	mux.HandleFunc("GET "+prefix+"/services/{name}/metrics/series", d.Require(auth.AnalyticsRead, h.series))
+}
+
+// series: GET .../metrics/series?measure=&group=&top=&compare=1d|7d|previous
+// &range= or since=&until=, and the Logs filters (q, status, method, where…).
+func (h *handlers) series(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+	apps, ok := h.logsApps(w, r)
+	if !ok {
+		return
+	}
+	win, err := windowOf(r, h.d.Now(), "24h")
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	q := r.URL.Query()
+	top, _ := strconv.Atoi(q.Get("top"))
+	sq := telemetry.SeriesQuery{
+		Apps: apps, Filter: logFilter(r), From: win.Since, To: win.Until, Step: win.Step,
+		Measure: q.Get("measure"), GroupBy: q.Get("group"), Top: min(max(top, 0), 10),
+	}
+	if sq.Measure == "" {
+		sq.Measure = "requests"
+	}
+	switch c := q.Get("compare"); c {
+	case "":
+	case "previous":
+		sq.Compare = win.Until.Sub(win.Since)
+	default:
+		d, ok := parseRange(c)
+		if !ok || d > 366*24*time.Hour {
+			api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, "compare must be previous, or a duration such as 1d or 7d")
+			return
+		}
+		sq.Compare = d
+	}
+	s, err := h.d.Telemetry.Series(sq)
+	if err != nil {
+		api.Fail(w, http.StatusBadRequest, api.CodeInvalidRequest, err.Error())
+		return
+	}
+	api.OK(w, http.StatusOK, s)
 }
 
 // logsApps is the apps a request covers: the {app} in its path, or every

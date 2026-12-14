@@ -12,6 +12,8 @@ import {
   Badge,
   Banner,
   Button,
+  Dialog,
+  DropdownMenu,
   Empty,
   Input,
   Loader,
@@ -20,7 +22,11 @@ import {
 } from "@cloudflare/kumo";
 import {
   ArrowClockwiseIcon,
+  BookmarkSimpleIcon,
   CaretDownIcon,
+  ChartLineIcon,
+  LinkSimpleIcon,
+  TrashIcon,
   CaretRightIcon,
   ListMagnifyingGlassIcon,
   FunnelSimpleIcon,
@@ -38,7 +44,8 @@ import {
   groupFields,
   type TraceSpan,
 } from "../api";
-import { initialParam, notifyError } from "../lib";
+import { notify, notifyError, useLoad } from "../lib";
+import { ChartEditor, specToQuery, chartTitle, type ChartSpec } from "../components/series-chart";
 import { EventsHistogram, formatMs } from "../components/charts";
 import { Section } from "./worker";
 
@@ -96,25 +103,73 @@ export function LogsTab({
   // Only these sources (Workers, or services as "@<host>"), as for a pod.
   only?: string[];
 }) {
-  const [worker, setWorker] = useState(() => initialParam("worker") ?? "all");
+  // Every filter is in the address, so a link (or a saved filter) opens
+  // the same view.
+  const [init] = useState(() => new URLSearchParams(window.location.search));
+  const param = (k: string, d: string) => init.get(k) ?? d;
+  const [worker, setWorker] = useState(() => param("worker", "all"));
   const name = service ? `@${service}` : (app?.name ?? "");
-  const [query, setQuery] = useState(() => initialParam("q") ?? "");
+  const [query, setQuery] = useState(() => param("q", ""));
   const [search, setSearch] = useState(query);
-  const [result, setResult] = useState(() => initialParam("outcome") ?? "all");
-  const [type, setType] = useState("all");
-  const [level, setLevel] = useState("all");
-  const [minMs, setMinMs] = useState("0");
-  const [sort, setSort] = useState("newest");
+  const [result, setResult] = useState(() => param("outcome", "all"));
+  const [type, setType] = useState(() => param("type", "all"));
+  const [level, setLevel] = useState(() => param("level", "all"));
+  const [minMs, setMinMs] = useState(() => param("min_ms", "0"));
+  const [sort, setSort] = useState(() => param("sort", "newest"));
   // Phones show the filters on demand; wider screens always.
   const [showFilters, setShowFilters] = useState(false);
   const [adding, setAdding] = useState(false);
   // From an issue's "View its events": only events showing that issue.
-  const [issue, setIssue] = useState(() => initialParam("issue") ?? "");
+  const [issue, setIssue] = useState(() => param("issue", ""));
   // The time window: a range back from now, or a zoomed-in stretch.
-  const [range, setRange] = useState("24h");
-  const [zoom, setZoom] = useState<{ since: number; until: number }>();
-  const [where, setWhere] = useState<string[]>(() => (initialParam("where") ? [initialParam("where")!] : []));
-  const [group, setGroup] = useState<GroupField | "">("");
+  const [range, setRange] = useState(() => param("range", "24h"));
+  const [zoom, setZoom] = useState<{ since: number; until: number } | undefined>(() =>
+    init.get("from") && init.get("to") ? { since: Number(init.get("from")), until: Number(init.get("to")) } : undefined,
+  );
+  const [where, setWhere] = useState<string[]>(() => init.getAll("where"));
+  const [group, setGroup] = useState<GroupField | "">(() => param("group", "") as GroupField | "");
+  // The view as a query string, kept in the address bar.
+  const viewQuery = useMemo(() => {
+    const p = new URLSearchParams();
+    const set = (k: string, v: string, d: string) => v !== d && p.set(k, v);
+    if (!app && !service) set("worker", worker, "all");
+    set("q", search, "");
+    set("outcome", result, "all");
+    set("type", type, "all");
+    set("level", level, "all");
+    set("min_ms", minMs, "0");
+    set("sort", sort, "newest");
+    set("issue", issue, "");
+    if (zoom) {
+      p.set("from", String(zoom.since));
+      p.set("to", String(zoom.until));
+    } else set("range", range, "24h");
+    for (const w of where) p.append("where", w);
+    set("group", group, "");
+    return p.toString();
+  }, [app, service, worker, search, result, type, level, minMs, sort, issue, zoom, range, where, group]);
+  useEffect(() => {
+    const url = `${window.location.pathname}${viewQuery ? `?${viewQuery}` : ""}`;
+    if (url !== window.location.pathname + window.location.search) window.history.replaceState(window.history.state, "", url);
+  }, [viewQuery]);
+  const applyView = (q: string) => {
+    const p = new URLSearchParams(q);
+    const g = (k: string, d: string) => p.get(k) ?? d;
+    if (!app && !service) setWorker(g("worker", "all"));
+    setQuery(g("q", ""));
+    setSearch(g("q", ""));
+    setResult(g("outcome", "all"));
+    setType(g("type", "all"));
+    setLevel(g("level", "all"));
+    setMinMs(g("min_ms", "0"));
+    setSort(g("sort", "newest"));
+    setIssue(g("issue", ""));
+    setRange(g("range", "24h"));
+    setZoom(p.get("from") && p.get("to") ? { since: Number(p.get("from")), until: Number(p.get("to")) } : undefined);
+    setWhere(p.getAll("where"));
+    setGroup(g("group", "") as GroupField | "");
+  };
+  const viewPage = app ? `worker:${app.name}` : service ? `service:${service}` : only ? `sources:${[...only].sort().join(",")}` : "logs";
   const [stats, setStats] = useState<LogStats>();
   const [tick, setTick] = useState(0);
   const [live, setLive] = useState(false);
@@ -273,6 +328,25 @@ export function LogsTab({
       }
       actions={
         <div className="flex items-center gap-3">
+          <SavedFilters
+            page={viewPage}
+            query={viewQuery}
+            onApply={applyView}
+            chart={() => {
+              // The filter, as a chart on the matching Metrics page.
+              const f = new URLSearchParams();
+              for (const k of ["q", "outcome", "type", "level", "min_ms"]) {
+                const v = new URLSearchParams(viewQuery).get(k);
+                if (v) f.set(k === "outcome" && /xx/.test(v) ? "status" : k, v);
+              }
+              if (!app && !service && worker !== "all" && worker !== "workers" && worker !== "services") f.append("where", `app=${worker}`);
+              for (const w of where) f.append("where", w);
+              return {
+                page: app ? `worker:${app.name}` : service ? `service:${service}` : only ? viewPage : "analytics",
+                spec: { measure: "invocations", group: group || undefined, filter: f.toString() || undefined, style: "line" } as ChartSpec,
+              };
+            }}
+          />
           <Switch label="Live" checked={live} onCheckedChange={setLiveOn} />
           <Button
             size="sm"
@@ -854,5 +928,118 @@ function WhereForm(props: { fields: string[]; onAdd: (cond: string) => void; onC
         </Button>
       </div>
     </div>
+  );
+}
+
+// SavedFilters: named filters for this page, a link to the current one, and
+// the current one as a chart on the Metrics page.
+function SavedFilters(props: { page: string; query: string; onApply: (q: string) => void; chart: () => { page: string; spec: ChartSpec } }) {
+  const views = useLoad(() => api.views(props.page), [props.page]);
+  const saved = (views.data ?? []).filter((v) => v.kind === "filter");
+  const current = saved.find((v) => v.query === props.query);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const [charting, setCharting] = useState<{ page: string; spec: ChartSpec }>();
+  const save = async () => {
+    try {
+      await api.saveView({ kind: "filter", page: props.page, name: name.trim(), query: props.query });
+      setNaming(false);
+      setName("");
+      views.reload();
+    } catch (e) {
+      notifyError(e);
+    }
+  };
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenu.Trigger
+          render={(p) => (
+            <Button {...p} size="sm" icon={BookmarkSimpleIcon}>
+              <span className="hidden sm:inline">{current ? current.name : "Saved"}</span>
+            </Button>
+          )}
+        />
+        <DropdownMenu.Content align="end" className="max-w-80">
+          {saved.length === 0 && <div className="px-3 py-2 text-sm text-kumo-subtle">No saved filters yet</div>}
+          {saved.map((v) => (
+            <DropdownMenu.Item key={v.id} onClick={() => props.onApply(v.query)}>
+              <span className={`truncate ${v.id === current?.id ? "font-semibold" : ""}`}>{v.name}</span>
+            </DropdownMenu.Item>
+          ))}
+          <DropdownMenu.Separator />
+          <DropdownMenu.Item icon={BookmarkSimpleIcon} onClick={() => setNaming(true)} disabled={!props.query || !!current}>
+            Save these filters…
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            icon={LinkSimpleIcon}
+            onClick={() =>
+              navigator.clipboard
+                .writeText(window.location.href)
+                .then(() => notify("Link copied", "It opens this view, with these filters and time range."))
+                .catch(notifyError)
+            }
+          >
+            Copy link to this view
+          </DropdownMenu.Item>
+          <DropdownMenu.Item icon={ChartLineIcon} onClick={() => setCharting(props.chart())}>
+            Chart these events…
+          </DropdownMenu.Item>
+          {current && (
+            <DropdownMenu.Item
+              icon={TrashIcon}
+              onClick={() =>
+                api
+                  .deleteView(current.id)
+                  .then(() => views.reload())
+                  .catch(notifyError)
+              }
+            >
+              Delete “{current.name}”
+            </DropdownMenu.Item>
+          )}
+        </DropdownMenu.Content>
+      </DropdownMenu>
+      {naming && (
+        <Dialog.Root open onOpenChange={(o) => !o && setNaming(false)}>
+          <Dialog size="sm" className="p-6">
+            <Dialog.Title className="mb-4 text-lg font-semibold">Save these filters</Dialog.Title>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (name.trim()) void save();
+              }}
+            >
+              <Input label="Name" autoFocus placeholder="e.g. Slow API errors" value={name} onChange={(e) => setName(e.target.value)} />
+              <p className="mt-2 text-xs text-kumo-subtle">Saved for you, on this page. A saved time range stays relative, as “Last 24 hours”.</p>
+              <div className="mt-6 flex justify-end gap-2">
+                <Button type="button" onClick={() => setNaming(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" disabled={!name.trim()}>
+                  Save
+                </Button>
+              </div>
+            </form>
+          </Dialog>
+        </Dialog.Root>
+      )}
+      {charting && (
+        <ChartEditor
+          initial={charting.spec}
+          onClose={() => setCharting(undefined)}
+          onSave={(spec) => {
+            const title = spec.title?.trim() || chartTitle(spec);
+            api
+              .saveView({ kind: "chart", page: charting.page, name: title, query: specToQuery({ ...spec, title }) })
+              .then(() => {
+                setCharting(undefined);
+                notify("Chart saved", "It's under “Your charts” on the Metrics page.");
+              })
+              .catch(notifyError);
+          }}
+        />
+      )}
+    </>
   );
 }

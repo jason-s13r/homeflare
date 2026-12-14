@@ -12,6 +12,8 @@ import {
 import { ArrowDownRightIcon, ArrowUpRightIcon } from "@phosphor-icons/react";
 import { api, type App, type Metrics, type ProcessKind } from "../api";
 import { ResourcesPanel } from "../components/process-views";
+import { CustomCharts, SeriesChart, SplitControls, type ChartScope, type ChartSpec } from "../components/series-chart";
+import type { GroupField } from "../api";
 import { ago, useLoad, workerPath, servicePath } from "../lib";
 import {
   change,
@@ -130,6 +132,7 @@ export function Tiles({ m, service }: { m: Metrics; service?: boolean }) {
 
 export function ChartCard(props: {
   title: string;
+  actions?: React.ReactNode;
   legend?: React.ReactNode;
   /** No padding, for a table that runs to the card's edges. */
   flush?: boolean;
@@ -138,7 +141,10 @@ export function ChartCard(props: {
   return (
     <LayerCard className="mt-4 p-0">
       <LayerCard.Secondary>
-        <div className="font-medium">{props.title}</div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="font-medium">{props.title}</div>
+          {props.actions}
+        </div>
       </LayerCard.Secondary>
       <LayerCard.Primary className={props.flush ? "p-0" : "p-3 md:p-4"}>
         {props.legend && (
@@ -169,6 +175,17 @@ export type ResourceSource = {
   cpus?: number;
 };
 
+// chartScope: what a Metrics tab's charts cover, the page its saved charts
+// belong to, and the fields worth splitting by (not the Worker, for one).
+function chartScope({ app, service, sources }: MetricsProps) {
+  const scope: ChartScope = { app: service ? `@${service}` : (app?.name ?? ""), sources };
+  const fields = (app || service ? ["path", "status", "method", "host", "type", "outcome", "exception", "cell", "client_ip", "user_agent"] : undefined) as
+    | GroupField[]
+    | undefined;
+  const page = app ? `worker:${app.name}` : service ? `service:${service}` : sources ? `sources:${[...sources].sort().join(",")}` : "analytics";
+  return { scope, fields, page };
+}
+
 // MetricsTab charts requests (one Worker or service, several, or all of
 // them without any) and what the processes behind them use, over one range.
 export function MetricsTab({
@@ -197,6 +214,7 @@ export function MetricsTab({
           <ResourcesPanel {...resources} range={range} />
         </>
       )}
+      <CustomCharts {...chartScope(props)} range={range} />
     </>
   );
 }
@@ -225,6 +243,25 @@ function RequestMetrics({
     { name: "4xx", key: "status_4xx" as const },
     { name: "5xx", key: "status_5xx" as const },
   ];
+  const { scope, fields } = chartScope({ app, service, sources });
+  const [split, setSplit] = useState<Record<string, string>>({});
+  const [compare, setCompare] = useState<Record<string, string>>({});
+  const controls = (k: string, base: string) => (
+    <SplitControls
+      base={base}
+      fields={fields}
+      split={split[k] ?? ""}
+      onSplit={(v) => setSplit({ ...split, [k]: v })}
+      compare={compare[k] ?? ""}
+      onCompare={(v) => setCompare({ ...compare, [k]: v })}
+    />
+  );
+  // A card's own chart, unless it's split or compared: then the series.
+  const custom = (k: string, spec: ChartSpec) =>
+    split[k] || compare[k] ? <SeriesChart scope={scope} range={range} spec={{ ...spec, group: split[k] as GroupField, compare: compare[k] }} /> : undefined;
+  const requestsChart = custom("requests", { measure: "requests", style: "bar" });
+  const durationChart = custom("duration", { measure: "p95" });
+  const exceptionsChart = custom("exceptions", { measure: "invocations", filter: "outcome=exception", style: "bar" });
   const common = {
     echarts,
     isDarkMode: dark,
@@ -239,8 +276,9 @@ function RequestMetrics({
       {m && <Tiles m={m} service={!!service} />}
 
       <ChartCard
-        title="Requests by status code"
-        legend={status.map((s) => (
+        title={split.requests ? "Requests" : "Requests by status code"}
+        actions={controls("requests", "By status class")}
+        legend={!requestsChart && status.map((s) => (
           <ChartLegend.SmallItem
             key={s.name}
             name={s.name}
@@ -249,7 +287,7 @@ function RequestMetrics({
           />
         ))}
       >
-        <TimeseriesChart
+        {requestsChart ?? <TimeseriesChart
           {...common}
           type="bar"
           yAxisMinInterval={1}
@@ -259,13 +297,14 @@ function RequestMetrics({
             data: series(s.key),
           }))}
           ariaDescription="Requests per time slice, stacked by HTTP status class"
-        />
+        />}
       </ChartCard>
 
       <ChartCard
-        title="Request duration"
+        title={durationChart ? "Request duration, p95" : "Request duration"}
+        actions={controls("duration", "Percentiles")}
         legend={
-          <>
+          !durationChart && <>
             <ChartLegend.SmallItem
               name="Median"
               color={seriesColors.p50}
@@ -281,7 +320,7 @@ function RequestMetrics({
           </>
         }
       >
-        <TimeseriesChart
+        {durationChart ?? <TimeseriesChart
           {...common}
           data={[
             { name: "Median", color: seriesColors.p50, data: series("p50_ms") },
@@ -292,12 +331,12 @@ function RequestMetrics({
           yAxisTickFormat={(v) => formatMs(v)}
           tooltipValueFormat={(v) => formatMs(v)}
           ariaDescription="Median, 90th, 95th and 99th percentile request duration over time"
-        />
+        />}
       </ChartCard>
 
       {!service && (
-        <ChartCard title="Exceptions">
-          <TimeseriesChart
+        <ChartCard title="Exceptions" actions={controls("exceptions", "No split")}>
+          {exceptionsChart ?? <TimeseriesChart
             {...common}
             type="bar"
             height={180}
@@ -310,7 +349,7 @@ function RequestMetrics({
               },
             ]}
             ariaDescription="Invocations that threw, over time"
-          />
+          />}
         </ChartCard>
       )}
       {m && (
