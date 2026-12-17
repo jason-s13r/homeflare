@@ -53,6 +53,9 @@ func (s *Store) month(m string) (map[string]map[string]Counts, error) {
 		return days, nil
 	}
 	days := map[string]map[string]Counts{}
+	if !ValidMonth(m) {
+		return nil, fmt.Errorf("%q isn't a month (YYYY-MM)", m)
+	}
 	b, err := os.ReadFile(filepath.Join(s.Dir, m+".json"))
 	if err == nil {
 		if err := json.Unmarshal(b, &days); err != nil {

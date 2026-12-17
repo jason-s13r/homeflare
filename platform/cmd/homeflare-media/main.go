@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jason-s13r/homeflare/platform/internal/safepath"
 	"io"
 	"log"
 	"net/http"
@@ -180,7 +181,11 @@ func (s *server) doTransform(w http.ResponseWriter, r *http.Request, rec *jobRec
 		return
 	}
 
-	output := filepath.Join(dir, "output."+job.Format)
+	output, err := safepath.Join(dir, "output."+job.Format)
+	if err != nil {
+		writeError(w, badOptions("format %q", job.Format))
+		return
+	}
 	cmd := exec.CommandContext(ctx, s.ffmpeg, job.Args(input, output, probe.Duration)...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr

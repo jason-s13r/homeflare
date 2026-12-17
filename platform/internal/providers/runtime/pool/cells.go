@@ -46,7 +46,11 @@ const queuesFile = "queues.json"
 // consumers are the queues the app's current deployment consumes.
 func (r *Runtime) consumers(pool, app string) []QueueConsumer {
 	var out []QueueConsumer
-	if b, err := os.ReadFile(filepath.Join(r.poolDir(pool), "apps", app, "current", queuesFile)); err == nil {
+	dir, err := r.appDir(pool, app)
+	if err != nil {
+		return nil
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "current", queuesFile)); err == nil {
 		_ = json.Unmarshal(b, &out)
 	}
 	return out
@@ -56,7 +60,11 @@ var capnpClass = regexp.MustCompile(`\(className = "([^"]+)", uniqueKey = "([^"]
 
 // classes are the app's current classes, each with its uniqueKey.
 func (r *Runtime) classes(pool, app string) (map[string]string, error) {
-	cur := filepath.Join(r.poolDir(pool), "apps", app, "current")
+	dir, err := r.appDir(pool, app)
+	if err != nil {
+		return nil, err
+	}
+	cur := filepath.Join(dir, "current")
 	out := map[string]string{}
 	if b, err := os.ReadFile(filepath.Join(cur, classesFile)); err == nil {
 		return out, json.Unmarshal(b, &out)

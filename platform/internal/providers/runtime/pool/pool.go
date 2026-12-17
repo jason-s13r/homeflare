@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jason-s13r/homeflare/platform/internal/safepath"
 	"io"
 	"net/http"
 	"net/url"
@@ -117,6 +118,12 @@ func (r *Runtime) client() *http.Client {
 }
 
 func (r *Runtime) poolDir(pool string) string { return filepath.Join(r.Root, pool) }
+
+// appDir is where an app's deployments are in its pool, if both names are
+// safe as path elements (they're checked when made, too).
+func (r *Runtime) appDir(pool, app string) (string, error) {
+	return safepath.Join(r.Root, pool, "apps", app)
+}
 
 // Containers is what pools need for Durable Objects' containers: the host
 // Podman socket the pool engine relays to, the engine binary to copy into
@@ -285,7 +292,10 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 	if version == "" {
 		version = r.now().UTC().Format("20060102T150405")
 	}
-	appDir := filepath.Join(r.poolDir(pool), "apps", req.App)
+	appDir, err := r.appDir(pool, req.App)
+	if err != nil {
+		return runtime.DeployResult{}, err
+	}
 	dir := filepath.Join(appDir, version)
 	_ = os.RemoveAll(dir)
 	main, _ := conv.Config["main"].(string)
@@ -841,7 +851,10 @@ func (r *Runtime) infra(ctx context.Context, pool string) (bool, error) {
 	}
 	var containers map[string]ContainerClass // by class key, the pool's
 	for _, app := range info.Apps {
-		cur := filepath.Join(dir, "apps", app, "current")
+		cur, perr := safepath.Join(dir, "apps", app, "current")
+		if perr != nil {
+			continue
+		}
 		if _, err := os.Stat(cur); err != nil {
 			continue // not deployed yet
 		}
@@ -1145,7 +1158,9 @@ func (r *Runtime) Remove(ctx context.Context, app string) error {
 	if err := r.unpublish(ctx, info.Pool.Name, app); err != nil {
 		return err
 	}
-	_ = os.RemoveAll(filepath.Join(r.poolDir(info.Pool.Name), "apps", app))
+	if dir, err := r.appDir(info.Pool.Name, app); err == nil {
+		_ = os.RemoveAll(dir)
+	}
 	r.markDirty(info.Pool.Name)
 	return r.EnsurePool(ctx, info.Pool.Name)
 }
@@ -1161,7 +1176,9 @@ func (r *Runtime) DeleteData(ctx context.Context, app string) (int, error) {
 	if err := r.unpublish(ctx, info.Pool.Name, app); err != nil {
 		return 0, err
 	}
-	_ = os.RemoveAll(filepath.Join(r.poolDir(info.Pool.Name), "apps", app))
+	if dir, err := r.appDir(info.Pool.Name, app); err == nil {
+		_ = os.RemoveAll(dir)
+	}
 	return 1, nil
 }
 

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jason-s13r/homeflare/platform/internal/safepath"
 	"io"
 	"log/slog"
 	"os"
@@ -105,7 +106,10 @@ func (s *Service) Upload(ctx context.Context, app, env string, body io.Reader) (
 	defer unlock()
 
 	build := auth.NewID()
-	path := s.buildPath(app, build)
+	path, err := s.buildPath(app, build)
+	if err != nil {
+		return Result{}, err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return Result{}, err
 	}
@@ -193,7 +197,11 @@ func (s *Service) run(ctx context.Context, app, build, env, source string) (Resu
 		return Result{}, err
 	}
 	defer os.RemoveAll(dir)
-	f, err := os.Open(s.buildPath(app, build))
+	path, err := s.buildPath(app, build)
+	if err != nil {
+		return Result{}, err
+	}
+	f, err := os.Open(path)
 	if err != nil {
 		return Result{}, fmt.Errorf("build %s: %w", build, err)
 	}
@@ -276,7 +284,10 @@ func (s *Service) UploadDir(ctx context.Context, app, dir, source string, after 
 	unlock := s.lock(app)
 	defer unlock()
 	build := auth.NewID()
-	path := s.buildPath(app, build)
+	path, err := s.buildPath(app, build)
+	if err != nil {
+		return Result{}, err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return Result{}, err
 	}
@@ -353,7 +364,11 @@ func (s *Service) d1(ctx context.Context, app string, run func(runtime.DeployReq
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	f, err := os.Open(s.buildPath(app, dep.Build))
+	path, err := s.buildPath(app, dep.Build)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -559,8 +574,10 @@ func (s *Service) changeApp(ctx context.Context, app, source string, change func
 	return &res, nil
 }
 
-func (s *Service) buildPath(app, build string) string {
-	return filepath.Join(s.BuildDir, app, build+".tar.gz")
+// buildPath is where a build's archive is kept, if the app's name and the
+// build's id are safe as path elements (both are checked when made, too).
+func (s *Service) buildPath(app, build string) (string, error) {
+	return safepath.Join(s.BuildDir, app, build+".tar.gz")
 }
 
 func validSecretName(n string) bool {

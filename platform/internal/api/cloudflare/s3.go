@@ -22,6 +22,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -888,8 +889,11 @@ type upload struct {
 // service holds a part in memory.
 const maxStorePart = 64 << 20
 
+// uploadIDRe is an upload's id, 32 hex digits: safe in a path.
+var uploadIDRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
 func (s *S3) uploadDir(id string) (string, *s3Error) {
-	if len(id) != 32 || strings.Trim(id, "0123456789abcdef") != "" {
+	if !uploadIDRe.MatchString(id) {
 		return "", &s3Error{404, "NoSuchUpload", "The specified multipart upload does not exist."}
 	}
 	return filepath.Join(s.Uploads, id), nil

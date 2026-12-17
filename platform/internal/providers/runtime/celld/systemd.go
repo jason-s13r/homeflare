@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jason-s13r/homeflare/platform/internal/safepath"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +54,9 @@ func Network(app string) string { return "homeflare-rt-" + app }
 // writeNetwork writes the Quadlet file for the app's network and reports
 // whether it changed.
 func (u SystemdUnits) writeNetwork(app string) (bool, error) {
+	if !safepath.Name(app) {
+		return false, fmt.Errorf("%q can't name a unit file", app)
+	}
 	path := filepath.Join(u.QuadletDir, Network(app)+".network")
 	body := "# Written by the Homeflare platform; changes are overwritten.\n" +
 		"# homeflare-runtime-" + app + "'s own network. The homeflare pod (as\n" +
@@ -77,6 +81,9 @@ func (u SystemdUnits) join(ctx context.Context, app string) error {
 
 // writeDropIn writes the app's drop-in and reports whether it changed.
 func (u SystemdUnits) writeDropIn(app string) (bool, error) {
+	if !safepath.Name(app) {
+		return false, fmt.Errorf("%q can't name a unit file", app)
+	}
 	dir := filepath.Join(u.QuadletDir, "homeflare-runtime@"+app+".container.d")
 	path := filepath.Join(dir, "10-homeflare.conf")
 	var body string
@@ -107,6 +114,9 @@ func unitName(app string) string { return "homeflare-runtime@" + app + ".service
 // Ensure links homeflare-runtime@<app>.container to the template (so it starts at
 // boot), reloads systemd if the link is new, and starts the unit if needed.
 func (u SystemdUnits) Ensure(ctx context.Context, app string) error {
+	if !safepath.Name(app) {
+		return fmt.Errorf("%q can't name a unit file", app)
+	}
 	conn, err := systemdbus.Connect(ctx)
 	if err != nil {
 		return fmt.Errorf("connect to user systemd: %w", err)

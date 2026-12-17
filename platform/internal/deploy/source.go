@@ -98,7 +98,12 @@ func (s *Service) currentBuildDir(app string) (store.Deployment, string, error) 
 	if err != nil {
 		return dep, "", err
 	}
-	f, err := os.Open(s.buildPath(app, dep.Build))
+	path, err := s.buildPath(app, dep.Build)
+	if err != nil {
+		os.RemoveAll(dir)
+		return dep, "", err
+	}
+	f, err := os.Open(path)
 	if err != nil {
 		os.RemoveAll(dir)
 		return dep, "", err
@@ -180,7 +185,10 @@ func (s *Service) DeployFiles(ctx context.Context, app string, fresh bool, chang
 	unlock := s.lock(app)
 	defer unlock()
 	build := auth.NewID()
-	path := s.buildPath(app, build)
+	path, err := s.buildPath(app, build)
+	if err != nil {
+		return Result{}, err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return Result{}, err
 	}
