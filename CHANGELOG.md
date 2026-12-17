@@ -1,5 +1,48 @@
 # Changelog
 
+## v0.11.0 (2026-12-17)
+
+### Features
+
+- start, stop, restart and update the images of your own containers, pods and user services
+
+- split, compare and add custom charts, and save and share log filters
+
+- add more time ranges and a custom from/to to every chart, log and issue view
+
+- show Homeflare-wide usage on Home and drop the Usage page for each pool's own
+
+- show each pool's Workers Free usage on its page, and name pools by their runtime on Usage
+
+- put the diagram's expand toggle with its zoom controls, and name a Worker's pool in its box
+
+- add a page for each pool, link Workers to their pool, and drop the Runtime tab for pool Workers
+
+- list the homeflare pod under Pods with just its own containers
+
+- add a public API hostname and a Webhooks page listing Workers built from git
+
+- add finer permission groups and limit API tokens and MCP sign-ins to chosen pools and Workers
+
+- accept MCP clients that sign in with a client ID metadata document (CIMD)
+
+- add copy buttons and a domain and subdomain picker to the MCP page
+
+### Fixes
+
+- list a pod's published ports once in its diagram, not once per container
+
+- sort Processes' pods and groups by their totals, and their containers within them
+
+- keep the API, Dashboard, MCP and registry hostnames to their own paths
+
+- serve the Dashboard's MCP page at dash/mcp instead of the MCP endpoint
+
+- let the MCP sign-in page redirect back to the client after Allow
+
+- keep S3 multipart parts in the pool's R2 store, so objects can exceed 5 GB
+
+
 ## v0.10.0 (2026-12-12)
 
 ### Features
