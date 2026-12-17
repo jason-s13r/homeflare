@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Badge, Button } from "@cloudflare/kumo";
 import { ArrowClockwiseIcon, CloudArrowDownIcon, PlayIcon, StopIcon } from "@phosphor-icons/react";
-import { api, type Process, type ProcessAction } from "../api";
+import { api, type Process, type ProcessAction, type Quadlet } from "../api";
 import { notify, notifyError } from "../lib";
 
 const isUp = (p: Process) => p.state === "running" || p.state === "active";
@@ -90,9 +90,33 @@ export function ProcessActions({ p, onDone }: { p: Process; onDone: () => void }
  * Restart or update every one of the user's own containers and units in a
  * pod or Quadlet application, one at a time.
  */
-export function GroupActions({ members, onDone }: { members: Process[]; onDone: () => void }) {
-  const [busy, setBusy] = useState<"restart" | "update">();
+export function GroupActions({ members, quadlets = [], onDone }: { members: Process[]; quadlets?: Quadlet[]; onDone: () => void }) {
+  const [busy, setBusy] = useState<"restart" | "update" | "start">();
   const own = members.filter((m) => m.controllable && (m.kind === "container" || m.kind === "unit"));
+  // A Quadlet app with nothing running: start its pod's unit (which starts
+  // its containers), else each container's.
+  const startable = quadlets.filter((q) => q.name.endsWith(".pod")).length
+    ? quadlets.filter((q) => q.name.endsWith(".pod"))
+    : quadlets.filter((q) => q.name.endsWith(".container"));
+  if (!own.some(isUp) && startable.length > 0) {
+    const start = async () => {
+      setBusy("start");
+      try {
+        for (const q of startable) await api.processAction("unit", q.unit, "start");
+        notify(`Started ${startable.map((q) => q.unit).join(", ")}`);
+      } catch (e) {
+        notifyError(e, "Couldn't start it");
+      } finally {
+        setBusy(undefined);
+        onDone();
+      }
+    };
+    return (
+      <Button size="sm" variant="primary" icon={PlayIcon} loading={busy === "start"} title={`Starts ${startable.map((q) => q.unit).join(", ")}.`} onClick={start}>
+        Start
+      </Button>
+    );
+  }
   if (own.length === 0) return null;
   const run = async (action: "restart" | "update") => {
     setBusy(action);

@@ -137,3 +137,21 @@ func (c *Client) RemoveVolume(ctx context.Context, name string) error {
 	}
 	return err
 }
+
+// PodUnit names the systemd unit that runs a pod (a Quadlet .pod file's
+// unit), from its infra container's label, or "" when nothing runs it.
+func (c *Client) PodUnit(ctx context.Context, pod string) (string, error) {
+	infra, err := c.PodInfra(ctx, pod)
+	if err != nil {
+		return "", err
+	}
+	var raw struct {
+		Config struct {
+			Labels map[string]string `json:"Labels"`
+		} `json:"Config"`
+	}
+	if err := c.getJSON(ctx, "/v4.0.0/libpod/containers/"+url.PathEscape(infra)+"/json", &raw); err != nil {
+		return "", err
+	}
+	return raw.Config.Labels["PODMAN_SYSTEMD_UNIT"], nil
+}

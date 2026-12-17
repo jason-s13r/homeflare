@@ -67,8 +67,17 @@ func (h *handlers) processAction(w http.ResponseWriter, r *http.Request, _ auth.
 		for _, u := range units {
 			found = found || u.Unit == name
 		}
+		// Or a unit made from one of the user's Quadlet files (a pod's,
+		// say, to start a Quadlet app that's down).
+		if !found && h.d.Podman != nil && !strings.HasPrefix(name, "homeflare") {
+			if qs, err := h.d.Podman.Quadlets(ctx); err == nil {
+				for _, q := range qs {
+					found = found || q.Unit == name
+				}
+			}
+		}
 		if !found {
-			api.Fail(w, http.StatusNotFound, api.CodeNotFound, "no such user service: Homeflare controls only the units in ~/.config/systemd/user")
+			api.Fail(w, http.StatusNotFound, api.CodeNotFound, "no such user service: Homeflare controls only the units in ~/.config/systemd/user and those made from your Quadlet files")
 			return
 		}
 		if err := systemdbus.UnitAction(ctx, name, in.Action); err != nil {
@@ -126,11 +135,28 @@ func (h *handlers) findContainer(ctx context.Context, name string) (podman.Conta
 // image came.
 func (h *handlers) userContainerAction(ctx context.Context, c podman.Container, action string) (processActionResult, error) {
 	out := processActionResult{Action: action}
+	// A pod's unit, looked up before the action: once its last container
+	// stops, a Quadlet pod stops too (its exit policy), and the container's
+	// unit, bound to the pod's, can't start again until the pod's does.
+	var podUnit string
+	if c.Unit != "" && c.Pod != "" {
+		podUnit, _ = h.d.Podman.PodUnit(ctx, c.Pod)
+	}
 	act := func(a string) error {
-		if c.Unit != "" {
-			return systemdbus.UnitAction(ctx, c.Unit, a)
+		if c.Unit == "" {
+			return h.d.Podman.Act(ctx, c.Name, a)
 		}
-		return h.d.Podman.Act(ctx, c.Name, a)
+		err := systemdbus.UnitAction(ctx, c.Unit, a)
+		if a == "stop" || podUnit == "" {
+			return err
+		}
+		if info, ierr := systemdbus.Inspect(ctx, podUnit); ierr == nil && info.ActiveState == "active" && err == nil {
+			return nil
+		}
+		if perr := systemdbus.UnitAction(ctx, podUnit, "start"); perr != nil {
+			return perr
+		}
+		return systemdbus.UnitAction(ctx, c.Unit, "start")
 	}
 	switch action {
 	case "start", "stop", "restart":

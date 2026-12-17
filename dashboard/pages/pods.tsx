@@ -141,7 +141,7 @@ export function PodPage({ name, tab: path, system }: { name: string; tab?: strin
             )}
           </span>
         }
-        actions={g && !system ? <GroupActions members={g.members} onDone={reload} /> : undefined}
+        actions={g && !system ? <GroupActions members={g.members} quadlets={g.quadlets} onDone={reload} /> : undefined}
         description={
           g ? (
             <span className="inline-flex flex-wrap items-center gap-x-2">
