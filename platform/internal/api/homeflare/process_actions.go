@@ -139,12 +139,28 @@ func (h *handlers) userContainerAction(ctx context.Context, c podman.Container, 
 	// stops, a Quadlet pod stops too (its exit policy), and the container's
 	// unit, bound to the pod's, can't start again until the pod's does.
 	var podUnit string
+	alone := false // the only container in its pod
 	if c.Unit != "" && c.Pod != "" {
 		podUnit, _ = h.d.Podman.PodUnit(ctx, c.Pod)
+		if list, err := h.d.Podman.Containers(ctx); err == nil {
+			n := 0
+			for _, x := range list {
+				if x.Pod == c.Pod {
+					n++
+				}
+			}
+			alone = n == 1
+		}
 	}
 	act := func(a string) error {
 		if c.Unit == "" {
 			return h.d.Podman.Act(ctx, c.Name, a)
+		}
+		// Restarting a pod's only container is restarting the pod: its
+		// unit stops and starts the container with it, and the pod never
+		// stops under the container's unit.
+		if a == "restart" && alone && podUnit != "" {
+			return systemdbus.UnitAction(ctx, podUnit, "restart")
 		}
 		err := systemdbus.UnitAction(ctx, c.Unit, a)
 		if a == "stop" || podUnit == "" {

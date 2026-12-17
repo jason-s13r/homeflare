@@ -118,8 +118,22 @@ export function GroupActions({ members, quadlets = [], onDone }: { members: Proc
     );
   }
   if (own.length === 0) return null;
+  // A Quadlet pod restarts as one: its unit stops and starts its containers.
+  const podUnits = quadlets.filter((q) => q.name.endsWith(".pod")).map((q) => q.unit);
   const run = async (action: "restart" | "update") => {
     setBusy(action);
+    if (action === "restart" && podUnits.length > 0) {
+      try {
+        for (const u of podUnits) await api.processAction("unit", u, "restart");
+        notify(`Restarted ${podUnits.join(", ")}`);
+      } catch (e) {
+        notifyError(e, "Couldn't restart it");
+      } finally {
+        setBusy(undefined);
+        onDone();
+      }
+      return;
+    }
     const list = action === "update" ? own.filter(pullable) : own.filter(isUp);
     const updated: string[] = [];
     const waiting: string[] = [];
@@ -147,7 +161,7 @@ export function GroupActions({ members, quadlets = [], onDone }: { members: Proc
   };
   return (
     <>
-      <Button size="sm" icon={ArrowClockwiseIcon} loading={busy === "restart"} disabled={!!busy} title="Restarts its running containers and units, one at a time." onClick={() => run("restart")}>
+      <Button size="sm" icon={ArrowClockwiseIcon} loading={busy === "restart"} disabled={!!busy} title={podUnits.length ? `Restarts the pod: systemctl --user restart ${podUnits.join(" ")}` : "Restarts its running containers and units, one at a time."} onClick={() => run("restart")}>
         Restart all
       </Button>
       {own.some(pullable) && (
