@@ -2,9 +2,9 @@
 
 The Cloudflare-style PaaS for the lazy homelab. 😄
 
-Homeflare runs Wrangler projects on your own machine: Workers, Durable Objects, KV, Queues, D1, R2, Workflows, Cron Triggers, Containers and static assets, behind Caddy with real TLS. `wrangler deploy` works against its Cloudflare-compatible API, and there's a Dashboard.
+Homeflare runs Wrangler projects on your own machine: Workers, Durable Objects, KV, Queues, D1, R2, Workflows, Cron Triggers, Containers and static assets, behind Caddy with real TLS. `wrangler deploy` works against its Cloudflare-compatible API, and there's a Dashboard. The Dashboard also looks after the rest of the machine: your other containers, pods and services, with their logs, resource use and restarts.
 
-![Workers list](docs/dashboard-workers.png)
+![A Worker's metrics](docs/dashboard-metrics.png)
 
 ## How it works
 
@@ -12,8 +12,9 @@ Homeflare runs Wrangler projects on your own machine: Workers, Durable Objects, 
 browser ──▶ homeflare pod
              ├─ homeflare-caddy        *.<domain>, wildcard TLS
              │     ├─▶ homeflare-pool-<pool>-<n> workerd instances, many Workers each
-             │     └─▶ platform                  api.<domain>, dash.<domain>
-             ├─ homeflare-platform     API, Dashboard, deploys, builds, logs
+             │     └─▶ platform                  api., dash. and mcp.<domain>
+             ├─ homeflare-platform     API, Dashboard, MCP server, deploys, builds, logs
+             ├─ homeflare-rustfs       S3 storage for pools (or a bucket of your own)
              └─ homeflare-cloudflared  optional: public domains through a Cloudflare Tunnel
 ```
 
