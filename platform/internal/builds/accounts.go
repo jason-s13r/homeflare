@@ -208,7 +208,7 @@ func (s *Service) call(ctx context.Context, a store.GitAccount, token, method, p
 	req.Header.Set("User-Agent", "homeflare")
 	client := s.HTTP
 	if client == nil {
-		client = http.DefaultClient
+		client = defaultHTTP
 	}
 	resp, err := client.Do(req)
 	if err != nil {

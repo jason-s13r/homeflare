@@ -543,7 +543,7 @@ func newBuilds(cfg config.Config, st *store.Store, cipher *secrets.Cipher, syste
 	svc := &builds.Service{
 		Store: st, Cipher: cipher, Log: log, Now: time.Now,
 		PollEvery: poll, Timeout: timeout, Keep: 30,
-		HTTP: &http.Client{Timeout: 30 * time.Second},
+		HTTP: builds.NewHTTPClient(30 * time.Second),
 	}
 	switch mode {
 	case "off":

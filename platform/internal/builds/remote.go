@@ -74,7 +74,7 @@ func Branches(ctx context.Context, client *http.Client, repo, token string) (bra
 
 func lsRemote(ctx context.Context, client *http.Client, repo, token string) (map[string]string, string, error) {
 	if client == nil {
-		client = http.DefaultClient
+		client = defaultHTTP
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(repo, "/")+"/info/refs?service=git-upload-pack", nil)
 	if err != nil {
