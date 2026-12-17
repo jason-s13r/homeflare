@@ -222,3 +222,70 @@ func (c *Client) Remove(ctx context.Context, name string) error {
 	}
 	return nil
 }
+
+// PullNewer fetches the image its reference names if the registry has a
+// newer one than here (policy=newer), and returns the local image's ID.
+func (c *Client) PullNewer(ctx context.Context, image string) (string, error) {
+	res, err := c.call(ctx, c.long(), http.MethodPost, "/images/pull?policy=newer&reference="+url.QueryEscape(image), nil)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return "", apiError(res)
+	}
+	var id string
+	sc := bufio.NewScanner(res.Body)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		var line struct {
+			Error string `json:"error"`
+			ID    string `json:"id"`
+		}
+		if json.Unmarshal(sc.Bytes(), &line) != nil {
+			continue
+		}
+		if line.Error != "" {
+			return "", fmt.Errorf("pulling %s: %s", image, line.Error)
+		}
+		if line.ID != "" {
+			id = line.ID
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return "", err
+	}
+	if id == "" {
+		return c.ImageID(ctx, image)
+	}
+	return id, nil
+}
+
+// ImageID is the ID of the local image a reference names.
+func (c *Client) ImageID(ctx context.Context, image string) (string, error) {
+	var out struct {
+		ID string `json:"Id"`
+	}
+	if err := c.getJSON(ctx, "/v4.0.0/libpod/images/"+url.PathEscape(image)+"/json", &out); err != nil {
+		return "", err
+	}
+	return out.ID, nil
+}
+
+// ImageIDs maps each local image's names (registry/repo:tag) to its ID.
+func (c *Client) ImageIDs(ctx context.Context) (map[string]string, error) {
+	var raw []struct {
+		ID    string   `json:"Id"`
+		Names []string `json:"Names"`
+	}
+	if err := c.getJSON(ctx, "/v4.0.0/libpod/images/json", &raw); err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, im := range raw {
+		for _, n := range im.Names {
+			out[n] = im.ID
+		}
+	}
+	return out, nil
+}

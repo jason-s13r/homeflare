@@ -732,7 +732,13 @@ export type Process = {
   services: string[];
   networks?: string[];
   sample?: ResourceSample;
+  /** The user's own: the Dashboard can start, stop, restart and pull it. */
+  controllable?: boolean;
+  /** Its tag names a newer local image than the one it runs. */
+  newer_image?: boolean;
 };
+export type ProcessAction = "start" | "stop" | "restart" | "pull" | "update";
+export type ProcessActionResult = { action: ProcessAction; pulled?: boolean; restarted?: boolean; newer_image?: boolean; note?: string };
 export type HostInfo = {
   hostname: string;
   distribution: string;
@@ -1710,6 +1716,8 @@ export const api = {
     return get<(LogLine & { kind: "container" | "unit"; name: string })[]>(`/homeflare/v1/processes/logs?${p}`);
   },
   processInspect: (kind: ProcessKind, name: string) => get<ProcessInspect>(`${proc(kind, name)}/inspect`),
+  processAction: (kind: "container" | "unit", name: string, action: ProcessAction) =>
+    request<ProcessActionResult>("POST", `${proc(kind, name)}/actions`, { action }).then((r) => r.result),
   processResources: (kind: ProcessKind, name: string, range: string) =>
     get<ResourceSeries>(`${proc(kind, name)}/resources?${rangeQuery(range)}`),
   serviceProcess: (name: string) =>

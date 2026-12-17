@@ -45,6 +45,7 @@ type Container struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
 	Image    string   `json:"image"`
+	ImageID  string   `json:"image_id,omitempty"` // the image it was made from, which its tag may no longer name
 	State    string   `json:"state"`
 	Unit     string   `json:"unit,omitempty"` // the systemd unit that runs it (Quadlet, podman generate systemd)
 	Pod      string   `json:"pod,omitempty"`
@@ -78,6 +79,7 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 		ID       string            `json:"Id"`
 		Names    []string          `json:"Names"`
 		Image    string            `json:"Image"`
+		ImageID  string            `json:"ImageID"`
 		State    string            `json:"State"`
 		Labels   map[string]string `json:"Labels"`
 		PodName  string            `json:"PodName"`
@@ -154,7 +156,7 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 		if r.IsInfra || len(r.Names) == 0 {
 			continue
 		}
-		ct := Container{ID: r.ID, Name: strings.TrimPrefix(r.Names[0], "/"), Image: r.Image, State: r.State, Pod: r.PodName, Networks: r.Networks}
+		ct := Container{ID: r.ID, Name: strings.TrimPrefix(r.Names[0], "/"), Image: r.Image, ImageID: r.ImageID, State: r.State, Pod: r.PodName, Networks: r.Networks}
 		ct.Unit = r.Labels["PODMAN_SYSTEMD_UNIT"]
 		ct.Status, ct.Created, ct.Labels = r.Status, r.Created, r.Labels
 		ct.Managed = r.Labels[ManagedLabel] == "true"

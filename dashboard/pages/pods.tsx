@@ -6,6 +6,7 @@ import { GroupIcon, groupKind } from "../components/group-icon";
 import { api, type ProcessKind } from "../api";
 import { podPath as podLink, podTabs, servicePath, useLoad, type PodTab } from "../lib";
 import { PageHeader } from "../components/page-header";
+import { GroupActions } from "../components/process-actions";
 import { GroupDiagram } from "../components/process-diagram";
 import { groupProcesses, homeflareGroup, homeflarePod, isUp, type ProcessGroup } from "../components/process-groups";
 import { shownNetworks } from "../components/process-groups";
@@ -85,7 +86,7 @@ export function PodsPage() {
 const tabLabels: Record<PodTab, string> = { overview: "Overview", metrics: "Metrics", logs: "Logs", issues: "Issues", output: "Output" };
 
 export function PodPage({ name, tab: path, system }: { name: string; tab?: string; system?: boolean }) {
-  const { groups: found, system: sys, error } = useGroups();
+  const { groups: found, system: sys, error, reload } = useGroups();
   const groups = system ? (sys ? [sys] : undefined) : found;
   const podPath = (n: string, t: PodTab = "overview") => (system ? `/system${t === "overview" ? "" : `/${t}`}` : podLink(n, t));
   const [, navigate] = useLocation();
@@ -140,6 +141,7 @@ export function PodPage({ name, tab: path, system }: { name: string; tab?: strin
             )}
           </span>
         }
+        actions={g && !system ? <GroupActions members={g.members} onDone={reload} /> : undefined}
         description={
           g ? (
             <span className="inline-flex flex-wrap items-center gap-x-2">

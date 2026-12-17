@@ -68,21 +68,27 @@ func (h *handlers) serviceProcessGet(w http.ResponseWriter, r *http.Request, _ a
 }
 
 type processInfo struct {
-	Key         string            `json:"key"`
-	Kind        string            `json:"kind"` // container | unit
-	Name        string            `json:"name"`
-	Description string            `json:"description,omitempty"`
-	Image       string            `json:"image,omitempty"`
-	State       string            `json:"state"`
-	Pod         string            `json:"pod,omitempty"`
-	Unit        string            `json:"unit,omitempty"`
-	Homeflare   bool              `json:"homeflare,omitempty"` // one of Homeflare's own
-	Worker      string            `json:"worker,omitempty"`    // a Worker's runtime
-	Services    []string          `json:"services"`            // service hostnames it runs
-	Networks    []string          `json:"networks,omitempty"`  // a container's (its pod's, in a pod)
-	App         string            `json:"app,omitempty"`       // its Quadlet application (the folder its file is in)
-	Quadlet     string            `json:"quadlet,omitempty"`   // its Quadlet file, e.g. money-app.container
-	Sample      *resources.Sample `json:"sample,omitempty"`
+	Key         string   `json:"key"`
+	Kind        string   `json:"kind"` // container | unit
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Image       string   `json:"image,omitempty"`
+	State       string   `json:"state"`
+	Pod         string   `json:"pod,omitempty"`
+	Unit        string   `json:"unit,omitempty"`
+	Homeflare   bool     `json:"homeflare,omitempty"` // one of Homeflare's own
+	Worker      string   `json:"worker,omitempty"`    // a Worker's runtime
+	Services    []string `json:"services"`            // service hostnames it runs
+	Networks    []string `json:"networks,omitempty"`  // a container's (its pod's, in a pod)
+	App         string   `json:"app,omitempty"`       // its Quadlet application (the folder its file is in)
+	Quadlet     string   `json:"quadlet,omitempty"`   // its Quadlet file, e.g. money-app.container
+	// Controllable: the user's own, so the Dashboard can start, stop,
+	// restart and pull it (Homeflare's own containers have their own controls).
+	Controllable bool `json:"controllable,omitempty"`
+	// NewerImage: its tag names a newer local image than the one it runs
+	// (pulled since it started): a restart (Quadlet) or recreate uses it.
+	NewerImage bool              `json:"newer_image,omitempty"`
+	Sample     *resources.Sample `json:"sample,omitempty"`
 }
 
 const runtimePrefix = "homeflare-runtime-"
@@ -131,11 +137,19 @@ func (h *handlers) listProcesses(w http.ResponseWriter, r *http.Request, _ auth.
 		}
 	}
 
+	var images map[string]string
+	if h.d.Podman != nil && len(containers) > 0 {
+		images, _ = h.d.Podman.ImageIDs(r.Context())
+	}
 	procs := []processInfo{}
 	for _, c := range containers {
 		p := processInfo{Key: resources.Key(resources.Container, c.Name), Kind: resources.Container, Name: c.Name,
 			Image: c.Image, State: c.State, Pod: c.Pod, Unit: c.Unit, Services: []string{}, Networks: c.Networks}
 		p.Homeflare = strings.HasPrefix(c.Name, "homeflare-") || c.Pod == "homeflare"
+		p.Controllable = !ownedByHomeflare(c)
+		if id, ok := images[c.Image]; ok && c.ImageID != "" && id != c.ImageID {
+			p.NewerImage = true
+		}
 		if app, ok := strings.CutPrefix(c.Name, runtimePrefix); ok {
 			p.Worker = app
 		}
@@ -149,7 +163,7 @@ func (h *handlers) listProcesses(w http.ResponseWriter, r *http.Request, _ auth.
 	} else {
 		for _, u := range units {
 			p := processInfo{Key: resources.Key(resources.Unit, u.Unit), Kind: resources.Unit, Name: u.Unit,
-				Description: u.Description, State: u.ActiveState, Services: []string{}}
+				Description: u.Description, State: u.ActiveState, Services: []string{}, Controllable: true}
 			p.Services = append(p.Services, services[p.Key]...)
 			p.Sample = sample(p.Key)
 			fromQuadlet(&p, u.Unit)

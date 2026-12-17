@@ -56,6 +56,7 @@ func Register(mux *http.ServeMux, d *api.Deps) {
 	registerRouting(mux, d, h)
 	registerOverview(mux, d, h)
 	registerProcesses(mux, d, h)
+	registerProcessActions(mux, d, h)
 	registerContainers(mux, d, h)
 	registerDNS(mux, d, h)
 	registerAbout(mux, d, h)

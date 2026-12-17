@@ -26,6 +26,7 @@ import {
 import { api, type Process, type ProcessKind, type ProcessList } from "../api";
 import { podPath, useLoad, workerPath } from "../lib";
 import { PageHeader } from "../components/page-header";
+import { NewerImageBadge, ProcessActions } from "../components/process-actions";
 import {
   formatBytes,
   formatCPU,
@@ -256,6 +257,7 @@ export function ProcessRow({ p, nested }: { p: Process; nested?: boolean }) {
             {p.name}
           </Link>
           {stateBadge(p)}
+          <NewerImageBadge p={p} />
           {p.pod && !nested && <Badge variant="outline">pod {p.pod}</Badge>}
         </div>
         <div className="ml-6 truncate text-xs text-kumo-subtle">
@@ -409,7 +411,7 @@ function ProcessDetail({
   kind: ProcessKind;
   name: string;
 }) {
-  const { data } = useLoad(api.processes);
+  const { data, reload } = useLoad(api.processes);
   const host = kind === "host";
   const p = data?.processes.find((x) => x.kind === kind && x.name === name);
   // The tab is in the URL (?tab=), so links to a tab work from anywhere.
@@ -430,6 +432,7 @@ function ProcessDetail({
           </Breadcrumbs>
         }
         title={<span className={host ? "" : "font-mono"}>{title}</span>}
+        actions={p && !host ? <ProcessActions p={p} onDone={reload} /> : undefined}
         description={
           host ? (
             data?.host.info ? (
@@ -447,6 +450,7 @@ function ProcessDetail({
                 {p.unit ? ` · ${p.unit}` : ""}
               </span>
               {stateBadge(p)}
+              <NewerImageBadge p={p} />
               {(p.worker || p.services.length > 0) && (
                 <span className="inline-flex items-center gap-1">
                   · <UsedBy p={p} />
