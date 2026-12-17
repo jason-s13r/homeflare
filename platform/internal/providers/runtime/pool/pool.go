@@ -504,7 +504,11 @@ func copyDir(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		rel, _ := filepath.Rel(src, p)
+		rel, err := filepath.Rel(src, p)
+		// Walked from src, rel stays inside it; refuse it otherwise.
+		if err != nil || strings.Contains(rel, "..") {
+			return fmt.Errorf("%s is outside %s", p, src)
+		}
 		target := filepath.Join(dst, rel)
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o755)

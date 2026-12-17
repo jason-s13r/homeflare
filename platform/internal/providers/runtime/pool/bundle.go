@@ -156,7 +156,11 @@ func copyModules(project, main, out string, rules []Rule) ([]Module, error) {
 		if !ok {
 			return nil
 		}
-		rel, _ := filepath.Rel(root, p)
+		rel, err := filepath.Rel(root, p)
+		// Walked from root, rel stays inside it; refuse it otherwise.
+		if err != nil || strings.Contains(rel, "..") {
+			return fmt.Errorf("%s is outside %s", p, root)
+		}
 		rel = filepath.ToSlash(rel)
 		b, err := os.ReadFile(p)
 		if err != nil {
