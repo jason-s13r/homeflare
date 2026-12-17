@@ -197,6 +197,9 @@ func (s *Service) run(ctx context.Context, app, build, env, source string) (Resu
 		return Result{}, err
 	}
 	defer os.RemoveAll(dir)
+	if !safepath.Name(app) || !safepath.Name(build) {
+		return Result{}, fmt.Errorf("Worker %q or build %q can't be part of a file path", app, build)
+	}
 	path, err := s.buildPath(app, build)
 	if err != nil {
 		return Result{}, err

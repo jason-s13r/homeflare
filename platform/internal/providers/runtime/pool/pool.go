@@ -292,6 +292,9 @@ func (r *Runtime) Deploy(ctx context.Context, req runtime.DeployRequest) (runtim
 	if version == "" {
 		version = r.now().UTC().Format("20060102T150405")
 	}
+	if !safepath.Name(pool) || !safepath.Name(req.App) || !safepath.Name(version) {
+		return runtime.DeployResult{}, fmt.Errorf("pool %q, Worker %q or version %q can't be part of a file path", pool, req.App, version)
+	}
 	appDir, err := r.appDir(pool, req.App)
 	if err != nil {
 		return runtime.DeployResult{}, err

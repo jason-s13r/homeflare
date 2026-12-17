@@ -181,11 +181,11 @@ func (s *server) doTransform(w http.ResponseWriter, r *http.Request, rec *jobRec
 		return
 	}
 
-	output, err := safepath.Join(dir, "output."+job.Format)
-	if err != nil {
+	if !safepath.Name(job.Format) {
 		writeError(w, badOptions("format %q", job.Format))
 		return
 	}
+	output := filepath.Join(dir, "output."+job.Format)
 	cmd := exec.CommandContext(ctx, s.ffmpeg, job.Args(input, output, probe.Duration)...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr

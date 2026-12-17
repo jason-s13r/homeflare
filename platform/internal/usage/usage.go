@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -341,9 +342,14 @@ func round(v float64, places int) float64 {
 func Month(t time.Time) string { return t.UTC().Format("2006-01") }
 
 // ValidMonth reports whether m looks like "2006-01".
+var monthRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}$`)
+
 func ValidMonth(m string) bool {
+	if !monthRe.MatchString(m) {
+		return false
+	}
 	_, err := time.Parse("2006-01", m)
-	return err == nil && !strings.Contains(m, "/")
+	return err == nil
 }
 
 // Ingest serves POST <prefix>/{pool}: a pool's meter sink posting
